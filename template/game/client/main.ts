@@ -73,7 +73,7 @@ function play(world: World, mode: Mode, intro: Intro | null, start: Pt | null, r
   const sound = new Sound();
   sound.mute(!settings.sound);
   sound.unlock();
-  void sendScores(); // solo rounds that were finished without a connection
+  void sendScores(); // solo winnings from when there was no connection
   // After resuming there was no tap yet, and browsers keep sound off until there is one.
   addEventListener("pointerdown", () => sound.unlock());
   $("start").hidden = true;
@@ -167,7 +167,7 @@ function play(world: World, mode: Mode, intro: Intro | null, start: Pt | null, r
   const bicycle = new Bicycle(mode === "night");
   scenery.scene.add(bicycle.group);
   const mission = new Mission(gameMapData, scenery.scene, mode, region, world.shortName, sound,
-    online ? { round: online } : resume?.game ? { restore: resume.game } : { role, name: settings.name, centre: { x: me.x, y: me.y }, wish: Boolean(start) }, (at, kind) => { if (!online) fireworksAt(at, kind); }, nearestName);
+    online ? { round: online } : resume?.game ? { restore: resume.game, id: resume.round } : { role, name: settings.name, centre: { x: me.x, y: me.y }, wish: Boolean(start) }, (at, kind) => { if (!online) fireworksAt(at, kind); }, nearestName);
   if (online) {
     online.onParty = (at, kind, view) => fireworksAt(at, kind, view);
     online.onPut = ([x, y, z]) => { Object.assign(me, { x, y, z }); };
@@ -249,7 +249,7 @@ function play(world: World, mode: Mode, intro: Intro | null, start: Pt | null, r
   sense.oninput = () => { saveSettings({ look: Number(sense.value) }); controls.sensitivity = settings.look; };
   big.waypoint = resume?.waypoint ?? null;
   let leaving = false;
-  keepSession(() => ({ region, mode, x: me.x, y: me.y, z: me.z, yaw: controls.yaw, pitch: controls.pitch, game: online ? null : mission.sim.state, room: online?.room ?? null, role: mission.me.role, waypoint: big.waypoint }), () => leaving || (!online && mission.sim.state.over));
+  keepSession(() => ({ region, mode, x: me.x, y: me.y, z: me.z, yaw: controls.yaw, pitch: controls.pitch, game: online ? null : mission.sim.state, room: online?.room ?? null, role: mission.me.role, round: mission.id || undefined, waypoint: big.waypoint }), () => leaving || (!online && mission.sim.state.over));
   $("leave").onclick = () => { $("confirm").hidden = false; };
   $("really").onclick = () => { leaving = true; endSession(); online?.leave(); location.href = location.pathname; };
   // Until the missions exist, this button previews the effect 60 m ahead: small, medium, large in turn.

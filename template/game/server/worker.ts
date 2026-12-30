@@ -4,7 +4,7 @@ import { CONFIG } from "../shared/config.ts";
 import { cleanName, type ToClient, type ToServer } from "../shared/protocol.ts";
 import { Room, type Result, type Wire } from "../shared/room.ts";
 import { unpackRules, type RulesFile } from "../shared/rulesfile.ts";
-import { SOLO_PER_HOUR, validSolo, type SoloRound } from "../shared/scores.ts";
+import { ranking, SOLO_MONEY_PER_HOUR, SOLO_PER_HOUR, validSolo, type SoloRound } from "../shared/scores.ts";
 
 interface Env { ASSETS: Fetcher; ROOMS: DurableObjectNamespace<GameRoom>; LOBBY: DurableObjectNamespace<Lobby>; BOARD: DurableObjectNamespace<Board> }
 
@@ -28,7 +28,7 @@ export default {
   },
 } satisfies ExportedHandler<Env>;
 
-/** Take in a finished solo round. 4xx other than 429 means: do not send this one again. */
+/** Take in the winnings of a solo round. 4xx other than 429 means: do not send this one again. */
 async function solo(req: Request, env: Env, region: string): Promise<Response> {
   if (req.method !== "POST") return new Response("Use POST", { status: 405 });
   if (!(await env.ASSETS.fetch(new Request(`https://assets/${region}/rules.json`, { method: "HEAD" }))).headers.get("content-type")?.includes("json")) return new Response("Unknown region", { status: 400 });
@@ -120,38 +120,47 @@ export class Board extends DurableObject<Env> {
     super(ctx, env);
     ctx.storage.sql.exec("CREATE TABLE IF NOT EXISTS scores (key TEXT PRIMARY KEY, name TEXT NOT NULL, games INTEGER NOT NULL, money INTEGER NOT NULL)");
     ctx.storage.sql.exec("CREATE TABLE IF NOT EXISTS solo (key TEXT PRIMARY KEY, name TEXT NOT NULL, games INTEGER NOT NULL, money INTEGER NOT NULL)");
-    ctx.storage.sql.exec("CREATE TABLE IF NOT EXISTS solo_rounds (id TEXT PRIMARY KEY, key TEXT NOT NULL, at INTEGER NOT NULL)");
+    // The money of each recent round, to add only what is new when a round is reported again.
+    ctx.storage.sql.exec("CREATE TABLE IF NOT EXISTS rounds (id TEXT PRIMARY KEY, key TEXT NOT NULL, solo INTEGER NOT NULL, money INTEGER NOT NULL, at INTEGER NOT NULL)");
+    ctx.storage.sql.exec("CREATE INDEX IF NOT EXISTS rounds_key ON rounds (key, at)");
   }
   /** Rounds per address in the last hour. Only in memory: addresses are never stored. */
   private senders = new Map<string, number[]>();
   record(results: Result[], table: "scores" | "solo" = "scores") {
+    const sql = this.ctx.storage.sql;
     for (const r of results) {
-      const name = cleanName(r.name);
+      const name = cleanName(r.name), money = Math.max(0, Math.round(r.money));
       if (!name) continue;
+      const old = sql.exec<{ key: string; money: number }>("SELECT key, money FROM rounds WHERE id = ?", r.id).toArray()[0];
+      if (old && (old.key !== r.key || money <= old.money)) continue;
+      sql.exec("INSERT INTO rounds VALUES (?1, ?2, ?3, ?4, ?5) ON CONFLICT(id) DO UPDATE SET money = ?4", r.id, r.key, Number(table === "solo"), money, Date.now());
       // The latest nickname counts for both tables.
-      this.ctx.storage.sql.exec(`UPDATE ${table === "solo" ? "scores" : "solo"} SET name = ?2 WHERE key = ?1`, r.key, name);
-      this.ctx.storage.sql.exec(`INSERT INTO ${table} VALUES (?1, ?2, 1, ?3) ON CONFLICT(key) DO UPDATE SET name = ?2, games = games + 1, money = money + ?3`, r.key, name, Math.max(0, Math.round(r.money)));
+      sql.exec(`UPDATE ${table === "solo" ? "scores" : "solo"} SET name = ?2 WHERE key = ?1`, r.key, name);
+      sql.exec(`INSERT INTO ${table} VALUES (?1, ?2, ?3, ?4) ON CONFLICT(key) DO UPDATE SET name = ?2, games = games + ?3, money = money + ?4`, r.key, name, old ? 0 : 1, money - (old?.money ?? 0));
     }
   }
-  /** Add a solo round, once even if it is sent again. False when this player or address sent too many. */
+  /** Take in a solo round, new or with more money than before. False when this player or address sent too much. */
   solo(r: SoloRound, address: string): boolean {
     const sql = this.ctx.storage.sql, now = Date.now(), hour = now - 3600_000;
-    sql.exec("DELETE FROM solo_rounds WHERE at < ?", now - 30 * 86400_000);
-    if (sql.exec("SELECT 1 FROM solo_rounds WHERE id = ?", r.id).toArray().length) return true;
-    if (sql.exec<{ n: number }>("SELECT COUNT(*) AS n FROM solo_rounds WHERE key = ? AND at > ?", r.key, hour).one().n >= SOLO_PER_HOUR) return false;
-    for (const [a, times] of this.senders) { const recent = times.filter((t) => t > hour); if (recent.length) this.senders.set(a, recent); else this.senders.delete(a); }
-    const sent = this.senders.get(address) ?? [];
-    if (sent.length >= 40) return false;
-    this.senders.set(address, [...sent, now]);
-    sql.exec("INSERT INTO solo_rounds VALUES (?, ?, ?)", r.id, r.key, now);
+    const old = sql.exec<{ money: number }>("SELECT money FROM rounds WHERE id = ?", r.id).toArray()[0];
+    const sum = sql.exec<{ n: number; money: number }>("SELECT COUNT(*) AS n, COALESCE(SUM(money), 0) AS money FROM rounds WHERE solo = 1 AND key = ? AND at > ?", r.key, hour).one();
+    if (sum.money + r.money - (old?.money ?? 0) > SOLO_MONEY_PER_HOUR) return false;
+    if (!old) {
+      if (sum.n >= SOLO_PER_HOUR) return false;
+      sql.exec("DELETE FROM rounds WHERE at < ?", now - 30 * 86400_000);
+      for (const [a, times] of this.senders) { const recent = times.filter((t) => t > hour); if (recent.length) this.senders.set(a, recent); else this.senders.delete(a); }
+      const sent = this.senders.get(address) ?? [];
+      if (sent.length >= 200) return false;
+      this.senders.set(address, [...sent, now]);
+    }
     this.record([r], "solo");
     return true;
   }
-  /** The best hundred. Keys identify players and are never sent out; the asker only learns which row is theirs. */
+  /** The best hundred, and the asker wherever they stand. Keys identify players and are never sent out. */
   top(key: string) {
-    return this.ctx.storage.sql.exec<{ key: string; name: string; games: number; money: number }>(
-      // Kept in two tables, since solo amounts are the player's word, but ranked together.
-      "SELECT key, MAX(name) AS name, SUM(games) AS games, SUM(money) AS money FROM (SELECT * FROM scores UNION ALL SELECT * FROM solo) GROUP BY key ORDER BY 4 DESC, 3 ASC LIMIT 100").toArray()
-      .map((r) => ({ name: r.name, games: r.games, money: r.money, me: Boolean(key) && r.key === key }));
+    // Kept in two tables, since solo amounts are the player's word, but ranked together.
+    const all = this.ctx.storage.sql.exec<{ key: string; name: string; games: number; money: number }>(
+      "SELECT key, MAX(name) AS name, SUM(games) AS games, SUM(money) AS money FROM (SELECT * FROM scores UNION ALL SELECT * FROM solo) GROUP BY key").toArray();
+    return ranking(all).filter((r, i) => i < 100 || (key && r.key === key)).map((r) => ({ name: r.name, games: r.games, money: r.money, place: r.place, me: Boolean(key) && r.key === key }));
   }
 }

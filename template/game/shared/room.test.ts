@@ -95,9 +95,14 @@ test("a celebration freezes the round for everybody, results are reported and a 
   sim().state.left = 0.1;
   run(room, 1);
   assert.ok(last(w, "over").rows.some((r) => r.me && r.name === "Ras"));
-  assert.equal(done.length, 1);
+  assert.deepEqual(done.map((r) => [r.name, r.money]), [["Ras", 0]], "on the leaderboard from the start");
   w.got.length = 0;
   run(room, 26);
+  assert.equal(done.length, 1, "the next round does not count before the player moves");
+  const [x, y, z] = last(w, "round").at;
+  room.message(key, { t: "m", x: x + 0.3, y, z, s: 1, w: 0 });
+  assert.equal(done.length, 2);
+  assert.notEqual(done[0].id, done[1].id);
   assert.equal(last(w, "round").role, "rascal");
   assert.ok(sim().state.left > CONFIG.roundSeconds - 5);
 });
@@ -118,4 +123,18 @@ test("dealers, launch spots and players are only placed inside the area", () => 
     for (let k = 0; k < 10; k++) { sim.state.spots.shift(); sim.state.spots.push(sim.newSpot()); }
     for (const p of [...sim.state.pickups, ...sim.state.spots, ...sim.state.actors.map((a: any) => a.pos)]) assert.ok(p.x <= 200, `placed at ${p.x}, ${p.y}`);
   }
+});
+
+test("winnings are passed on right away, so leaving early keeps them", () => {
+  const { room, sim, done } = setup(), w = wire();
+  room.join(w, hi("early-leaver", "Eva", "patrol"));
+  calm(sim());
+  sim().state.actors.find((a: any) => a.name === "Eva").earned = 40;
+  run(room, 0.2);
+  sim().state.actors.find((a: any) => a.name === "Eva").earned = 80;
+  run(room, 0.2);
+  room.drop("early-leaver", w, true);
+  run(room, 1);
+  assert.deepEqual(done.map((r) => r.money), [0, 40, 80]);
+  assert.equal(new Set(done.map((r) => r.id)).size, 1, "one round");
 });

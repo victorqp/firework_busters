@@ -9,8 +9,11 @@ interface Member {
   key: string; id: string; name: string; role: Role; wire: Wire | null; gone: number;
   /** Metres this player may still move, topped up over time: stops teleporting without punishing hiccups. */
   reach: number; alias: Map<string, number>; places: string; quota: number;
+  /** This player in this round on the leaderboard, and the winnings passed on so far; -1 before anything was. */
+  score: string; told: number;
 }
-export interface Result { key: string; name: string; money: number }
+/** Winnings of one player in one round so far; the same id again replaces the earlier amount. */
+export interface Result { id: string; key: string; name: string; money: number }
 
 const TICK = 1 / 20, NEXT_ROUND = 25, KEEP_PLACE = 45;
 const round1 = (v: number) => Math.round(v * 10) / 10, round2 = (v: number) => Math.round(v * 100) / 100;
@@ -25,7 +28,7 @@ export class Room {
   private pause = 0;
   private serial = 0;
 
-  constructor(readonly code: string, private map: GameMap, private centres: Vec[], private finished: (r: Result[]) => void = () => {}, private random: () => number = Math.random) {}
+  constructor(readonly code: string, private map: GameMap, private centres: Vec[], private scored: (r: Result[]) => void = () => {}, private random: () => number = Math.random) {}
 
   get humans() { return [...this.members.values()].filter((m) => m.wire).length; }
   /** False when nobody is left and the room can go to sleep. */
@@ -45,9 +48,10 @@ export class Room {
       const free = (n: string) => ![...this.members.values()].some((o) => o.name.toLowerCase() === n.toLowerCase());
       let unique = name;
       for (let i = 2; !free(unique); i++) unique = `${name.slice(0, 13)} ${i}`;
-      m = { key, id: `p${++this.serial}`, name: unique, role: hello.role, wire, gone: 0, reach: 8, alias: new Map(), places: "", quota: 40 };
+      m = { key, id: `p${++this.serial}`, name: unique, role: hello.role, wire, gone: 0, reach: 8, alias: new Map(), places: "", quota: 40, score: crypto.randomUUID(), told: -1 };
       if (!this.seat(m, wish)) { wire.send({ t: "sorry", why: "This room is full." }); return null; }
       this.members.set(key, m);
+      this.score(m); // on the leaderboard from the start, even without winnings
     }
     this.greet(m);
     return key;
@@ -88,6 +92,7 @@ export class Room {
       const d = Math.hypot(msg.x - a.pos.x, msg.y - a.pos.y);
       if (d > m.reach) { m.wire?.send({ t: "put", at: [round2(a.pos.x), round2(a.pos.y), round2(a.z)] }); return; }
       m.reach -= d;
+      if (m.told < 0 && d > 0.05) this.score(m); // a next round counts once somebody really plays it
       sim.move(m.id, msg.x, msg.y, Math.max(0, Math.min(12, msg.z)), Math.max(0, Math.min(sim.topSpeed(a), msg.s)), msg.w);
     } else if (this.freeze > 0) return;
     else if (msg.t === "hold") sim.hold(m.id, Boolean(msg.on));
@@ -115,13 +120,14 @@ export class Room {
     this.sinceFull += dt;
     if (this.freeze > 0) this.freeze -= dt;
     else for (const e of sim.tick(dt)) this.tell(e);
+    for (const m of this.members.values()) if ((sim.actor(m.id)?.earned ?? 0) > Math.max(0, m.told)) this.score(m);
     if (this.counter % 2 === 0) for (const m of this.members.values()) if (m.wire) this.show(m);
     if (this.counter % 40 === 0) for (const m of this.members.values()) this.rows(m);
   }
 
   private again() {
     this.newRound(null);
-    for (const m of this.members.values()) { m.alias = new Map(); m.places = ""; m.reach = 9; this.seat(m, null); }
+    for (const m of this.members.values()) { m.alias = new Map(); m.places = ""; m.reach = 9; m.score = crypto.randomUUID(); m.told = -1; this.seat(m, null); }
     for (const m of this.members.values()) this.greet(m);
   }
 
@@ -135,7 +141,6 @@ export class Room {
     if (e.type === "over") {
       this.pause = NEXT_ROUND;
       for (const m of this.members.values()) m.wire?.send({ t: "over", rows: this.table(m), next: NEXT_ROUND });
-      this.finished([...this.members.values()].map((m) => ({ key: m.key, name: m.name, money: sim.actor(m.id)?.earned ?? 0 })));
       return;
     }
     const name = (id: string) => sim.nameOf(id);
@@ -150,6 +155,11 @@ export class Room {
     }
   }
 
+  /** Pass on what a player has won, right away, so it also counts for those who leave early. */
+  private score(m: Member) {
+    m.told = this.sim!.actor(m.id)?.earned ?? 0;
+    this.scored([{ id: m.score, key: m.key, name: m.name, money: m.told }]);
+  }
   private table(m: Member): Row[] {
     return standings(this.sim!.state).players.map((p) => ({ name: p.name, role: p.role, earned: p.earned, money: p.money, me: p.id === m.id, bot: p.bot }));
   }

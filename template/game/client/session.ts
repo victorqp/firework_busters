@@ -4,7 +4,7 @@ import type { Mode } from "./scene.ts";
 
 /** Everything needed to pick a game up again after the browser dropped the page. */
 export interface Session {
-  region: string; mode: Mode; x: number; y: number; z: number; yaw: number; pitch: number; /** A round in this browser, or the room of one on the server. */ game: GameState | null; room: string | null; role: Role;
+  region: string; mode: Mode; x: number; y: number; z: number; yaw: number; pitch: number; /** A round in this browser, or the room of one on the server. */ game: GameState | null; room: string | null; role: Role; /** The solo round on the leaderboard. */ round?: string;
   waypoint: { x: number; y: number; label?: string } | null; saved: number;
 }
 

@@ -2,6 +2,8 @@
 import { FLAG, type ToClient, type ToServer } from "../template/game/shared/protocol.ts";
 
 const base = process.argv[2] ?? "http://127.0.0.1:5173";
+// Everybody who enters a game gets a line on the leaderboard, so test players do not belong on the real server.
+if (!/\/\/(127\.0\.0\.1|localhost|192\.168\.)/.test(base)) throw new Error("Only for a server on your own network");
 const check = (what: string, ok: boolean) => { console.log(`${ok ? "ok  " : "FAIL"} ${what}`); if (!ok) process.exitCode = 1; };
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 class Player {
@@ -56,15 +58,22 @@ const solo = (r: unknown, region = "meerhoven") => fetch(`${base}/api/solo?regio
 const round = { id: `round-${id}-1`, key: `solo-${id}-key`, name: "Solo Test", money: 120 };
 check("impossible solo scores are refused", (await solo({ ...round, money: 9e6 })) === 400 && (await solo({ ...round, money: -5 })) === 400 && (await solo({ ...round, name: "<>" })) === 400 && (await solo(null)) === 400);
 check("solo rounds of an unknown region are refused", (await solo(round, "nowhere")) === 400);
-if (/127\.0\.0\.1|localhost/.test(base)) { // leaves a line on the leaderboard, so not on the real one
-  check("a solo round is taken, also when it is sent twice", (await solo(round)) === 200 && (await solo(round)) === 200);
-  const list = await (await fetch(`${base}/api/scores?region=meerhoven`, { headers: { "x-player": round.key } })).json(), mine = list.find((s: any) => s.me);
-  check(`it counts once: ${JSON.stringify(mine)}`, mine?.games === 1 && mine.money === 120);
+{
+  const me = async () => (await (await fetch(`${base}/api/scores?region=meerhoven`, { headers: { "x-player": round.key } })).json()).filter((s: any) => s.me);
+  check("a solo round is taken, also when it is sent twice", (await solo({ ...round, money: 0 })) === 200 && (await solo({ ...round, money: 0 })) === 200);
+  let mine = await me();
+  check(`on the leaderboard without money: ${JSON.stringify(mine)}`, mine.length === 1 && mine[0].games === 1 && mine[0].money === 0);
+  await solo({ ...round, money: 60 }); await solo(round); await solo({ ...round, money: 60 });
+  mine = await me();
+  check(`more money, same game: ${JSON.stringify(mine)}`, mine[0].games === 1 && mine[0].money === 120);
+  await solo({ ...round, id: `round-${id}-2`, name: "Solo Two", money: 10 });
+  mine = await me();
+  check(`rounds add up under the latest name: ${JSON.stringify(mine)}`, mine.length === 1 && mine[0].games === 2 && mine[0].money === 130 && mine[0].name === "Solo Two");
   const more: number[] = [];
-  for (let i = 2; i < 8; i++) more.push(await solo({ ...round, id: `round-${id}-${i}` }));
-  check(`too many rounds in an hour are held back: ${more}`, more.join() === "200,200,200,200,429,429");
-  const all = await (await fetch(`${base}/api/scores?region=meerhoven`, { headers: { "x-player": round.key } })).json(), sum = all.filter((s: any) => s.me);
-  check(`one line per player, all rounds added up: ${JSON.stringify(sum)}`, sum.length === 1 && sum[0].games === 5 && sum[0].money === 600);
+  for (let i = 3; i < 8; i++) more.push(await solo({ ...round, id: `round-${id}-${i}`, money: 5000 }));
+  check(`too much money in an hour is held back: ${more}`, more.join() === "200,200,200,429,429");
+  const all = await (await fetch(`${base}/api/scores?region=meerhoven`)).json();
+  check("online players are there from the start", all.some((s: any) => s.name === "Ann") && all.some((s: any) => s.name === "Bob"));
   check("highest total first", all.every((s: any, i: number) => !i || all[i - 1].money >= s.money));
 }
 for (const p of [other, bob]) { p.post({ t: "bye" }); p.ws.close(); }

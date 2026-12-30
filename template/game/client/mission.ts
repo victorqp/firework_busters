@@ -4,7 +4,7 @@ import { catchTrophy, distance, nextStep, priceFor, type Role, type Vec } from "
 import { Sim, nearest, type Actor, type GameEvent, type GameMap, type GameState } from "../shared/sim.ts";
 import type { Round } from "./online.ts";
 import type { Marker } from "./bigmap.ts";
-import { finishGame } from "./board.ts";
+import { keepScore, newRoundId } from "./board.ts";
 import { Crew } from "./crew.ts";
 import type { Mode } from "./scene.ts";
 import { endSession } from "./session.ts";
@@ -30,10 +30,14 @@ export class Mission {
   private time = 0;
 
   constructor(map: GameMap, scene: THREE.Scene, mode: Mode, private region: string, private place: string, private sound: Sound,
-    setup: { role: Role; name: string; centre: Vec; wish: boolean } | { restore: GameState } | { round: Round },
+    setup: { role: Role; name: string; centre: Vec; wish: boolean } | { restore: GameState; id?: string } | { round: Round },
     private fireworksAt: (at: Vec, kind: Firework) => void, private nameAt: (x: number, y: number) => string) {
     this.sim = "round" in setup ? setup.round : "restore" in setup ? new Sim(map, setup) : new Sim(map, { centre: setup.centre, humans: [{ id: "me", name: setup.name, role: setup.role }] });
     this.me = this.sim.actor("me");
+    if (!("round" in setup)) {
+      if ("restore" in setup && setup.id) { this.id = setup.id; this.kept = this.me.earned; } else this.id = newRoundId();
+      this.keep();
+    }
     if ("wish" in setup && setup.wish) {
       // Start at the chosen address, unless that is next to an opponent or a place of interest.
       const s = this.sim.state, close = [...s.pickups, ...s.spots, ...s.actors.filter((a) => a.role !== this.me.role).map((a) => a.pos)].some((p) => distance(p, setup.centre) < 60);
@@ -107,6 +111,7 @@ export class Mission {
     if (this.afterwards) { say(this.afterwards, 9); buzz(40); this.afterwards = ""; }
     this.sim.move("me", where.x, where.y, where.z, speed, yaw);
     for (const e of this.sim.tick(dt)) this.happened(e);
+    this.keep();
     this.crew.update(dt, this.sim, this.me, camera);
     for (const b of this.beacons) {
       const at = this.sim.state[b.kind === "pickup" ? "pickups" : "spots"][b.i];
@@ -261,8 +266,16 @@ export class Mission {
     el.classList.add("on");
   }
 
+  /** The solo round on the leaderboard; empty online, where the server keeps score. */
+  id = "";
+  private kept: number | null = null;
+  private keep() {
+    if (!this.id || this.kept === this.me.earned) return;
+    keepScore(this.region, this.id, this.me.earned, this.kept);
+    this.kept = this.me.earned;
+  }
+
   private finish() {
-    finishGame(this.region, this.me.earned);
     endSession(); // nothing left to come back to
     this.results();
   }
