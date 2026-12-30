@@ -7,7 +7,9 @@ import { Surface, type DeckSegment } from "./surface.ts";
 import { Walls } from "./walls.ts";
 
 /** Everything about the map that the rules and the bots need. */
-export interface GameMap { nav: Network; /** Crossings where dealers, launch spots and players may be placed. */ open: Set<number>; walls: Walls; surface: Surface }
+export interface GameMap { nav: Network; /** Crossings where dealers, launch spots and players may be placed. */ open: Set<number>; walls: Walls; surface: Surface;
+  /** Whether somebody can walk in a straight line over open ground, so not through a fence, a hedge or water. */
+  free: (from: Pt, to: Pt) => boolean }
 
 interface Brain {
   goal: "idle" | "lure" | "shop" | "carry" | "light" | "escape" | "flee" | "patrol" | "chase" | "alert";
@@ -50,12 +52,17 @@ const dist = rules.distance;
 const newBrain = (): Brain => ({ goal: "idle", path: [], think: 0, until: 0, cool: 0, target: null, seen: null, noticed: 0, run: false });
 
 /** Build the map data from a world file; coordinates in metres. Roads run on past `area`, but nothing is placed outside it. */
-export function gameMap(ways: { kind: string; line: Pt[] }[], walls: [number, number, number, number][], decks: DeckSegment[], area: Pt[][] = []): GameMap {
-  const nav = new Network(), surface = new Surface(decks), blocks = new Walls();
+export function gameMap(ways: { kind: string; line: Pt[] }[], walls: [number, number, number, number][], decks: DeckSegment[], area: Pt[][] = [], ground?: (x: number, y: number) => number, barriers: number[][] = [], water: Pt[][] = []): GameMap {
+  const nav = new Network(), surface = new Surface(decks, ground), blocks = new Walls();
   for (const w of walls) blocks.add(...w);
   for (const { kind, line } of ways) if (kind !== "bus") nav.add(line, false, 0);
-  const inside = (n: number) => !area.length || area.some((r) => insideRing(nav.nodes[n], r));
-  return { nav, open: new Set([...nav.mainland()].filter(inside)), walls: blocks, surface };
+  const within = (p: Pt) => !area.length || area.some((r) => insideRing(p, r)), inside = (n: number) => within(nav.nodes[n]);
+  const closed = new Walls();
+  for (const [ax, ay, bx, by] of [...walls, ...barriers]) closed.add(ax, ay, bx, by);
+  const wet = water.map((ring) => ({ ring, box: [Math.min(...ring.map((p) => p[0])), Math.min(...ring.map((p) => p[1])), Math.max(...ring.map((p) => p[0])), Math.max(...ring.map((p) => p[1]))] }));
+  const dry = (p: Pt) => !wet.some(({ ring, box: [x0, y0, x1, y1] }) => p[0] > x0 && p[0] < x1 && p[1] > y0 && p[1] < y1 && insideRing(p, ring));
+  const free = (from: Pt, to: Pt) => within(to) && closed.clear(from, to) && [0.25, 0.5, 0.75, 1].every((t) => dry([from[0] + (to[0] - from[0]) * t, from[1] + (to[1] - from[1]) * t]));
+  return { nav, open: new Set([...nav.mainland()].filter(inside)), walls: blocks, surface, free };
 }
 
 /** One round: rules, places, timers and bots. Has no idea of screens or networks, so a server can run it too. */
@@ -77,13 +84,16 @@ export class Sim {
     const zone = this.settle(setup.centre);
     this.state = { left: CONFIG.roundSeconds, zone, actors: [], pickups: [], spots: [], stays: [], used: [], alerts: [], over: false };
     this.nodes = this.within(zone, CONFIG.zoneRadius);
-    for (let i = 0; i < CONFIG.pickups; i++) this.state.pickups.push(this.place(this.state.pickups, 110, 0));
+    for (let i = 0; i < CONFIG.pickups; i++) this.state.pickups.push(this.hideout(this.state.pickups, 110, 0));
     this.state.stays = this.state.pickups.map(() => this.stay());
     for (let i = 0; i < CONFIG.launchSpots; i++) this.state.spots.push(this.newSpot());
     for (const h of setup.humans) {
       const a = this.join(h.id, h.name, h.role, false);
-      // At the chosen address, unless that is next to a place of interest.
-      if (h.wish && ![...this.state.pickups, ...this.state.spots].some((p) => dist(p, setup.centre) < 60)) a.pos = { ...setup.centre };
+      if (!h.wish) continue;
+      // At the chosen place, or as close to it as can be: not next to a place of interest, and not far from the action.
+      const fine = (p: Vec) => ![...this.state.pickups, ...this.state.spots].some((q) => dist(p, q) < 60), all = this.nodes.map((n) => this.vec(n)).filter(fine);
+      const way = this.nodes.length ? nearest(this.nodes.map((n) => this.vec(n)), setup.centre) : null, linked = way && dist(way, setup.centre) < 40 && this.map.free([way.x, way.y], [setup.centre.x, setup.centre.y]);
+      if (linked && dist(setup.centre, zone) < CONFIG.zoneRadius && fine(setup.centre)) a.pos = { ...setup.centre }; else if (all.length) a.pos = nearest(all, setup.centre);
     }
     const count = (role: Role) => setup.humans.filter((h) => h.role === role).length;
     const bots = rules.botsNeeded({ patrol: count("patrol"), rascal: count("rascal") }, Math.PI * CONFIG.zoneRadius ** 2);
@@ -93,7 +103,7 @@ export class Sim {
 
   private within(c: Vec, r: number) {
     const out: number[] = [];
-    this.map.nav.nodes.forEach(([x, y], i) => { if (this.map.open.has(i) && Math.hypot(x - c.x, y - c.y) < r && this.map.surface.height(x, y, 10) === 0) out.push(i); });
+    this.map.nav.nodes.forEach(([x, y], i) => { if (this.map.open.has(i) && Math.hypot(x - c.x, y - c.y) < r && !this.map.surface.raised(x, y)) out.push(i); });
     return out;
   }
   private vec(node: number): Vec { const [x, y] = this.map.nav.nodes[node]; return { x, y }; }
@@ -104,12 +114,22 @@ export class Sim {
     let zone = { ...c };
     for (let i = 0; i < 6; i++) {
       const nodes = this.within(zone, CONFIG.zoneRadius);
-      if (nodes.length > 220) break;
+      if (nodes.length > 45) break;
       const all = this.within(zone, CONFIG.zoneRadius * (1.5 + i)).map((n) => this.vec(n));
       if (!all.length) continue;
       zone = { x: (zone.x + all.reduce((s, p) => s + p.x, 0) / all.length) / 2, y: (zone.y + all.reduce((s, p) => s + p.y, 0) / all.length) / 2 };
     }
     return zone;
+  }
+
+  /** For trade that shuns the light: a public spot, or some way off the path where there is open ground, such as in a park. */
+  private hideout(others: Vec[], apart: number, quiet: number, ok?: (p: Vec) => boolean): Vec {
+    const spot = this.place(others, apart, quiet, ok);
+    for (let i = 0; i < 12; i++) {
+      const a = this.random() * 6.28, r = 6 + this.random() * 16, p = { x: spot.x + Math.cos(a) * r, y: spot.y + Math.sin(a) * r };
+      if (this.map.walls.distance(p.x, p.y, 12) >= 11 && this.map.free([spot.x, spot.y], [p.x, p.y]) && !this.map.surface.raised(p.x, p.y)) return p;
+    }
+    return spot;
   }
 
   /** A public spot with at least two ways out, away from the given places; `quiet` prefers distance from houses. */
@@ -133,7 +153,7 @@ export class Sim {
   /** Somewhere new: not where fireworks went off lately, and within reach of `from` or else of a dealer. */
   private newSpot(from?: Vec): Vec {
     const { pickups, spots, used } = this.state, { spotAway } = CONFIG;
-    return this.place(spots, 90, 1, (p) => {
+    return this.hideout(spots, 90, 1, (p) => {
       const d = from ? dist(p, from) : Math.min(...pickups.map((q) => dist(p, q)));
       return d > spotAway.from && d < spotAway.to * (from ? 1 : 1.4) && pickups.every((q) => dist(p, q) > 70) && used.every((q) => dist(p, q) > 100);
     });
@@ -145,7 +165,7 @@ export class Sim {
     pickups.forEach((p, i) => {
       if ((stays[i] -= dt) > 0 || actors.some((a) => !a.bot && a.role === "rascal" && dist(a.pos, p) < 40)) return;
       stays[i] = this.stay();
-      pickups[i] = this.place([...pickups, ...this.state.spots], 110, 0);
+      pickups[i] = this.hideout([...pickups, ...this.state.spots], 110, 0);
     });
   }
 
@@ -222,7 +242,10 @@ export class Sim {
     const to = b.target ? this.actor(b.target) : null;
     if (!to || b.until <= 0 || a.tracks.length || (a.role === "rascal" && !a.carrying) || (a.role === "patrol" && !guilty(to))) { Object.assign(b, { goal: "idle", target: null, path: [] }); return false; }
     b.run = a.stamina > 0.1 && dist(a.pos, to.pos) > 6;
-    if (dist(a.pos, to.pos) < 25 && this.inView(a, to)) b.path = [[to.pos.x, to.pos.y]];
+    // Straight on where the player can be seen, or where the paths end short of them.
+    const near = dist(a.pos, to.pos), node = this.map.nav.nodes[this.map.nav.nearest(to.pos.x, to.pos.y, this.map.open)], ended = Math.hypot(node[0] - a.pos.x, node[1] - a.pos.y) < 2 || (b.path.length === 1 && b.path[0][0] === b.seen?.x);
+    if (ended) b.seen = { ...to.pos };
+    if ((near < 25 && this.inView(a, to)) || ended) b.path = [[to.pos.x, to.pos.y]];
     else {
       const end = b.path.at(-1);
       if (!end || Math.hypot(end[0] - to.pos.x, end[1] - to.pos.y) > 15) {
@@ -393,6 +416,9 @@ export class Sim {
   private go(a: Actor, to: Vec, avoid: Vec[] = []) {
     const { nav, open } = this.map;
     a.brain!.path = nav.route(nav.nearest(a.pos.x, a.pos.y, open), nav.nearest(to.x, to.y, open), avoid.length ? ([x, y]) => avoid.reduce((s, v) => s + Math.max(0, 45 - Math.hypot(v.x - x, v.y - y)) * 4, 0) : undefined) ?? [];
+    // The last bit over the grass.
+    const { path } = a.brain!, end = path.at(-1) ?? [a.pos.x, a.pos.y] as Pt;
+    if (Math.hypot(end[0] - to.x, end[1] - to.y) > 1 && Math.hypot(end[0] - to.x, end[1] - to.y) < 25 && this.map.free(end, [to.x, to.y])) path.push([to.x, to.y]);
   }
   private wander(a: Actor, centre = this.state.zone, radius: number = CONFIG.zoneRadius) {
     const near = this.nodes.filter((n) => dist(this.vec(n), centre) < radius);

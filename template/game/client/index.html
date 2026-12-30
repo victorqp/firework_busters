@@ -71,6 +71,15 @@
   <button class="chunky gold" hidden><svg viewBox="0 0 24 24"><use href="#i-arrow"/></svg>Dive in</button>
   <button class="round" aria-label="Close the map"><svg viewBox="0 0 24 24"><use href="#i-close"/></svg></button></div>
 
+<div id="place" hidden role="dialog" aria-label="Choose where to start"><canvas></canvas>
+  <header><button id="place-back" class="round small" aria-label="Back"><svg viewBox="0 0 24 24"><use href="#i-back"/></svg></button><h2>Where do you start?</h2></header>
+  <div class="field" id="where"><svg viewBox="0 0 24 24"><use href="#i-pin"/></svg>
+      <input id="address" type="text" placeholder="Search a street or address" aria-label="Search a street or address" enterkeyhint="done" spellcheck="false">
+      <div id="matches" hidden></div></div>
+  <p id="place-note" role="status"></p>
+  <div class="pair"><button id="place-random" class="chunky blue"><svg viewBox="0 0 24 24"><use href="#i-spark"/></svg>Random spot</button><button id="place-go" class="chunky gold" disabled><svg viewBox="0 0 24 24"><use href="#i-play"/></svg>Start here</button></div>
+</div>
+
 <main id="start">
   <div id="scene" aria-hidden="true">
     <svg class="sky" viewBox="0 0 1200 420" preserveAspectRatio="xMidYMax slice">
@@ -93,9 +102,6 @@
   <form id="card" autocomplete="off">
     <label class="field"><svg viewBox="0 0 24 24"><use href="#i-user"/></svg>
       <input id="nickname" type="text" maxlength="16" placeholder="Your nickname" aria-label="Your nickname" enterkeyhint="next" spellcheck="false"></label>
-    <div class="field" id="where"><svg viewBox="0 0 24 24"><use href="#i-pin"/></svg>
-      <input id="address" type="text" placeholder="Start address (optional)" aria-label="Start address" enterkeyhint="done" spellcheck="false">
-      <div id="matches" hidden></div></div>
     <fieldset id="roles" aria-label="Your role">
       <label class="mode rascal"><input type="radio" name="role" value="rascal" checked><span><svg viewBox="0 0 24 24"><use href="#i-rocket"/></svg><b>Rascal</b><small>Light and run</small></span></label>
       <label class="mode patrol"><input type="radio" name="role" value="patrol"><span><svg viewBox="0 0 24 24"><use href="#i-badge"/></svg><b>Patrol</b><small>Spot and catch</small></span></label>
@@ -107,7 +113,7 @@
       <button type="button" class="quiet" data-open="about"><svg viewBox="0 0 24 24"><use href="#i-info"/></svg>About</button>
       <button type="button" class="quiet" data-open="credits"><svg viewBox="0 0 24 24"><use href="#i-heart"/></svg>Credits</button></div>
   </form>
-  <footer>© 3DBAG by tudelft3d and 3DGI · PDOK (BGT, Luchtfoto) · Gemeente Eindhoven · NDW · © OpenStreetMap contributors · Mapillary (CC BY-SA)</footer>
+  <footer>© 3DBAG by tudelft3d and 3DGI · PDOK (BGT, AHN, Luchtfoto) · Gemeente Eindhoven · NDW · © OpenStreetMap contributors · Mapillary (CC BY-SA)</footer>
 </main>
 
 <div id="menu" class="sheet" hidden role="dialog" aria-label="Menu"><section>
@@ -171,6 +177,7 @@
   <ul id="sources">
     <li><b>Buildings</b><a href="https://docs.3dbag.nl/en/copyright/" target="_blank" rel="noopener noreferrer">3DBAG by tudelft3d and 3DGI</a><i>CC BY 4.0</i><p>Shapes and heights, simplified to a 5 cm grid.</p></li>
     <li><b>Streets, water and street furniture</b><a href="https://www.pdok.nl/" target="_blank" rel="noopener noreferrer">BGT, Kadaster via PDOK</a><i>CC0 1.0</i><p>Roads, paths, water, gardens, lamps, benches and more.</p></li>
+    <li><b>Hills, ditches and walls</b><a href="https://www.ahn.nl/" target="_blank" rel="noopener noreferrer">AHN via PDOK</a><i>CC0 1.0</i><p>Heights from the national laser scan.</p></li>
     <li><b>Paths and place network</b><a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">© OpenStreetMap contributors</a><i>ODbL</i><p>Routes for walking, cycling and traffic.</p></li>
     <li><b>Building looks</b><a href="https://www.mapillary.com/" target="_blank" rel="noopener noreferrer">Mapillary contributors</a><i>CC BY-SA 4.0</i><p>Wall colours, materials, frames and doors were noted from street photos. No photos are included.</p></li>
     <li><b>Roof colours</b><a href="https://www.pdok.nl/introductie/-/article/pdok-luchtfoto-rgb-open-" target="_blank" rel="noopener noreferrer">Luchtfoto RGB, Beeldmateriaal Nederland via PDOK</a><i>CC BY 4.0</i><p>Sampled from the national aerial photo (8 cm). The photo itself is not included.</p></li>

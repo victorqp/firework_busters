@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import { CONFIG, type Firework } from "../shared/config.ts";
-import { addressBox } from "./address.ts";
+import { PlacePage } from "./place.ts";
 import { BigMap } from "./bigmap.ts";
 import { Intro } from "./intro.ts";
 import { DIVE_SECONDS, divePose, heightFor, type DivePlan } from "../shared/dive.ts";
@@ -12,7 +12,7 @@ import { toGameMap } from "./mapdata.ts";
 import { Mission } from "./mission.ts";
 import { OnlineRound, claimName, findRoom, newRoomCode } from "./online.ts";
 import type { Role } from "../shared/rules.ts";
-import { MapImage } from "./mapimage.ts";
+import { mapOf } from "./mapimage.ts";
 import { Controls } from "./controls.ts";
 import { Scenery, type Mode } from "./scene.ts";
 import { endSession, keepSession, loadSession, type Session } from "./session.ts";
@@ -100,7 +100,7 @@ function play(world: World, mode: Mode, intro: Intro | null, start: Pt | null, r
   }
   for (let i = 0; i < 6; i++) scenery.buildNext(me.x, me.y);
 
-  const map = new MapImage(world), mini = $<HTMLCanvasElement>("map").getContext("2d")!;
+  const map = mapOf(world), mini = $<HTMLCanvasElement>("map").getContext("2d")!;
   const big = new BigMap($("bigmap"), $("map"), map, world, () => ({ x: me.x, y: me.y, yaw: controls.yaw }));
   big.onClose = () => { if (!dive) controls.grab(view); };
   let dive: { plan: DivePlan; t: number; fog: { near: number; far: number } } | null = null;
@@ -290,7 +290,7 @@ function play(world: World, mode: Mode, intro: Intro | null, start: Pt | null, r
     const steps = Math.max(1, Math.ceil((input.speed * dt) / 0.2));
     for (let i = 0; i < steps; i++) {
       surface.move(me, ((input.x * cos - input.y * sin) * input.speed * dt) / steps, ((input.x * sin + input.y * cos) * input.speed * dt) / steps);
-      if (me.z < 1.5) scenery.obstacles.resolve(me, 0.35);
+      if (me.z - surface.ground(me.x, me.y) < 1.5) scenery.obstacles.resolve(me, 0.35);
     }
     moved += input.speed * dt;
     // Which pace this is matters: walking blends in, running gives you away.
@@ -400,8 +400,7 @@ Promise.all([loadWorld(`./${region}/world.json.gz`, (part) => $("fuse").style.se
       .then((round) => play(world, "night", null, null, round.me.role, saved, round), () => { endSession(); location.reload(); });
   }
   const intro = new Intro(renderer, new Scenery(world, "night"), spawn(world, null), $("start"));
-  let start: Pt | null = null;
-  addressBox($<HTMLInputElement>("address"), $("matches"), world, (at) => { start = at; intro.flyTo(spawn(world, at)); });
+  let start: Pt | null = null, places: PlacePage | null = null;
   const nickname = $<HTMLInputElement>("nickname");
   nickname.value = settings.name;
   nickname.oninput = () => { nickname.closest(".field")!.classList.remove("wrong"); notice(""); };
@@ -426,6 +425,14 @@ Promise.all([loadWorld(`./${region}/world.json.gz`, (part) => $("fuse").style.se
     notice("");
     saveSettings({ name });
     (document.activeElement as HTMLElement | null)?.blur();
+    // Whoever joins friends starts where they are.
+    if (!room || how === "solo") {
+      places ??= new PlacePage(mapOf(world), world);
+      back = () => places!.back() || closeTop();
+      start = await places.ask(how === "online" ? "Tap the map. If a round is going on already, you join it there" : "Tap the map to choose a place");
+      back = closeTop;
+      if (!start) return;
+    }
     if (how === "solo") return play(world, mode, intro, start, role);
     card.classList.add("busy");
     notice(how === "friends" ? "Opening a room for you and your friends…" : "Looking for players…");

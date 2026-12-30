@@ -39,6 +39,7 @@ if (server) {
   const send = w.EventTarget.prototype.dispatchEvent;
   w.EventTarget.prototype.dispatchEvent = function (e: any) { return send.call(this, e instanceof Page ? e : new Page(e.type)); };
 }
+G.requestAnimationFrame = () => 0;
 G.Path2D = class { moveTo() {} lineTo() {} closePath() {} };
 const real = globalThis.fetch;
 const posted: any[] = [];
@@ -62,9 +63,11 @@ if (server) {
   const wait = (s: number) => new Promise<void>((done) => { const end = performance.now() + s * 1000, step = () => { G.loop(performance.now()); if (performance.now() < end) setTimeout(step, 30); else done(); }; step(); });
   const q = (id: string) => w.document.getElementById(id), say = (what: string, ok: boolean) => { console.log(`${ok ? "ok  " : "FAIL"} ${what}`); if (!ok) process.exitCode = 1; };
   await wait(5);
-  q("nickname").value = "Online Tester";
+  q("nickname").value = `T${Date.now().toString(36)}`;
   w.document.querySelector(`input[name=role][value=${role}]`).checked = true;
   q("card").requestSubmit(q("go"));
+  await wait(1);
+  q("place-random").click();
   await wait(4);
   say(`in the online game, notice "${q("notice").textContent}"`, q("start").hidden && !q("hud").hidden);
   say(`money ${q("money").textContent}, clock ${q("clock").textContent}, task: ${q("task").textContent}`, q("money").textContent === "€50" && /^1[45]:/.test(q("clock").textContent));
@@ -97,6 +100,12 @@ $("nickname").value = "Tester";
 w.document.querySelector(`input[name=role][value=${role}]`).checked = true;
 $("card").requestSubmit(w.document.querySelector("#card button[value=solo]"));
 await new Promise((r) => setTimeout(r, 60)); // the nickname is looked up first
+check("then the page to choose a place", !$("place").hidden && $("hud").hidden && $("place-go").disabled);
+const chart = $("place").querySelector("canvas"), touch2 = (x: number, y: number) => { for (const t of ["pointerdown", "pointerup"]) chart.dispatchEvent(new w.MouseEvent(t, { bubbles: true, clientX: x, clientY: y })); };
+touch2(2, 2); check(`outside the area: ${$("place-note").textContent}`, $("place-go").disabled);
+for (let i = 1; i < 60 && $("place-go").disabled; i++) touch2(w.innerWidth * (0.3 + (i % 8) * 0.05), w.innerHeight * (0.2 + Math.floor(i / 8) * 0.08));
+check(`a tap inside it: ${$("place-note").textContent}`, !$("place-go").disabled);
+$("place-go").click(); await new Promise((r) => setTimeout(r, 20));
 check("the game starts", $("start").hidden && !$("hud").hidden);
 run(1);
 check("ten players", sim.state.actors.length === 10 && sim.actor("me").role === role);

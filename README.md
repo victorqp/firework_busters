@@ -27,11 +27,11 @@ It is New Year's Eve and fireworks are banned. Not everybody got the memo.
 - 🚲 **A bike**, of course. This is the Netherlands. 35 km/h and no helmet
 - 👯 **Up to 30 players** per room, with bots for the empty places
 - 📱 **Phone or computer**, nothing to install, about 2 MB
-- 🕵️ **Fair play.** The server never tells you about an opponent you cannot see
+- 🕵️ **Fair play.** The server never tells you about an opponent you cannot see, except during a chase
 - 💸 **Free to host** on Cloudflare
 
 ![Meerhoven at night and by day, with the Hovenring bridge](docs/meerhoven.png)
-<sub>Drawn from the game's own model by `tools/shot.ts`, which leaves out textures. No photos.</sub>
+<sub>Drawn from the game's own model by `tools/shot.ts`, No photos.</sub>
 
 > 🇳🇱 **Only the Netherlands, for now.** The game is made from Dutch open data: every building in 3D,
 > a street map with single trees, lamps and hedges, and all addresses, free to use for everyone.
@@ -47,10 +47,11 @@ The repository comes with a finished region to play and to learn from.
 | 📍 Area | Six neighbourhoods, 5 km²: Grasrijk, Zandrijk, Waterrijk, Meerbos, Bosrijk and Meerrijk |
 | 🏠 Buildings | 6,783, of which 4,110 with their real house number |
 | 🎨 Looks | About 3,000 terraced houses with the colours and materials seen in street photos |
-| 🌳 Streets | 11,500 trees, 4,200 street lamps, 6,500 parking spots, 228 corners with street signs |
+| 🌳 Streets | 11,500 trees, 4,200 street lamps, 6,000 parked cars standing the way the real bays run, 228 corners with street signs |
 | 🚲 Cycle paths | 274, all of them rideable, including the ramps up to the Hovenring |
+| ⛰️ Ground | Hills, banks and ditches from the national height data, one value per 2 metres |
 | 🪞 Landmarks | The Hovenring, a 3D-printed house and a house of mirrors |
-| 📦 Download | 1.9 MB |
+| 📦 Download | 2.5 MB |
 
 Its settings are in [`regions/meerhoven.json`](regions/meerhoven.json) and the looks of its houses
 in [`regions/meerhoven.looks.json`](regions/meerhoven.looks.json). A second, much simpler example is

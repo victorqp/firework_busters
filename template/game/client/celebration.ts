@@ -1,10 +1,10 @@
 import * as THREE from "three";
 import { CONFIG, celebrationSeconds, type Firework } from "../shared/config.ts";
-import { Fireworks, ball, ring, writing } from "./fireworks.ts";
+import { EFFECTS, Fireworks, writing } from "./fireworks.ts";
 import type { Scenery } from "./scene.ts";
 import type { Sound } from "./sound.ts";
 
-const WARM = ["#ffc24a", "#ff4b3e", "#fff1c9", "#ff8be0", "#ffa02e", "#8dff9a"];
+const shuffle = <T,>(list: T[]) => { const a = [...list]; for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
 
 /** The moment a rascal's fireworks go off, shared by every player. */
 export class Celebration {
@@ -17,6 +17,8 @@ export class Celebration {
   private end = 0;
   private plan: { t: number; run: () => void }[] = [];
   private sinceFull = Infinity;
+  /** Effects of the last show, so that the next one looks different. */
+  private last: string[] = [];
 
   constructor(private scenery: Scenery, private sound: Sound, private me: () => { x: number; y: number }, private banner: HTMLElement) {
     this.fireworks = new Fireworks(scenery.scene, scenery.mode === "day");
@@ -30,12 +32,17 @@ export class Celebration {
     // Never cut a running full-screen show down to the small window.
     if (view) this.view = view;
     else if (this.view !== "full") this.view = this.sinceFull >= CONFIG.celebrationCooldown ? "full" : "inset";
-    const shots = CONFIG.shots[size], gap = 0.45;
+    const shots = CONFIG.shots[size], gap = 0.45, all = Object.keys(EFFECTS);
+    const show = [...shuffle(all.filter((e) => !this.last.includes(e))), ...shuffle(this.last)].slice(0, shots);
+    this.last = show.slice(0, 5);
+    // Fan out from left to right, scatter, or climb.
+    const order = Math.floor(Math.random() * 3), right = new THREE.Vector3(Math.cos(0.8), 0, -Math.sin(0.8));
     this.plan = Array.from({ length: shots }, (_, i) => ({ t: 0.2 + i * gap, run: () => {
       const wide = 14 + shots * 3;
       this.sound.whistle();
-      this.fireworks.launch(at.x + (Math.random() - 0.5) * wide, at.y + (Math.random() - 0.5) * wide, 48 + Math.random() * 30,
-        0.7 + Math.random() * 0.4, WARM[i % WARM.length], i % 3 === 1 ? ring() : ball());
+      const { shape, style, colors } = EFFECTS[show[i % show.length]], u = shots > 1 ? i / (shots - 1) - 0.5 : 0, off = order === 0 ? u * wide * 1.3 : (Math.random() - 0.5) * wide;
+      this.fireworks.launch(at.x + right.x * off, at.y - right.z * off, order === 2 ? 44 + (u + 0.5) * 36 : 48 + Math.random() * 30,
+        0.75 + Math.random() * 0.4, colors[Math.floor(Math.random() * colors.length)], shape(), style);
     } }));
     let last = 0.2 + shots * gap;
     if (size === "large") {

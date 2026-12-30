@@ -7,17 +7,19 @@ import { HouseParts, MATERIALS, house } from "./houses.ts";
 import { surroundings } from "./reflection.ts";
 import { sky } from "./sky.ts";
 import { Mesher, triangulate } from "./mesher.ts";
-import { lightPool, paving, rand, wallTexture } from "./textures.ts";
+import { barsTexture, groundTexture, lightPool, rand, wallTexture, type Ground } from "./textures.ts";
+import { terrain } from "./terrain.ts";
+import { Relief } from "../shared/relief.ts";
 import { CARS, pickCar, vehicleMaterials } from "./vehicles.ts";
 import { insideRing } from "../shared/places.ts";
 import { points, type World } from "./world.ts";
 
 export type Mode = "day" | "night";
 
-const GROUND: Record<string, [string, "brick" | "slab" | "noise"]> = {
-  grass: ["#6f8a4a", "noise"], woods: ["#5d5a3a", "noise"], yard: ["#97907f", "slab"], sand: ["#cdb98c", "noise"],
-  water: ["#3d5563", "noise"], paving: ["#a39d94", "slab"], asphalt: ["#6a6a6c", "noise"], brickroad: ["#96756a", "brick"],
-  parking: ["#7c706c", "brick"], footway: ["#b3aca2", "slab"], cycleway: ["#a4584c", "noise"], busway: ["#7b7674", "noise"],
+const GROUND: Record<string, [string, Ground]> = {
+  grass: ["#7f9c54", "grass"], woods: ["#6f6945", "litter"], yard: ["#a39b89", "slab"], sand: ["#d6c293", "sand"],
+  water: ["#46616f", "water"], paving: ["#aea89e", "slab"], asphalt: ["#737375", "asphalt"], brickroad: ["#a88376", "brick"],
+  parking: ["#8b7e79", "brick"], footway: ["#beb7ac", "slab"], cycleway: ["#b46153", "cycle"], busway: ["#858080", "asphalt"],
 };
 const EVERGREEN = new Set(["Pinus", "Picea", "Abies", "Ilex", "Taxus", "Cedrus", "Pseudotsuga"]);
 
@@ -112,6 +114,20 @@ function bareTree() {
   return g.scale(1 / h, 1 / h, 1 / h);
 }
 
+/** A bush with lumps and dents instead of a smooth ball. */
+function bushShape(seed: number) {
+  const g = new THREE.IcosahedronGeometry(1, 1), p = g.attributes.position, uv = g.attributes.uv, v = new THREE.Vector3(), dirs = Array.from({ length: 9 }, (_, i) => new THREE.Vector3(rand(seed * 97 + i) - 0.5, rand(seed * 97 + i + 40) - 0.2, rand(seed * 97 + i + 80) - 0.5).normalize());
+  for (let i = 0; i < p.count; i++) {
+    v.fromBufferAttribute(p, i).normalize();
+    const lump = Math.max(...dirs.map((d) => v.dot(d))), k = Math.round(v.x * 50) * 3 + Math.round(v.y * 50) * 7 + Math.round(v.z * 50) * 13;
+    v.multiplyScalar(0.72 + 0.3 * lump ** 3 + rand(k + seed) * 0.12);
+    p.setXYZ(i, v.x, (v.y + 0.62) * 0.62, v.z);
+    uv.setXY(i, uv.getX(i) * 3, uv.getY(i) * 1.5);
+  }
+  g.computeVertexNormals();
+  return g;
+}
+
 function box(w: number, h: number, d: number, y: number, x = 0, z = 0) {
   return new THREE.BoxGeometry(w, h, d).translate(x, y + h / 2, z);
 }
@@ -130,16 +146,18 @@ export class Scenery {
   private readonly mirrors: { mirror: Mirror; own: THREE.Object3D }[] = [];
   private readonly cars: ReturnType<typeof vehicleMaterials>;
   /** Small things, only drawn when the player is near. */
-  private readonly details: { x: number; y: number; group: THREE.Group }[] = [];
+  private readonly details: { x: number; y: number; group: THREE.Group; key: string; /** Slopes take a lot of memory, so they only exist close by. */ hills: THREE.Object3D | null }[] = [];
   private readonly plates: NamePlates;
   private readonly festive: ReturnType<typeof decorMaterials>;
   /** One big tree per neighbourhood, by map chunk. */
   private readonly squares = new Map<string, [number, number]>();
   private readonly mats;
   private readonly shapes;
+  private readonly relief: Relief;
 
   constructor(private world: World, readonly mode: Mode) {
     this.obstacles = new Obstacles(world.ways.filter((w) => w[0] === "foot" || w[0] === "bike").map((w) => points(w[3])));
+    this.relief = new Relief(Object.fromEntries(Object.entries(world.chunks).filter(([, c]) => c.relief).map(([k, c]) => [k, c.relief!])), world.chunkSize);
     const night = mode === "night";
     const haze = new THREE.Color(night ? "#1a2140" : "#e4ebee");
     this.scene.background = haze;
@@ -172,7 +190,7 @@ export class Scenery {
       }
       if (best) this.squares.set(best.key, [best.x, best.y]);
     }
-    const pave = { brick: paving("brick"), slab: paving("slab"), noise: paving("noise") };
+    const kinds = [...new Set(Object.values(GROUND).map(([, t]) => t))], pave = Object.fromEntries(kinds.map((k) => [k, groundTexture(k)])) as Record<Ground, THREE.CanvasTexture>;
     this.mats = {
       walls: Object.fromEntries(MATERIALS.map((m) => [m, new THREE.MeshLambertMaterial({ map: wallTexture(m), vertexColors: true })])),
       roof: new THREE.MeshLambertMaterial({ map: wallTexture("roof"), vertexColors: true }),
@@ -180,12 +198,19 @@ export class Scenery {
       glass: new THREE.MeshPhongMaterial({ vertexColors: true, shininess: 140, specular: night ? "#223" : "#ffffff", envMap: around, combine: THREE.MixOperation, reflectivity: night ? 0.3 : 0.62 }),
       lit: new THREE.MeshBasicMaterial({ vertexColors: true }),
       number: new THREE.MeshLambertMaterial({ map: numberTexture(), vertexColors: true, emissive: "#ffffff", emissiveIntensity: night ? 0.12 : 0 }),
-      lawn: new THREE.MeshLambertMaterial({ map: pave.noise, color: "#6f8a4a" }),
+      lawn: new THREE.MeshLambertMaterial({ map: pave.grass, color: "#7f9c54" }),
       path: new THREE.MeshLambertMaterial({ map: pave.slab, color: "#8f8a83" }),
-      hedge: new THREE.MeshLambertMaterial({ map: wallTexture("leaves"), color: "#5a6b3c" }),
-      bush: new THREE.MeshLambertMaterial({ map: wallTexture("leaves"), color: "#66693f" }),
+      hedge: new THREE.MeshLambertMaterial({ map: wallTexture("leaves"), color: "#8a9c5c" }),
+      bush: new THREE.MeshLambertMaterial({ map: wallTexture("leaves"), color: "#99995e" }),
       ground: Object.fromEntries(Object.entries(GROUND).map(([k, [color, tex]]) =>
         [k, new THREE.MeshLambertMaterial({ color, map: pave[tex], depthTest: false, depthWrite: false })])),
+      // The same on slopes, where it does need depth; each kind lies just on top of the one before.
+      slope: Object.fromEntries(Object.entries(GROUND).map(([k, [color, tex]]) =>
+        [k, new THREE.MeshLambertMaterial({ color, map: pave[tex], polygonOffset: true, polygonOffsetFactor: -world.groundOrder.indexOf(k), polygonOffsetUnits: -2 * world.groundOrder.indexOf(k) })])),
+      brickwall: new THREE.MeshLambertMaterial({ map: wallTexture("brick"), color: "#9a7466" }),
+      screen: new THREE.MeshLambertMaterial({ map: wallTexture("boards"), color: "#7d8070", side: THREE.DoubleSide }),
+      bars: new THREE.MeshLambertMaterial({ map: barsTexture(), color: "#3c4a42", side: THREE.DoubleSide, alphaTest: 0.35 }),
+      dash: new THREE.MeshLambertMaterial({ color: "#e6e2d8", polygonOffset: true, polygonOffsetFactor: -20, polygonOffsetUnits: -40 }),
       bark: new THREE.MeshLambertMaterial({ color: "#5b4c40" }),
       needle: new THREE.MeshLambertMaterial({ color: "#2f4a30" }),
       metal: new THREE.MeshLambertMaterial({ color: "#4a4f55" }),
@@ -193,8 +218,7 @@ export class Scenery {
       green: new THREE.MeshLambertMaterial({ color: "#3f5a47" }),
       sign: new THREE.MeshLambertMaterial({ color: "#2f62b5" }),
       bulb: new THREE.MeshBasicMaterial({ color: night ? "#ffe2ae" : "#d8dadc" }),
-      pool: new THREE.MeshBasicMaterial({ map: lightPool(), transparent: true, depthTest: false, depthWrite: false, blending: THREE.AdditiveBlending, fog: false }),
-      fence: new THREE.MeshLambertMaterial({ color: "#6d665c", side: THREE.DoubleSide }),
+      pool: new THREE.MeshBasicMaterial({ map: lightPool(), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: false, polygonOffset: true, polygonOffsetFactor: -20, polygonOffsetUnits: -60 }),
     };
     const pool = new THREE.PlaneGeometry(16, 16).rotateX(-Math.PI / 2);
     this.shapes = {
@@ -209,10 +233,12 @@ export class Scenery {
       signpole: new THREE.CylinderGeometry(0.03, 0.03, 2.4, 5).translate(0, 1.2, 0),
       corner: new THREE.CylinderGeometry(0.035, 0.035, 2.8, 6).translate(0, 1.4, 0),
       signface: new THREE.CylinderGeometry(0.3, 0.3, 0.03, 16).rotateX(Math.PI / 2).translate(0, 2.4, 0.04),
-      bush: new THREE.IcosahedronGeometry(1, 1).translate(0, 0.45, 0).scale(1, 0.72, 1),
+      bush: [0, 1, 2].map(bushShape), dash: new THREE.PlaneGeometry(1, 0.1).rotateX(-Math.PI / 2).translate(0, 0.02, 0),
       play: mergeGeometries([box(0.1, 2.2, 0.1, 0, -1.2), box(0.1, 2.2, 0.1, 0, 1.2), box(2.5, 0.1, 0.1, 2.2)])!,
     };
-    const base = new THREE.Mesh(new THREE.PlaneGeometry(8000, 8000).rotateX(-Math.PI / 2), new THREE.MeshLambertMaterial({ color: GROUND.grass[0], depthTest: false, depthWrite: false }));
+    const base = new THREE.Mesh(new THREE.PlaneGeometry(8000, 8000).rotateX(-Math.PI / 2), new THREE.MeshLambertMaterial({ map: pave.grass, color: GROUND.grass[0], depthTest: false, depthWrite: false }));
+    const buv = base.geometry.attributes.uv;
+    for (let i = 0; i < buv.count; i++) buv.setXY(i, buv.getX(i) * 8000, buv.getY(i) * 8000);
     base.renderOrder = -100;
     this.scene.add(base);
     if (night) for (let i = 0; i < 4; i++) {
@@ -284,6 +310,7 @@ export class Scenery {
       mesh.renderOrder = -90 + this.world.groundOrder.indexOf(kind);
       group.add(mesh);
     }
+    group.add(terrain(key, this.relief, this.world.chunkSize)!);
     const parts = new HouseParts(), night = this.mode === "night";
     const block = (a: THREE.Vector3, b: THREE.Vector3) => this.obstacles.addOpen(a.x, -a.z, b.x, -b.z);
     for (const b of chunk.buildings) {
@@ -301,7 +328,7 @@ export class Scenery {
     put(parts.path, this.mats.path);
     put(parts.hedge, this.mats.hedge);
     const [ci, cj] = key.split(",").map(Number), s = this.world.chunkSize, detail = new THREE.Group();
-    this.details.push({ x: (ci + 0.5) * s, y: (cj + 0.5) * s, group: detail });
+    this.details.push({ x: (ci + 0.5) * s, y: (cj + 0.5) * s, group: detail, key, hills: null });
     group.add(detail);
     if (parts.numbers.pos.length) detail.add(new THREE.Mesh(parts.numbers.geometry(), this.mats.number));
     const d = parts.decor, square = this.squares.get(key);
@@ -330,6 +357,9 @@ export class Scenery {
     this.scene.add(group);
   }
 
+  /** Height of the ground at a place. */
+  private ground(x: number, y: number) { return this.relief.height(x, y); }
+
   /** Hedges are clipped blocks; other planting is a cluster of rounded bushes. */
   private shrubs(list: any[][], group: THREE.Group, detail: THREE.Group, balls: [number, number, number, number][]) {
     const hedge = new Mesher(), up = new THREE.Vector3(0, 1, 0);
@@ -339,10 +369,10 @@ export class Scenery {
         for (const ring of rings) ring.forEach(([ax, ay], i) => {
           const [bx, by] = ring[(i + 1) % ring.length], n = new THREE.Vector3(by - ay, 0, bx - ax).normalize(), len = Math.hypot(bx - ax, by - ay);
           // The side that faces outwards depends on the direction of the outline, so draw both.
-          for (const m of [n, n.clone().negate()]) hedge.quad([new THREE.Vector3(ax, 0, -ay), new THREE.Vector3(bx, 0, -by), new THREE.Vector3(bx, h, -by), new THREE.Vector3(ax, h, -ay)], m, undefined, (p) => [Math.hypot(p.x - ax, p.z + ay) / 1.2, p.y / 1.2]);
+          for (const m of [n, n.clone().negate()]) hedge.quad([new THREE.Vector3(ax, this.ground(ax, ay), -ay), new THREE.Vector3(bx, this.ground(bx, by), -by), new THREE.Vector3(bx, h + this.ground(bx, by), -by), new THREE.Vector3(ax, h + this.ground(ax, ay), -ay)], m, undefined, (p) => [Math.hypot(p.x - ax, p.z + ay) / 1.2, p.y / 1.2]);
           if (h > 0.6 && len > 0.3) this.obstacles.addOpen(ax, ay, bx, by);
         });
-        triangulate(rings.map((r) => r.map(([x, y]) => new THREE.Vector3(x, h, -y))), up, (a, b, c) => hedge.tri(a, b, c, up, (p) => [p.x / 1.2, p.z / 1.2]));
+        triangulate(rings.map((r) => r.map(([x, y]) => new THREE.Vector3(x, h + this.ground(x, y), -y))), up, (a, b, c) => hedge.tri(a, b, c, up, (p) => [p.x / 1.2, p.z / 1.2]));
         continue;
       }
       const xs = rings[0].map((p) => p[0]), ys = rings[0].map((p) => p[1]), x0 = Math.min(...xs), y0 = Math.min(...ys), w = Math.max(...xs) - x0, d = Math.max(...ys) - y0;
@@ -354,13 +384,22 @@ export class Scenery {
     }
     if (hedge.pos.length) group.add(new THREE.Mesh(hedge.geometry(), this.mats.hedge));
     if (!balls.length) return;
-    const mesh = new THREE.InstancedMesh(this.shapes.bush, this.mats.bush, balls.length), m = new THREE.Matrix4(), q = new THREE.Quaternion(), c = new THREE.Color();
-    balls.forEach(([x, y, h, r], i) => {
-      q.setFromAxisAngle(up, rand(i) * 6.28);
-      mesh.setMatrixAt(i, m.compose(new THREE.Vector3(x, 0, -y), q, new THREE.Vector3(r, h, r)));
-      mesh.setColorAt(i, c.setScalar(0.75 + rand(i + 5) * 0.45));
+    const m = new THREE.Matrix4(), q = new THREE.Quaternion(), c = new THREE.Color();
+    this.shapes.bush.forEach((shape, k) => {
+      const mine = balls.filter((_, i) => i % 3 === k);
+      if (!mine.length) return;
+      const mesh = new THREE.InstancedMesh(shape, this.mats.bush, mine.length);
+      mine.forEach(([x, y, h, r], i) => {
+        const s = Math.round(x * 13 + y * 7);
+        q.setFromAxisAngle(up, rand(s) * 6.28);
+        mesh.setMatrixAt(i, m.compose(new THREE.Vector3(x, this.ground(x, y), -y), q, new THREE.Vector3(r * (0.85 + rand(s + 1) * 0.35), h * (0.85 + rand(s + 2) * 0.3), r)));
+        // From fresh green to the brown and red of winter, by patch rather than bush by bush.
+        const patch = rand(Math.round(x / 9) * 71 + Math.round(y / 9) * 37), light = 0.72 + rand(s + 5) * 0.42;
+        c.setRGB(light * (patch > 0.75 ? 1.12 : 0.92), light * (patch > 0.75 ? 0.86 : 1), light * (patch > 0.75 ? 0.78 : 0.9));
+        mesh.setColorAt(i, c);
+      });
+      detail.add(mesh);
     });
-    detail.add(mesh);
   }
 
   /** Parked cars: driveways and bays are half empty at ten in the morning and nearly full at night. */
@@ -395,7 +434,7 @@ export class Scenery {
       list.forEach((p, i) => {
         const s = size(p);
         q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), rand(p[0] + p[1]) * Math.PI * 2);
-        mesh.setMatrixAt(i, m.compose(new THREE.Vector3(p[0] / 100, 0, -p[1] / 100), q, new THREE.Vector3(s, s, s)));
+        mesh.setMatrixAt(i, m.compose(new THREE.Vector3(p[0] / 100, this.ground(p[0] / 100, p[1] / 100), -p[1] / 100), q, new THREE.Vector3(s, s, s)));
       });
       mesh.renderOrder = order;
       group.add(mesh);
@@ -408,7 +447,7 @@ export class Scenery {
     place(get("lamp"), shapes.head, mats.bulb);
     if (this.mode === "night") {
       place(get("lamp"), shapes.pool, mats.pool, undefined, -50);
-      for (const p of get("lamp")) this.lamps.push(new THREE.Vector3(p[0] / 100, 4.8, -p[1] / 100));
+      for (const p of get("lamp")) this.lamps.push(new THREE.Vector3(p[0] / 100, 4.8 + this.ground(p[0] / 100, p[1] / 100), -p[1] / 100));
     }
     place(get("bench"), shapes.bench, mats.wood);
     place(get("bin"), shapes.bin, mats.green);
@@ -419,18 +458,48 @@ export class Scenery {
     place(get("corner"), shapes.corner, mats.metal);
     place(get("sign"), shapes.signface, mats.sign);
     place(get("play"), shapes.play, mats.wood);
-    const fence = new Mesher();
-    for (const [kind, flat] of get("fence")) {
-      const h = kind === "geluidsscherm" ? 3 : kind === "muur" ? 1.6 : 1.1, line = points(flat);
+    const dashes = get("dash");
+    if (dashes.length) {
+      const mesh = new THREE.InstancedMesh(shapes.dash, mats.dash, dashes.length), m = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), one = new THREE.Vector3(1, 1, 1);
+      dashes.forEach(([x, y, deg], i) => mesh.setMatrixAt(i, m.compose(new THREE.Vector3(x / 100, this.ground(x / 100, y / 100), -y / 100), q.setFromAxisAngle(up, (deg * Math.PI) / 180), one)));
+      mesh.renderOrder = -52;
+      group.add(mesh);
+    }
+    const bars = new Mesher(), brick = new Mesher(), screen = new Mesher(), up = new THREE.Vector3(0, 1, 0);
+    /** One upright face from a to b; `span` metres of it fill the picture once. */
+    const face = (m: Mesher, [ax, ay]: number[], [bx, by]: number[], h: number, span: number, tall = span, flip = 1) => {
+      const len = Math.hypot(bx - ax, by - ay), n = new THREE.Vector3((by - ay) * flip, 0, (bx - ax) * flip).normalize(), za = this.ground(ax, ay), zb = this.ground(bx, by);
+      m.quad([new THREE.Vector3(ax, za - 0.1, -ay), new THREE.Vector3(bx, zb - 0.1, -by), new THREE.Vector3(bx, zb + h, -by), new THREE.Vector3(ax, za + h, -ay)], n, undefined,
+        (p) => [Math.hypot(p.x - ax, p.z + ay) / len * Math.max(1, Math.round(len / span)), (p.y - (Math.hypot(p.x - ax, p.z + ay) / len * (zb - za) + za)) / tall]);
+    };
+    for (const [kind, flat, cm] of get("fence")) {
+      const h = (cm ?? 110) / 100, line = points(flat);
       for (let i = 0; i + 1 < line.length; i++) {
-        const [ax, ay] = line[i], [bx, by] = line[i + 1], n = new THREE.Vector3(by - ay, 0, bx - ax).normalize();
-        const p = [[ax, 0, -ay], [bx, 0, -by], [bx, h, -by], [ax, h, -ay]].map((c) => new THREE.Vector3(c[0], c[1], c[2]));
-        fence.tri(p[0], p[1], p[2], n, () => [0, 0]);
-        fence.tri(p[0], p[2], p[3], n, () => [0, 0]);
+        const [ax, ay] = line[i], [bx, by] = line[i + 1], len = Math.hypot(bx - ax, by - ay);
+        if (len < 0.05) continue;
+        if (kind === "hek") {
+          // In short pieces, to follow the ground.
+          const n = Math.max(1, Math.round(len / 6)), at = (k: number) => [ax + ((bx - ax) * k) / n, ay + ((by - ay) * k) / n];
+          for (let k = 0; k < n; k++) face(bars, at(k), at(k + 1), h, 1, h);
+        } else if (kind === "geluidsscherm") face(screen, line[i], line[i + 1], h, 2);
+        else {
+          // Walls are drawn as a line but are a brick and a half thick.
+          const ox = (-(by - ay) / len) * 0.11, oy = ((bx - ax) / len) * 0.11, ring = [[ax + ox, ay + oy], [bx + ox, by + oy], [bx - ox, by - oy], [ax - ox, ay - oy]];
+          ring.forEach((p, k) => face(brick, p, ring[(k + 1) % 4], h, 2, 2, -1));
+          brick.quad(ring.map(([x, y]) => new THREE.Vector3(x, h + this.ground(x, y), -y)), up, undefined, (p) => [p.x / 2, p.z / 2]);
+        }
         this.obstacles.addOpen(ax, ay, bx, by);
       }
     }
-    if (fence.pos.length) group.add(new THREE.Mesh(fence.geometry(), mats.fence));
+    for (const [flat, cm] of get("wall") as [number[][], number][]) {
+      const h = cm / 100, rings = flat.map((r) => points(r));
+      for (const ring of rings) {
+        const turn = Math.sign(ring.reduce((s, [x, y], i) => { const [u, v] = ring[(i + 1) % ring.length]; return s + x * v - u * y; }, 0)) || 1;
+        ring.forEach((p, i) => { const q = ring[(i + 1) % ring.length]; if (Math.hypot(q[0] - p[0], q[1] - p[1]) < 0.02) return; face(brick, p, q, h, 2, 2, ring === rings[0] ? turn : -turn); this.obstacles.addOpen(p[0], p[1], q[0], q[1]); });
+      }
+      triangulate(rings.map((r) => r.map(([x, y]) => new THREE.Vector3(x, h + this.ground(x, y), -y))), up, (a, b, c) => brick.tri(a, b, c, up, (p) => [p.x / 2, p.z / 2]));
+    }
+    for (const [m, mat] of [[bars, mats.bars], [brick, mats.brickwall], [screen, mats.screen]] as const) if (m.pos.length) group.add(new THREE.Mesh(m.geometry(), mat));
   }
 
   /** Sun shadows around the player; only worth it by day. */
@@ -451,7 +520,21 @@ export class Scenery {
 
   /** Move the few real lights to the street lamps closest to the player. */
   update(x: number, y: number) {
-    for (const d of this.details) d.group.visible = Math.hypot(d.x - x, d.y - y) < this.detailRange;
+    let built = false;
+    for (const d of this.details) {
+      const away = Math.hypot(d.x - x, d.y - y);
+      d.group.visible = away < this.detailRange;
+      if (d.hills && away > this.detailRange + 150) {
+        d.group.remove(d.hills);
+        d.hills.traverse((o) => { if (o instanceof THREE.Mesh) o.geometry.dispose(); });
+        d.hills = null;
+      } else if (!d.hills && !built && away < this.detailRange + 60 && this.relief.grid(d.key)) {
+        built = true; // one at a time, to keep the picture moving
+        d.hills = terrain(d.key, this.relief, this.world.chunkSize, this.world.chunks[d.key], this.world.groundOrder, this.mats.slope)!;
+        for (const o of d.hills.children) { o.renderOrder = -55; o.matrixAutoUpdate = false; o.receiveShadow = true; }
+        d.group.add(d.hills);
+      }
+    }
     if (this.sun.castShadow) {
       this.sun.target.position.set(x, 0, -y);
       this.sun.position.copy(this.sun.target.position).addScaledVector(this.toSun, 200);

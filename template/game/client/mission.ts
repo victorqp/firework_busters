@@ -42,7 +42,7 @@ export class Mission {
       this.keep();
     }
     if ("wish" in setup && setup.wish) {
-      if (distance(this.me.pos, setup.centre) > 5) say("Your start address was too close to the action, so you start a little further on");
+      if (distance(this.me.pos, setup.centre) > 5) say("That place does not work for a round, so you start at a street nearby");
     }
     this.crew = new Crew(scene, map.surface, $("tags"), mode === "night");
     this.scene = scene;

@@ -21,7 +21,10 @@ from shapely.geometry import LineString, Point, Polygon, box, shape
 from shapely.ops import transform, unary_union
 from shapely.prepared import prep
 
+import numpy as np
+
 from paint import lift, paint, palette, styles
+from relief import Heights, relief
 
 ROOT = Path(__file__).resolve().parents[2]
 CHUNK = 250  # metres
@@ -511,52 +514,192 @@ class Builder:
                         [kind, size, [self.flat(r.coords[:-1]) for r in (p.exterior, *p.interiors)]])
 
     def parking(self):
-        """Parking spots along the mapped bays: [x, y, heading in degrees]."""
+        """Parked cars: [x, y, heading in degrees]. Shallow bays along a street hold cars nose to tail, deep ones side by side."""
+        bays, roads = [], []
         for f in self.load("bgt_wegdeel"):
-            if f["properties"].get("functie") != "parkeervlak":
-                continue
-            bay = make_valid(shape(f["geometry"]))
-            for part in polygons(bay):
-                box_ = part.minimum_rotated_rectangle
-                if box_.geom_type != "Polygon":
+            use = f["properties"].get("functie")
+            if f["properties"].get("relatieve_hoogteligging", 0) == 0 and (use == "parkeervlak" or use in CAR or use == "woonerf"):
+                (bays if use == "parkeervlak" else roads).append(make_valid(shape(f["geometry"])))
+        near, yards = STRtree(roads), unary_union([y.buffer(1) for y, _ in self.yards()])
+        taken, cells = [], defaultdict(list)
+
+        def park(x, y, ux, uy, bay):
+            """Put a car of 4.5 by 1.85 m in the bay, unless it sticks out or another one is there."""
+            body = Polygon([(x + ux * a - uy * b, y + uy * a + ux * b) for a, b in ((2.25, .92), (2.25, -.92), (-2.25, -.92), (-2.25, .92))])
+            c = (int(x // 6), int(y // 6))
+            if body.intersection(bay).area < body.area * .86 or yards.intersects(body.centroid):
+                return False
+            if any(body.intersects(taken[k]) for i in (-1, 0, 1) for j in (-1, 0, 1) for k in cells[c[0] + i, c[1] + j]):
+                return False
+            cells[c].append(len(taken))
+            taken.append(body)
+            self.add("park", x, y, round(math.degrees(math.atan2(uy, ux))))
+            return True
+
+        kinds = {"along": 0, "across": 0}
+        for bay in polygons(unary_union([b.buffer(.06) for b in bays])):
+            bay = bay.simplify(.1)
+            loose = bay.buffer(.25)
+            streets = unary_union([roads[k] for k in near.query(bay.buffer(1), predicate="intersects")])
+            rim = [] if streets.is_empty else [g for g in getattr(bay.exterior.intersection(streets.buffer(.45)), "geoms", [bay.exterior.intersection(streets.buffer(.45))])
+                                               if g.geom_type == "LineString"]
+            sides = [(a, b) for g in rim for a, b in zip(g.coords, g.coords[1:]) if math.dist(a, b) > 2]
+            if not sides:  # a car park without a mapped lane: along its longest side
+                c = list(bay.minimum_rotated_rectangle.exterior.coords)
+                sides = [max(zip(c, c[1:]), key=lambda e: math.dist(*e))]
+            queue, square = sorted(sides, key=lambda e: -math.dist(*e)), False
+            while queue:
+                a, b = queue.pop(0)
+                length = math.dist(a, b)
+                ux, uy = (b[0] - a[0]) / length, (b[1] - a[1]) / length
+                mx, my = (a[0] + b[0]) / 2, (a[1] + b[1]) / 2
+                nx, ny = (-uy, ux) if loose.contains(Point(mx - uy * .8, my + ux * .8)) else (uy, -ux)
+
+                def depth(t):
+                    x, y = a[0] + ux * t, a[1] + uy * t
+                    hit = LineString([(x + nx * .3, y + ny * .3), (x + nx * 16, y + ny * 16)]).intersection(bay)
+                    first = min(getattr(hit, "geoms", [hit]), key=lambda g: g.distance(Point(x, y)), default=hit)
+                    return first.length + .3 if not first.is_empty else 0
+                deep = sorted(depth(length * k / 8) for k in range(1, 8))[3]
+                along = deep < 3.9
+                if deep < 1.5:
                     continue
-                (ax, ay), (bx, by), (cx, cy) = list(box_.exterior.coords)[:3]
-                l1, l2 = math.dist((ax, ay), (bx, by)), math.dist((bx, by), (cx, cy))
-                if l1 < l2:
-                    ax, ay, bx, by, cx, cy, l1, l2 = bx, by, cx, cy, ax + cx - bx, ay + cy - by, l2, l1
-                ux, uy, vx, vy = (bx - ax) / l1, (by - ay) / l1, (cx - bx) / l2, (cy - by) / l2
-                # Deep bays take cars side by side, shallow ones nose to tail; very deep ones hold several rows.
-                bay_area = prep(part.simplify(0.1).buffer(0.2))
-                rows = max(1, round(l2 / 5.2)) if l2 >= 4 else 1
-                along = l2 < 4
-                step = 5.8 if along else 2.5
-                for r in range(rows):
-                    for i in range(int(l1 // step)):
-                        s, t = (i + 0.5) * l1 / max(1, int(l1 // step)), (r + 0.5) * l2 / rows
-                        x, y = ax + ux * s + vx * t, ay + uy * s + vy * t
-                        if bay_area.contains(Point(x, y)):
-                            dx, dy = (ux, uy) if along else (vx, vy)
-                            self.add("park", x, y, round(math.degrees(math.atan2(dy, dx))))
+                if deep > 12 and not square:
+                    # A car park with its own lane: cars stand around the edge, away from the entrance.
+                    ring = list(bay.exterior.coords)
+                    square, queue = True, [e for e in zip(ring, ring[1:]) if math.dist(*e) > 7 and streets.distance(LineString(e).centroid) > 2]
+                    continue
+                pitch, inset = (5.9, min(deep / 2, 1.1)) if along else (2.5, 2.45)
+                n = int((length + .3) // pitch)
+                rows = 1 if along or square or deep < 9.4 else max(1, int(deep // 5))
+                for k in range(n):
+                    t = length / 2 + (k - (n - 1) / 2) * pitch
+                    for r in range(rows):
+                        d = inset + r * 5
+                        kinds["along" if along else "across"] += park(a[0] + ux * t + nx * d, a[1] + uy * t + ny * d, *((ux, uy) if along else (nx, ny)), loose)
+        print(f"parking: {kinds['along']} along the street, {kinds['across']} side by side")
+
+    def cycle_lines(self):
+        """The broken white line in the middle of two-way cycle paths: [x, y, heading in degrees]."""
+        paths = [make_valid(shape(f["geometry"])) for f in self.load("bgt_wegdeel") if f["properties"].get("functie") == "fietspad"
+                 and f["properties"].get("relatieve_hoogteligging", 0) == 0]
+        red = unary_union([p.buffer(.05) for p in paths])
+        parts = polygons(red)
+        tree = STRtree(parts)
+        for e in self.load("osm")["elements"]:
+            tags = e.get("tags") or {}
+            if e["type"] != "way" or tags.get("highway") != "cycleway" or tags.get("oneway") == "yes" or tags.get("bridge"):
+                continue
+            line = LineString([self.to_rd.transform(p["lon"], p["lat"]) for p in e["geometry"]])
+            if not self.inside.intersects(line):
+                continue
+            at = 1.5
+            while at < line.length - 1:
+                p, q = line.interpolate(at - .5), line.interpolate(at + .5)
+                at += 3.5
+                ux, uy = q.x - p.x, q.y - p.y
+                size = math.hypot(ux, uy) or 1
+                ux, uy, x, y = ux / size, uy / size, (p.x + q.x) / 2, (p.y + q.y) / 2
+                cross = LineString([(x - uy * 5, y + ux * 5), (x + uy * 5, y - ux * 5)])
+                here = [g for k in tree.query(cross, predicate="intersects") for g in getattr(parts[k].intersection(cross), "geoms", [parts[k].intersection(cross)])
+                        if g.length > 0 and g.distance(Point(x, y)) < 1.2]
+                if not here:
+                    continue
+                piece = max(here, key=lambda g: g.length)
+                if 2.3 < piece.length < 5.5:
+                    c = piece.interpolate(.5, normalized=True)
+                    if self.inside.contains(c):
+                        self.add("dash", c.x, c.y, round(math.degrees(math.atan2(uy, ux))))
 
     def fences(self):
-        for f in self.load("bgt_scheiding_lijn"):
-            line = shape(f["geometry"]).intersection(self.area).simplify(0.1)
+        """Fences and walls with their measured height: [type, points, cm], and walls with a thickness: [rings, cm]."""
+        usual = {"hek": 110, "muur": 90, "geluidsscherm": 300, "kademuur": 30, "damwand": 30}
+
+        def height(line, kind):
+            # The laser scan also sees trees and houses, so only believe it within reason.
+            tops = [t for t in (self.heights.above(*line.interpolate(k * 1.5).coords[0][:2]) for k in range(int(line.length / 1.5) + 1)) if t == t] if self.heights else []
+            low, high = (1.5, 6) if kind == "geluidsscherm" else (.35, 2.4)
+            fair = sorted(t for t in tops if low <= t <= high)
+            return round(fair[len(fair) // 2] * 100) if len(fair) >= max(1, len(tops) * .4) else usual.get(kind, 110)
+
+        def fence(kind, line, cm=None):
             for part in getattr(line, "geoms", [line]):
-                if part.geom_type == "LineString" and part.length > 0.5:
+                if part.geom_type == "LineString" and part.length > .5:
                     x, y = part.coords[0][:2]
-                    self.chunks[self.key(x, y)]["props"]["fence"].append(
-                        [f["properties"].get("type", "hek"), self.flat(part.coords)])
+                    self.chunks[self.key(x, y)]["props"]["fence"].append([kind, self.flat(part.coords), cm or height(part, kind)])
+        drawn = []
+        for f in self.load("bgt_scheiding_lijn"):
+            line = shape(f["geometry"]).intersection(self.area).simplify(.1)
+            if f["properties"].get("relatieve_hoogteligging", 0) <= 0:
+                drawn.append(line)
+                fence(f["properties"].get("type", "hek"), line)
+        for f in self.load("bgt_scheiding_vlak"):
+            if f["properties"].get("relatieve_hoogteligging", 0) != 0:
+                continue
+            for p in polygons(make_valid(shape(f["geometry"])).intersection(self.area).simplify(.05).buffer(0)):
+                drawn.append(p)
+                c = p.representative_point()
+                self.chunks[self.key(c.x, c.y)]["props"]["wall"].append(
+                    [[self.flat(r.coords[:-1]) for r in (p.exterior, *p.interiors)], height(LineString(p.exterior.coords), f["properties"].get("type"))])
+        # Dutch school yards are fenced all around, but the national map seldom has all of it.
+        for yard, built in self.yards():
+            fence("hek", yard.exterior.difference(built.buffer(1)).difference(unary_union([g.buffer(2.5) for g in drawn])), 130)
+
+    def yards(self):
+        """School grounds, with the buildings on them."""
+        houses = STRtree(list(self.solid))
+        for e in self.load("osm")["elements"]:
+            if e["type"] != "way" or (e.get("tags") or {}).get("amenity") != "school" or len(e["geometry"]) < 4:
+                continue
+            yard = make_valid(Polygon([self.to_rd.transform(p["lon"], p["lat"]) for p in e["geometry"]]))
+            built = unary_union([self.solid[k] for k in houses.query(yard, predicate="intersects")])
+            if yard.geom_type != "Polygon" or not self.inside.contains(yard.centroid) or yard.intersection(built).area > yard.area * .7:
+                continue  # only the building itself was drawn
+            yield yard, built
+
+    def slopes(self, decks):
+        """Ground that is not level with the streets, per chunk: one height per 2 m in steps of 5 cm; 1000 + n is a run of n zeros."""
+        if not self.heights:
+            return
+        paths = [LineString([(d[2] / 100 + self.origin[0], d[3] / 100 + self.origin[1]), (d[5] / 100 + self.origin[0], d[6] / 100 + self.origin[1])]).buffer(d[1] / 100)
+                 for d in decks]
+        h, n = relief(self.heights, self.load, self.solid, paths), CHUNK // 2 + 1
+        cells = 0
+        for key in list(self.chunks):
+            cx, cy = map(int, key.split(","))
+            x0, y0 = self.origin[0] + cx * CHUNK, self.origin[1] + cy * CHUNK
+            rows, cols = self.heights.y1 - (y0 + np.arange(n) * 2), x0 + np.arange(n) * 2 - self.heights.x0
+            grid = np.round(h[np.clip(rows, 0, h.shape[0] - 1)][:, np.clip(cols, 0, h.shape[1] - 1)] / 5).astype(int)
+            if not grid.any():
+                continue
+            cells += int((grid != 0).sum())
+            out, zeros = [], 0
+            for v in grid.ravel().tolist():
+                if v == 0:
+                    zeros += 1
+                    continue
+                if zeros:
+                    out.append(1000 + zeros)
+                    zeros = 0
+                out.append(v)
+            self.chunks[key]["relief"] = out
+        print(f"relief: {cells * 4 / 1e4:.0f} hectares above or below street level")
 
     def run(self):
         decks = self.decks()
         self.ground()
         count = self.buildings()
+        path = self.raw / "heights.npz"
+        self.heights = Heights(self.raw) if path.exists() else None
+        self.solid = [g for g in self.footprints.values() if g.area > 0]
         self.street_names = {}
         self.addresses()
         self.fronts()
         shades = self.colours()
         self.props()
         self.fences()
+        self.slopes(decks)
+        self.cycle_lines()
         self.shrubs()
         self.corners()
         self.parking()

@@ -109,3 +109,10 @@ export class MapImage {
   /** The prepared picture around a point, for the small map; the caller has already set up the transform. */
   stamp(c: CanvasRenderingContext2D, px: number, py: number) { c.drawImage(this.picture, -px, -py, this.width, this.height); }
 }
+
+const made = new WeakMap<World, MapImage>();
+/** Drawing the whole region takes a moment, so it is done once. */
+export function mapOf(world: World): MapImage {
+  if (!made.has(world)) made.set(world, new MapImage(world));
+  return made.get(world)!;
+}

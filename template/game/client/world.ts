@@ -7,7 +7,7 @@ export interface Building { id: string; y: number; f: number; o: [number, number
   /** Depth of the front garden in centimetres, or 0. */ g: number;
   /** House number, or a range for a block of flats, and the street as an index into names. */ n: string; q: number }
 export interface Style { wall: string; material: Material; base: string | null; baseMaterial: Material | null; frame: string; door: string }
-export interface Chunk { ground: Record<string, number[][][]>; buildings: Building[]; props: Record<string, any[][]> }
+export interface Chunk { ground: Record<string, number[][][]>; buildings: Building[]; props: Record<string, any[][]>; /** Heights of slopes, see shared/relief.ts. */ relief?: number[] }
 export interface World {
   id: string; name: string; shortName: string; origin: [number, number]; /** Longitude and latitude of the origin. */ center: [number, number]; chunkSize: number; groundOrder: string[];
   outline: number[][]; neighbourhoods: { name: string; rings: number[][] }[];

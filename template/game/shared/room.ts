@@ -93,7 +93,7 @@ export class Room {
       if (d > m.reach) { m.wire?.send({ t: "put", at: [round2(a.pos.x), round2(a.pos.y), round2(a.z)] }); return; }
       m.reach -= d;
       if (m.told < 0 && d > 0.05) this.score(m); // a next round counts once somebody really plays it
-      sim.move(m.id, msg.x, msg.y, Math.max(0, Math.min(12, msg.z)), Math.max(0, Math.min(sim.topSpeed(a), msg.s)), msg.w);
+      sim.move(m.id, msg.x, msg.y, Math.max(-8, Math.min(12, msg.z)), Math.max(0, Math.min(sim.topSpeed(a), msg.s)), msg.w);
     } else if (this.freeze > 0) return;
     else if (msg.t === "hold") sim.hold(m.id, Boolean(msg.on));
     else if (msg.t === "buy") { if (Object.hasOwn(CONFIG.fireworks, msg.kind)) sim.buy(m.id, msg.kind); }

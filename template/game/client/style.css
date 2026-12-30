@@ -375,3 +375,16 @@ body:not(.touch) #center { top: calc(var(--t) + 156px); width: 230px; }
 @keyframes alarm { 12%, 45%, 78% { opacity: .95; } 28%, 62%, 100% { opacity: 0; } }
 #hud.chased #radar { box-shadow: 0 0 0 4px #ff2f3c, 0 0 22px #ff2f3c; }
 @media (prefers-reduced-motion: reduce) { #flash.alarm { animation: flash 1.5s ease-out; } }
+/* Choosing where to start. */
+#place { position: fixed; inset: 0; z-index: 30; background: #b9cf9c; animation: rise .22s ease-out; }
+#place canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; cursor: crosshair; touch-action: none; }
+#place > :not(canvas) { position: absolute; left: 50%; transform: translateX(-50%); width: min(420px, calc(100% - 24px)); }
+#place header { top: var(--t); display: flex; align-items: center; gap: 12px; padding: 6px 14px 6px 6px; border-radius: 22px; background: var(--panel); }
+#place header h2 { margin: 0; font-size: 20px; }
+#place #where { top: calc(var(--t) + 64px); background: #0d1636f2; }
+#place #matches { bottom: auto; top: calc(100% + 6px); }
+#place #place-note { bottom: calc(var(--b) + 74px); width: max-content; max-width: calc(100% - 24px); margin: 0; padding: 8px 18px; border-radius: 16px; background: var(--panel); text-align: center; pointer-events: none; }
+#place .pair { bottom: var(--b); display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+#place .pair .chunky { min-height: 56px; font-size: 18px; padding-inline: 8px; }
+#place .pair .chunky:disabled { filter: saturate(.25) brightness(.8); }
+@media (orientation: landscape) and (max-height: 520px) { #place header { left: 12px; transform: none; width: 300px; } #place #where { top: var(--t); left: auto; right: 12px; transform: none; width: min(320px, 45%); } #place #place-note { bottom: calc(var(--b) + 62px); } #place .pair .chunky { min-height: 46px; } }

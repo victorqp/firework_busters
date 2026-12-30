@@ -30,6 +30,7 @@
     "three": "^0.188.0"
   },
   "devDependencies": {
+    "@napi-rs/canvas": "^1.2.1",
     "@types/node": "^26.6.12",
     "@types/three": "^0.188.0",
     "jsdom": "^31.3.0",

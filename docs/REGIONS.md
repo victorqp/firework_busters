@@ -18,7 +18,7 @@ A region is one JSON file in `regions/`. `template/pipeline/make.py` does everyt
 - `{ "type": "buurten", "codes": ["BU07726330"] }` for whole neighbourhoods, by their CBS code
 
 A round takes place within 260 m of a starting point, so smaller areas than that feel cramped.
-Large areas work too: Meerhoven is 5 km² and 1.9 MB.
+Large areas work too: Meerhoven is 5 km² and 2.5 MB.
 
 ## Real wall colours
 
@@ -47,5 +47,5 @@ map fills in whatever is missing.
 
 ## Outside the Netherlands
 
-The pipeline relies on Dutch sources: 3DBAG, BGT, BAG and the national aerial photo. The game
+The pipeline relies on Dutch sources: 3DBAG, BGT, BAG, AHN and the national aerial photo. The game
 itself only needs the finished `world.json.gz`, so another pipeline could make one for elsewhere.

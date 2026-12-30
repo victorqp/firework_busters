@@ -10,6 +10,7 @@ The MIT licence of this repository covers the **code**. The files in this folder
 | Wall colours and looks, `regions/*.looks.json` | Noted from photos by [Mapillary](https://www.mapillary.com/) contributors | [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/) |
 | Roof colours | Luchtfoto RGB, Beeldmateriaal Nederland via PDOK | CC BY 4.0 |
 | Ground, water, gardens and street furniture | BGT, Kadaster via PDOK | CC0 1.0 |
+| Slopes, and heights of walls and fences | AHN via PDOK | CC0 1.0 |
 | House numbers and streets | BAG, Kadaster via PDOK | Public domain |
 | Neighbourhood borders | CBS Wijken en Buurten via PDOK | CC BY 4.0 |
 | Trees, hedges and shrubs (Eindhoven) | Gemeente Eindhoven | Public domain |
