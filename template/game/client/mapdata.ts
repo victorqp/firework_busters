@@ -1,0 +1,20 @@
+import { insideRing, type Pt } from "../shared/places.ts";
+import { unpackRules, type RulesFile } from "../shared/rulesfile.ts";
+import type { GameMap } from "../shared/sim.ts";
+import { points, type World } from "./world.ts";
+
+/** Collect from the world file what the rules need: ways, building walls and raised paths. */
+export function toRules(world: World): RulesFile {
+  const walls: number[] = [];
+  for (const chunk of Object.values(world.chunks)) for (const b of chunk.buildings) for (const [ring] of b.w) {
+    const low = ring.filter((i) => b.v[i * 3 + 2] < 100).map((i) => [b.o[0] + b.v[i * 3], b.o[1] + b.v[i * 3 + 1]]);
+    for (let i = 0; i + 1 < low.length; i++) if (low[i][0] !== low[i + 1][0] || low[i][1] !== low[i + 1][1]) walls.push(...low[i], ...low[i + 1]);
+  }
+  for (const l of world.landmarks) if (l.kind === "mirror") l.footprint.forEach(([x, y], i) => { const [bx, by] = l.footprint[(i + 1) % l.footprint.length]; walls.push(...[x, y, bx, by].map((v) => Math.round(v * 100))); });
+  // Rounds start in the middle of the homes of a neighbourhood.
+  const homes = Object.values(world.chunks).flatMap((c) => c.buildings).filter((b) => b.n).map((b) => [b.o[0] / 100, b.o[1] / 100] as Pt);
+  const centres = world.neighbourhoods.map((n) => homes.filter((h) => insideRing(h, points(n.rings[0])))).filter((h) => h.length > 150)
+    .map((h) => [Math.round(h.reduce((s, p) => s + p[0], 0) / h.length), Math.round(h.reduce((s, p) => s + p[1], 0) / h.length)] as Pt);
+  return { ways: world.ways.filter((w) => w[0] !== "bus").map(([kind, , , flat]) => [kind, flat]), walls, decks: world.decks.map(([, half, ...c]) => [...c, half]), centres: centres.length ? centres : [[0, 0]] };
+}
+export const toGameMap = (world: World): GameMap => unpackRules(toRules(world)).map;

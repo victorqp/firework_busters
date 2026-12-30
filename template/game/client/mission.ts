@@ -1,0 +1,279 @@
+import * as THREE from "three";
+import { CONFIG, type Firework } from "../shared/config.ts";
+import { catchTrophy, distance, nextStep, priceFor, type Role, type Vec } from "../shared/rules.ts";
+import { Sim, nearest, type Actor, type GameEvent, type GameMap, type GameState } from "../shared/sim.ts";
+import type { Round } from "./online.ts";
+import type { Marker } from "./bigmap.ts";
+import { finishGame } from "./board.ts";
+import { Crew } from "./crew.ts";
+import type { Mode } from "./scene.ts";
+import { endSession } from "./session.ts";
+import type { Sound } from "./sound.ts";
+import { $, buzz, say } from "./ui.ts";
+
+const GOLD = "#e8930c", VIOLET = "#7a3fd1", ORANGE = "#ff6a2a";
+
+/** The round as this player experiences it: orders to the rules, and their results on screen. */
+export class Mission {
+  readonly sim: Round;
+  readonly me: Actor;
+  /** What to show on the maps; opponents are never told where the other side has to go. */
+  markers: Marker[] = [];
+  goal: Marker | null = null;
+  private readonly crew: Crew;
+  private readonly beacons: { mesh: THREE.Group; kind: "pickup" | "spot"; i: number }[] = [];
+  private slow = 0;
+  private shownMoney = NaN;
+  private act: "buy" | "light" | "catch" | "" = "";
+  private time = 0;
+
+  constructor(map: GameMap, scene: THREE.Scene, mode: Mode, private place: string, private sound: Sound,
+    setup: { role: Role; name: string; centre: Vec; wish: boolean } | { restore: GameState } | { round: Round },
+    private fireworksAt: (at: Vec, kind: Firework) => void) {
+    this.sim = "round" in setup ? setup.round : "restore" in setup ? new Sim(map, setup) : new Sim(map, { centre: setup.centre, humans: [{ id: "me", name: setup.name, role: setup.role }] });
+    this.me = this.sim.actor("me");
+    if ("wish" in setup && setup.wish) {
+      // Start at the chosen address, unless that is next to an opponent or a place of interest.
+      const s = this.sim.state, close = [...s.pickups, ...s.spots, ...s.actors.filter((a) => a.role !== this.me.role).map((a) => a.pos)].some((p) => distance(p, setup.centre) < 60);
+      if (!close) this.me.pos = { ...setup.centre }; else say("Your start address was too close to the action, so you start a little further on");
+    }
+    this.crew = new Crew(scene, map.surface, $("tags"), mode === "night");
+    this.scene = scene;
+    this.teamUp();
+    this.controls();
+    this.refresh();
+  }
+  private readonly scene: THREE.Scene;
+
+  /** What depends on the team, which can change between online rounds. */
+  teamUp() {
+    const scene = this.scene;
+    document.body.classList.remove("patrol", "rascal");
+    document.body.classList.add(this.me.role);
+    if (this.me.role === "rascal" && !this.beacons.length) for (const [kind, n] of [["pickup", CONFIG.pickups], ["spot", CONFIG.launchSpots]] as const) for (let i = 0; i < n; i++) {
+      const mesh = beacon(kind === "pickup" ? GOLD : VIOLET);
+      scene.add(mesh);
+      this.beacons.push({ mesh, kind, i });
+    }
+  }
+
+  private controls() {
+    const button = $("act"), down = () => {
+      if (this.act === "buy") this.openShop();
+      if (this.act === "light") { this.sim.hold("me", true); buzz(20); }
+      if (this.act === "catch") this.sim.catch("me");
+    }, up = () => this.sim.hold("me", false);
+    button.addEventListener("pointerdown", (e) => { button.setPointerCapture(e.pointerId); down(); });
+    for (const end of ["pointerup", "pointercancel", "lostpointercapture"]) button.addEventListener(end, up);
+    button.addEventListener("contextmenu", (e) => e.preventDefault());
+    addEventListener("keydown", (e) => { if ((e.code === "KeyE" || e.code === "Space") && !e.repeat && !document.querySelector(".sheet:not([hidden])")) { e.preventDefault(); down(); } });
+    addEventListener("keyup", (e) => { if (e.code === "KeyE" || e.code === "Space") up(); });
+    addEventListener("blur", up);
+    for (const b of $("shop").querySelectorAll<HTMLButtonElement>("[data-kind]")) b.onclick = () => {
+      if (!this.sim.buy("me", b.dataset.kind as Firework)) return;
+      $("shop").hidden = true;
+      $("shop").dispatchEvent(new Event("closed"));
+      this.sound.coin();
+      say("Now take them to a launch spot. Don't run past the patrol!");
+    };
+  }
+
+  private openShop() {
+    for (const b of $("shop").querySelectorAll<HTMLButtonElement>("[data-kind]")) {
+      const kind = b.dataset.kind as Firework, price = priceFor(this.me, kind);
+      b.querySelector(".price")!.textContent = price ? `€${price}` : "Free";
+      b.disabled = this.me.money < price;
+    }
+    $("shop-money").textContent = `You have €${this.me.money}`;
+    document.exitPointerLock?.();
+    $("shop").hidden = false;
+  }
+
+  /** Buy a bike, or get on and off. */
+  bike() {
+    if (this.sim.bike("me")) { if (this.me.onBike) say(`Full speed is ${Math.round(CONFIG.bikeSpeed * 3.6)} km/h`, 3); return; }
+    if (!this.me.hasBike && this.me.money < CONFIG.bikePrice) say(`A bike costs €${CONFIG.bikePrice}. You have €${this.me.money}`);
+  }
+
+  update(dt: number, where: { x: number; y: number; z: number }, speed: number, yaw: number, camera: THREE.Camera) {
+    this.time += dt;
+    this.sim.move("me", where.x, where.y, where.z, speed, yaw);
+    for (const e of this.sim.tick(dt)) this.happened(e);
+    this.crew.update(dt, this.sim, this.me, camera);
+    for (const b of this.beacons) {
+      const at = this.sim.state[b.kind === "pickup" ? "pickups" : "spots"][b.i];
+      if (!at) { b.mesh.visible = false; continue; }
+      const wanted = this.me.carrying ? "spot" : "pickup";
+      b.mesh.position.set(at.x, 0, -at.y);
+      b.mesh.visible = this.me.role === "rascal" && !this.me.pending && b.kind === wanted;
+      b.mesh.children[1].rotation.y = this.time * 1.4;
+      b.mesh.children[1].position.y = 1.3 + Math.sin(this.time * 2) * 0.15;
+    }
+    const { igniting, carrying } = this.me;
+    $("act").style.setProperty("--done", igniting !== null && carrying ? String(igniting / CONFIG.fireworks[carrying].igniteSeconds) : "0");
+    if ((this.slow -= dt) < 0) { this.slow = 0.12; this.refresh(); }
+  }
+
+  private refresh() {
+    const { me, sim } = this, s = sim.state, set = (id: string, text: string) => { if ($(id).textContent !== text) $(id).textContent = text; };
+    this.purse();
+    set("clock", `${Math.floor(s.left / 60)}:${String(Math.floor(s.left % 60)).padStart(2, "0")}`);
+    $("clock").classList.toggle("last", s.left < 60);
+    $("pips").dataset.n = String(me.warnings);
+    set("caught", String(me.catches));
+    set("task", nextStep(me));
+    $("stamina").style.setProperty("--left", String(me.stamina));
+    $("stamina").classList.toggle("tired", me.tired);
+
+    let act: Mission["act"] = "", label = "";
+    if (me.penalty > 0) act = "";
+    else if (me.role === "patrol") { act = "catch"; label = me.onBike ? "Get off first" : "Catch"; }
+    else if (!me.carrying && !me.pending && sim.dealerNear(me)) { act = "buy"; label = "Buy"; }
+    else if (me.carrying && sim.spotNear(me)) { act = "light"; label = me.onBike ? "Get off first" : me.igniting !== null ? "Keep holding" : "Hold to light"; }
+    this.act = act;
+    const button = $("act"), ready = act === "catch" ? !me.onBike && Boolean(sim.catchable(me)) : Boolean(act) && !me.onBike;
+    button.hidden = !act;
+    button.classList.toggle("ready", ready);
+    button.querySelector("use")!.setAttribute("href", act === "catch" ? "#i-badge" : act === "buy" ? "#i-bag" : "#i-spark");
+    button.querySelector("b")!.textContent = label;
+
+    this.markers = s.alerts.filter((a) => a.kind === "report" && me.role === "patrol").map((a) => ({ ...a.at, color: ORANGE, label: "Tip-off" }));
+    this.goal = null;
+    if (me.role === "rascal" && !me.pending) {
+      const places = me.carrying ? s.spots : s.pickups, color = me.carrying ? VIOLET : GOLD, label = me.carrying ? "Launch spot" : "Dealer";
+      this.markers.push(...places.map((p) => ({ ...p, color, label })));
+      if (places.length) this.goal = { ...nearest(places, me.pos), color, label };
+    }
+    if (me.role === "patrol") {
+      const alert = s.alerts.length ? s.alerts[s.alerts.length - 1] : null;
+      if (alert) this.goal = { ...alert.at, color: ORANGE, label: alert.kind === "launch" ? "Fireworks" : "Tip-off" };
+    }
+  }
+
+  /** Count towards the real amount, and show what came in or went out. */
+  private purse() {
+    const { money } = this.me, el = $("purse"), gain = $("gain");
+    if (Number.isNaN(this.shownMoney)) this.shownMoney = money;
+    if (this.known !== money) {
+      if (!Number.isNaN(this.known)) {
+        const change = money - this.known, up = change > 0;
+        gain.textContent = `${up ? "+" : "−"}€${Math.abs(change)}`;
+        gain.className = el.className = "";
+        void el.offsetWidth; // start both animations again
+        gain.className = `on ${up ? "plus" : "minus"}`;
+        el.className = up ? "up" : "down";
+      }
+      this.known = money;
+    }
+    const left = money - this.shownMoney;
+    this.shownMoney = Math.abs(left) < 3 ? money : this.shownMoney + left * 0.4;
+    const text = `€${Math.round(this.shownMoney)}`;
+    if ($("money").textContent !== text) $("money").textContent = text;
+  }
+  private known = NaN;
+  /** Show the exact amount at once, for when the game stands still. */
+  settle() { if (this.shownMoney !== this.me.money) { this.shownMoney = this.me.money; this.purse(); } }
+
+  /** What everybody earned so far and has left. Never where they are. */
+  openLive() {
+    const r = this.sim.board();
+    this.totals($("live-totals"), r);
+    $("live-players").replaceChildren(...r.players.map((p, i) => {
+      const tr = document.createElement("tr");
+      if (p.id === "me") tr.className = "me";
+      for (const text of [String(i + 1), p.name, `€${p.earned}`, `€${p.money}`]) tr.append(Object.assign(document.createElement("td"), { textContent: text }));
+      tr.children[1].prepend(Object.assign(document.createElement("span"), { className: `tag ${p.role}` }));
+      return tr;
+    }));
+    document.exitPointerLock?.();
+    $("live").hidden = false;
+  }
+  private totals(el: HTMLElement, r: ReturnType<Round["board"]>) {
+    el.replaceChildren(...(["patrol", "rascal"] as const).map((role) => {
+      const d = document.createElement("div");
+      d.className = role;
+      d.append(Object.assign(document.createElement("span"), { textContent: role === "patrol" ? "Patrol" : "Rascals" }), Object.assign(document.createElement("b"), { textContent: `€${r[role]}` }));
+      return d;
+    }));
+  }
+
+  private happened(e: GameEvent) {
+    const name = (id: string) => (id === "me" ? "You" : this.sim.nameOf(id)), mine = (id: string) => id === "me";
+    if (e.type === "launched") {
+      this.fireworksAt(e.at, e.kind);
+      if (mine(e.id)) say(`Lit! Now get ${CONFIG.escapeRadius} m away. Run, or walk to blend in`, 8);
+    } else if (e.type === "escaped" && mine(e.id)) {
+      this.sound.coin();
+      buzz(40);
+      this.pop("i-rocket", "You got away!", `+€${e.amount}`);
+    } else if (e.type === "caught") {
+      if (mine(e.by)) {
+        this.sound.fanfare();
+        buzz(60);
+        this.pop("i-trophy", catchTrophy(this.place), `+€${CONFIG.catchReward}`);
+      } else if (mine(e.id)) {
+        this.sound.busted();
+        navigator.vibrate?.([60, 40, 60]);
+        const lost = e.confiscated === "reward" ? "Your reward is gone" : "Your fireworks are gone";
+        say(e.penalised ? `Fifth warning! Half your money is gone and you clean up litter for ${CONFIG.penaltySeconds} s` : `${name(e.by)} caught you. ${lost}. Warning ${this.me.warnings} of ${CONFIG.warningsForPenalty}`, 8);
+        $("flash").classList.remove("on");
+        void $("flash").offsetWidth;
+        $("flash").classList.add("on");
+      } else say(`${name(e.by)} caught ${name(e.id)}`, 3);
+    } else if (e.type === "wrong" && mine(e.by)) say(`${name(e.id)} has nothing on them. That mistake costs €${CONFIG.falseCatchFine}`);
+    else if (e.type === "report" && this.me.role === "patrol") say("Tip-off: somebody is lighting fireworks. Check your map");
+    else if (e.type === "over") this.finish();
+  }
+
+  private pop(icon: string, text: string, amount: string) {
+    const el = $("trophy");
+    el.querySelector("use")!.setAttribute("href", `#${icon}`);
+    el.querySelector("p")!.textContent = text;
+    el.querySelector("b")!.textContent = amount;
+    el.classList.remove("on");
+    void el.offsetWidth; // start the animation again
+    el.classList.add("on");
+  }
+
+  private finish() {
+    finishGame(this.me.earned);
+    endSession(); // nothing left to come back to
+    this.results();
+  }
+
+  /** Final standings; online the next round starts by itself after `next` seconds. */
+  results(next = 0) {
+    const r = this.sim.board();
+    $("verdict").textContent = r.winner === null ? "It's a draw" : r.winner === this.me.role ? "Your team wins!" : r.winner === "patrol" ? "The patrol wins" : "The rascals win";
+    $("again").hidden = Boolean(next);
+    $("next").hidden = !next;
+    if (next) {
+      const end = performance.now() + next * 1000, show = () => {
+        const left = Math.ceil((end - performance.now()) / 1000);
+        $("next").textContent = left > 0 ? `Next round in ${left} s` : "The next round is starting";
+        if (left > 0 && !$("results").hidden) setTimeout(show, 250);
+      };
+      $("results").hidden = false;
+      show();
+    }
+    this.totals($("totals"), r);
+    $("players").replaceChildren(...r.players.map((p, i) => {
+      const tr = document.createElement("tr");
+      if (p.id === "me") tr.className = "me";
+      for (const text of [String(i + 1), p.name, p.role === "patrol" ? "Patrol" : "Rascal", `€${p.earned}`]) tr.append(Object.assign(document.createElement("td"), { textContent: text }));
+      return tr;
+    }));
+    document.exitPointerLock?.();
+    $("results").hidden = false;
+    this.sound.bells();
+  }
+}
+
+/** A soft column of light with a turning ring, visible from down the street. */
+function beacon(color: string) {
+  const g = new THREE.Group(), glow = new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.28, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending });
+  g.add(new THREE.Mesh(new THREE.CylinderGeometry(1.1, 1.1, 26, 20, 1, true).translate(0, 13, 0), glow));
+  g.add(new THREE.Mesh(new THREE.TorusGeometry(1.15, 0.07, 6, 28).rotateX(Math.PI / 2), new THREE.MeshBasicMaterial({ color })));
+  g.add(new THREE.Mesh(new THREE.RingGeometry(1.1, 1.45, 32).rotateX(-Math.PI / 2).translate(0, 0.05, 0), new THREE.MeshBasicMaterial({ color, side: THREE.DoubleSide })));
+  return g;
+}

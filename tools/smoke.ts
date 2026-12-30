@@ -1,0 +1,151 @@
+/**
+ * Starts the whole game in a simulated browser without graphics and plays through both roles.
+ * Usage: node --experimental-transform-types tools/smoke.ts [rascal|patrol] [touch]
+ */
+import { readFileSync } from "node:fs";
+import { registerHooks } from "node:module";
+import { JSDOM } from "jsdom";
+
+const NodeEvent = globalThis.Event, NodeSocket = [globalThis.WebSocket, globalThis.MessageEvent, globalThis.CloseEvent]; // loads them before anything is replaced
+const role = process.argv[2] ?? "rascal", touch = process.argv[3] === "touch", server = process.argv[3]?.startsWith("http") ? process.argv[3] : "";
+// The real three.js, except for the part that needs a graphics card.
+registerHooks({
+  resolve(spec, ctx, next) { return spec === "three" && !ctx.parentURL?.includes("fake-three") ? { url: "fake-three:x", shortCircuit: true } : next(spec, ctx); },
+  load(url, ctx, next) {
+    if (url !== "fake-three:x") return next(url, ctx);
+    return { format: "module", shortCircuit: true, source: `export * from ${JSON.stringify(new URL("../node_modules/three/build/three.module.js", import.meta.url).href)};
+      export class WebGLRenderer { constructor(o) { this.domElement = o.canvas; this.shadowMap = {}; } setPixelRatio() {} setSize() {} setViewport() {} setScissor() {} setScissorTest() {} setAnimationLoop(f) { globalThis.loop = f; } render(s, c) { globalThis.frames = (globalThis.frames ?? 0) + 1; } }
+      export class CubeCamera { position = { copy() {} }; isObject3D = true; parent = null; constructor() { return Object.assign(new (class {})(), { position: { copy() {} }, update() {} }); } }` };
+  },
+});
+(globalThis as any).__TEST_TOOLS__ = !process.env.RELEASE; // needed to move the player about
+const errors: string[] = [], dom = new JSDOM(readFileSync("template/game/client/index.html", "utf8").replace(/<script.*<\/script>/, ""), { url: `${server || "http://localhost"}/${process.env.REGION ? `?region=${process.env.REGION}` : ""}`, pretendToBeVisual: true });
+const w = dom.window as any, G = globalThis as any;
+const ctx = new Proxy({}, { get: (_, k) => (String(k).endsWith("Gradient") ? () => ({ addColorStop() {} }) : k === "getImageData" ? (x: number, y: number, a: number, b: number) => ({ data: new Uint8ClampedArray(a * b * 4).fill(255) }) : () => {}), set: () => true });
+w.HTMLCanvasElement.prototype.getContext = () => ctx;
+w.Element.prototype.setPointerCapture = () => {};
+w.Element.prototype.hasPointerCapture = () => true;
+w.matchMedia = (q: string) => ({ matches: q.includes("coarse") && touch, addEventListener() {} });
+const world = readFileSync(`data/regions/${process.env.REGION ?? "meerhoven"}/world.json.gz`);
+for (const k of ["window", "document", "localStorage", "history", "location", "Event", "HTMLElement", "Element", "getComputedStyle", "FormData", "innerWidth", "innerHeight", "matchMedia"]) Object.defineProperty(G, k, { value: k === "window" ? w : typeof w[k] === "function" && !w[k].prototype ? w[k].bind(w) : w[k], configurable: true, writable: true });
+for (const k of ["addEventListener", "removeEventListener", "dispatchEvent"]) G[k] = w[k].bind(w);
+Object.defineProperty(G, "navigator", { value: { vibrate() {} }, configurable: true });
+G.devicePixelRatio = 2;
+if (server) {
+  // Node's own sockets need Node's own events, while the page needs those of the simulated window.
+  const Page = w.Event;
+  G.Event = NodeEvent;
+  G.WebSocket = NodeSocket[0];
+  const send = w.EventTarget.prototype.dispatchEvent;
+  w.EventTarget.prototype.dispatchEvent = function (e: any) { return send.call(this, e instanceof Page ? e : new Page(e.type)); };
+}
+G.Path2D = class { moveTo() {} lineTo() {} closePath() {} };
+const real = globalThis.fetch;
+G.fetch = async (u: string, o?: any) => server ? real(new URL(u, server), o) : (String(u).includes("/api/") ? new Response("[]", { status: 404 }) : String(u).includes("world.json") ? new Response(world) : new Response(JSON.stringify({ response: { docs: [] } })));
+process.on("uncaughtException", (e) => { errors.push(e.stack ?? String(e)); });
+let finished = false;
+process.on("exit", () => { if (!finished) { console.log("FAIL the test stopped early\n" + errors.join("\n")); process.exitCode = 1; } });
+process.on("unhandledRejection", (e: any) => { errors.push(e?.stack ?? String(e)); });
+w.addEventListener("error", (e: any) => { errors.push(e.error?.stack ?? e.message); });
+
+// Keep a hold on the round, to be able to move the player about.
+const { Sim } = await import("../template/game/shared/sim.ts");
+let sim: any;
+const tick = Sim.prototype.tick;
+Sim.prototype.tick = function (dt: number) { sim = this; return tick.call(this, dt); };
+await import("../template/game/client/main.ts");
+for (let i = 0; i < 100 && !G.loop && !errors.length; i++) await new Promise((r) => setTimeout(r, 100));
+
+if (server) {
+  // Online: the clock of the server rules, so everything takes real time.
+  const wait = (s: number) => new Promise<void>((done) => { const end = performance.now() + s * 1000, step = () => { G.loop(performance.now()); if (performance.now() < end) setTimeout(step, 30); else done(); }; step(); });
+  const q = (id: string) => w.document.getElementById(id), say = (what: string, ok: boolean) => { console.log(`${ok ? "ok  " : "FAIL"} ${what}`); if (!ok) process.exitCode = 1; };
+  await wait(5);
+  q("nickname").value = "Online Tester";
+  w.document.querySelector(`input[name=role][value=${role}]`).checked = true;
+  q("card").requestSubmit(q("go"));
+  await wait(4);
+  say(`in the online game, notice "${q("notice").textContent}"`, q("start").hidden && !q("hud").hidden);
+  say(`money ${q("money").textContent}, clock ${q("clock").textContent}, task: ${q("task").textContent}`, q("money").textContent === "€50" && /^1[45]:/.test(q("clock").textContent));
+  const before = q("clock").textContent;
+  w.dispatchEvent(new w.KeyboardEvent("keydown", { code: "KeyW" }));
+  await wait(3);
+  w.dispatchEvent(new w.KeyboardEvent("keyup", { code: "KeyW" }));
+  say(`the clock moves (${before} to ${q("clock").textContent})`, before !== q("clock").textContent);
+  q("purse").click();
+  say(`standings: ${q("company").textContent}`, q("live-players").children.length === 10);
+  w.document.querySelector("#live [data-close]").click();
+  const saved = JSON.parse(w.localStorage.getItem("firework-busters.session"));
+  say(`can come back to room ${saved.room}`, Boolean(saved.room) && saved.game === null);
+  q("top").click(); await wait(0.6);
+  say(`leaderboard: ${q("scores-note").textContent}`, q("scores-note").textContent.startsWith("Everybody"));
+  say("no errors", errors.length === 0);
+  if (errors.length) console.log([...new Set(errors)].slice(0, 3).join("\n---\n"));
+  finished = true;
+  process.exit();
+}
+let now = 1000;
+const run = (seconds: number, each?: () => void) => { for (let t = 0; t < seconds; t += 0.05) { now += 50; each?.(); G.loop(now); } };
+const $ = (id: string) => w.document.getElementById(id), key = (type: string, code: string) => w.dispatchEvent(new w.KeyboardEvent(type, { code, key: code, bubbles: true }));
+const check = (what: string, ok: boolean) => { console.log(`${ok ? "ok  " : "FAIL"} ${what}`); if (!ok) process.exitCode = 1; };
+run(6);
+check("opening reaches the menu", $("start").classList.contains("menu"));
+$("card").requestSubmit(w.document.querySelector("#card button[value=solo]"));
+check("a nickname is required", !$("start").hidden);
+$("nickname").value = "Tester";
+w.document.querySelector(`input[name=role][value=${role}]`).checked = true;
+$("card").requestSubmit(w.document.querySelector("#card button[value=solo]"));
+check("the game starts", $("start").hidden && !$("hud").hidden);
+run(1);
+check("ten players", sim.state.actors.length === 10 && sim.actor("me").role === role);
+check(`task: ${$("task").textContent}`, $("task").textContent.length > 5);
+const me = sim.actor("me"), start = { ...me.pos };
+key("keydown", "KeyW"); run(2); key("keyup", "KeyW");
+check("walking moves the player", Math.hypot(me.pos.x - start.x, me.pos.y - start.y) > 0.5);
+// The client owns the player's position, so teleport by diving there from the map.
+const go = (x: number, y: number) => { const s = JSON.parse(JSON.stringify(sim.state)); G.teleport(x, y); run(0.2); return s; };
+if (G.teleport) {
+  for (const a of sim.state.actors) if (a.brain) { a.brain.think = 1e9; a.brain.path = []; a.pos = { x: 5000, y: 5000 }; }
+  if (role === "rascal") {
+    go(sim.state.pickups[0].x, sim.state.pickups[0].y);
+    run(0.5);
+    check("the dealer offers to sell", !$("act").hidden && $("act").textContent.includes("Buy"));
+    key("keydown", "KeyE"); key("keyup", "KeyE");
+    check("the shop opens", !$("shop").hidden);
+    $("shop").querySelector("[data-kind=small]").click();
+    check("fireworks bought", me.carrying === "small" && me.money === 30);
+    go(sim.state.spots[0].x, sim.state.spots[0].y);
+    run(0.5);
+    key("keydown", "KeyE"); run(9); key("keyup", "KeyE");
+    check("fireworks launched", me.launches === 1 && Boolean(me.pending));
+    check("the celebration fills the screen", $("hud").classList.contains("cinema"));
+    run(8);
+    go(me.pos.x + 120, me.pos.y);
+    run(1);
+    check(`reward paid out: €${me.money}`, me.money === 90 && me.earned === 60);
+  } else {
+    const r = sim.state.actors.find((a: any) => a.role === "rascal");
+    r.carrying = "large";
+    r.pos = { x: me.pos.x + 0.6, y: me.pos.y };
+    run(0.4);
+    check("the name tag appears", [...w.document.querySelectorAll("#tags .foe")].some((t: any) => t.textContent.includes(r.name)));
+    key("keydown", "KeyE"); key("keyup", "KeyE"); run(0.3);
+    check(`caught: ${$("trophy").textContent.trim()}`, me.catches === 1 && $("trophy").textContent.includes("Thank you for protecting"));
+  }
+}
+$("purse").click(); run(0.1);
+check(`standings open, purse shows ${$("money").textContent}`, !$("live").hidden && $("live-players").children.length === 10 && $("money").textContent === `€${me.money}`);
+w.document.querySelector("#live [data-close]").click();
+$("pause").click();
+check("the menu opens and stops the clock", !$("menu").hidden && (() => { const l = sim.state.left; run(1); return sim.state.left === l; })());
+$("ranking").click(); check("leaderboard opens", !$("board").hidden);
+w.document.querySelector("#board [data-close]").click(); $("resume").click();
+check("back in the game", $("menu").hidden);
+key("keydown", "KeyM"); run(0.3); check("the map opens", !$("bigmap").hidden); key("keydown", "KeyM");
+sim.state.left = 0.1; run(0.5);
+check(`results: ${$("verdict").textContent} ${$("totals").textContent}`, !$("results").hidden && $("players").children.length === 10);
+check("the game counts on the leaderboard", JSON.parse(w.localStorage.getItem("firework-busters.scores"))[0].games === 1);
+check(`no errors in ${G.frames} frames`, errors.length === 0);
+if (errors.length) console.log([...new Set(errors)].slice(0, 3).join("\n---\n"));
+finished = true;
+  process.exit();

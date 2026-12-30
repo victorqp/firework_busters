@@ -1,0 +1,11 @@
+{
+  "id": "utrecht-lombok",
+  "name": "Lombok, Utrecht",
+  "shortName": "Lombok",
+  "area": {
+    "type": "radius",
+    "address": "Kanaalstraat 100, Utrecht",
+    "radiusMeters": 350
+  },
+  "bufferMeters": 0
+}

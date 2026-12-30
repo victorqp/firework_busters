@@ -1,0 +1,111 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { CONFIG } from "./config.ts";
+import { FLAG, type ToClient } from "./protocol.ts";
+import { Room, type Wire } from "./room.ts";
+import { gameMap } from "./sim.ts";
+import type { Pt } from "./places.ts";
+
+// A town of streets 40 m apart, with one long wall in the middle.
+const lines: Pt[][] = [];
+for (let i = -10; i <= 10; i++) { lines.push(Array.from({ length: 21 }, (_, k) => [i * 40, (k - 10) * 40] as Pt)); lines.push(Array.from({ length: 21 }, (_, k) => [(k - 10) * 40, i * 40] as Pt)); }
+const map = gameMap(lines.map((line) => ({ kind: "foot", line })), [[20, -400, 20, 400]], []);
+const wire = () => { const got: ToClient[] = [], w: Wire & { got: ToClient[]; closed: boolean } = { got, closed: false, send: (m) => { got.push(JSON.parse(JSON.stringify(m))); }, close() { this.closed = true; } }; return w; };
+const last = <T extends ToClient["t"]>(w: { got: ToClient[] }, t: T) => w.got.filter((m) => m.t === t).at(-1) as Extract<ToClient, { t: T }>;
+const setup = () => { const done: any[] = [], room = new Room("TEST", map, [{ x: 0, y: 0 }], (r) => done.push(...r)); return { room, done, sim: () => (room as any).sim }; };
+const hi = (key: string, name: string, role: "patrol" | "rascal") => ({ t: "hi" as const, key, name, role, wish: null });
+const run = (room: Room, seconds: number) => { for (let i = 0; i < seconds * 20; i++) room.tick(); };
+const calm = (sim: any) => { for (const a of sim.state.actors) if (a.brain) { a.brain.think = 1e9; a.brain.path = []; a.brain.goal = "idle"; a.pos = { x: 390, y: 390 }; } };
+
+test("humans take the place of bots and teams stay equal", () => {
+  const { room, sim } = setup();
+  for (let i = 0; i < 7; i++) assert.ok(room.join(wire(), hi(`player-key-${i}`, "Anna", "patrol")));
+  const count = (role: string) => sim().state.actors.filter((a: any) => a.role === role).length;
+  assert.deepEqual([count("patrol"), count("rascal")], [7, 7]);
+  assert.equal(new Set(sim().state.actors.map((a: any) => a.name.toLowerCase())).size, 14, "names are unique");
+});
+
+test("opponents behind a wall are not sent, and strangers have no name", () => {
+  const { room, sim } = setup(), w = wire();
+  room.join(w, hi("patrol-key", "Pat", "patrol"));
+  room.join(wire(), hi("rascal-key", "Ras", "rascal"));
+  const s = sim();
+  calm(s);
+  const me = s.state.actors.find((a: any) => a.name === "Pat"), foe = s.state.actors.find((a: any) => a.name === "Ras");
+  me.pos = { x: 0, y: 0 };
+  foe.pos = { x: 40, y: 0 }; // other side of the wall
+  run(room, 0.2);
+  assert.equal(last(w, "s").seen.length, 0);
+  foe.pos = { x: -30, y: 0 }; foe.speed = 1.4; // in view, but walking like anybody else
+  run(room, 0.2);
+  let row = last(w, "s").seen[0];
+  assert.equal(row[7], undefined);
+  assert.equal(row[6] & (FLAG.known | FLAG.patrol), 0);
+  foe.speed = 5; // running gives them away
+  run(room, 0.2);
+  row = last(w, "s").seen[0];
+  assert.equal(row[7], "Ras");
+  assert.ok(!JSON.stringify(w.got.filter((m) => m.t === "places")).includes('"spots":[{'), "the patrol never learns the launch spots");
+});
+
+test("teleporting is refused, normal running is not", () => {
+  const { room, sim } = setup(), w = wire(), key = "rascal-key";
+  room.join(w, hi(key, "Ras", "rascal"));
+  const a = sim().state.actors.find((x: any) => x.name === "Ras"), from = { ...a.pos };
+  room.message(key, { t: "m", x: from.x + 100, y: from.y, z: 0, s: 5, w: 0 });
+  assert.deepEqual(a.pos, from);
+  assert.ok(last(w, "put"));
+  w.got.length = 0;
+  for (let i = 1; i <= 60; i++) { room.tick(); room.tick(); room.message(key, { t: "m", x: from.x + i * 0.55, y: from.y, z: 0, s: 5.5, w: 0 }); }
+  assert.ok(Math.abs(a.pos.x - from.x - 33) < 0.01);
+  assert.equal(last(w, "put"), undefined);
+});
+
+test("a dropped player keeps the place for a while, then a bot takes over", () => {
+  const { room, sim } = setup(), w = wire(), key = "rascal-key";
+  room.join(w, hi(key, "Ras", "rascal"));
+  room.join(wire(), hi("other-key", "Oth", "patrol"));
+  sim().state.actors.find((x: any) => x.name === "Ras").money = 123;
+  room.drop(key, w);
+  run(room, 10);
+  const again = wire();
+  room.join(again, hi(key, "Ras", "rascal"));
+  run(room, 0.2);
+  assert.equal(last(again, "s").me.money, 123);
+  room.drop(key, again);
+  run(room, 50);
+  assert.ok(!sim().state.actors.some((x: any) => x.name === "Ras"));
+  assert.equal(sim().state.actors.length, 10);
+});
+
+test("a celebration freezes the round for everybody, results are reported and a new round starts", () => {
+  const { room, sim, done } = setup(), w = wire(), key = "rascal-key";
+  room.join(w, hi(key, "Ras", "rascal"));
+  calm(sim());
+  const a = sim().state.actors.find((x: any) => x.name === "Ras");
+  a.carrying = "small"; a.pos = { ...sim().state.spots[0] };
+  room.message(key, { t: "hold", on: true });
+  run(room, 8.2);
+  assert.equal(last(w, "party").view, "full");
+  const left = sim().state.left;
+  run(room, 2);
+  assert.equal(sim().state.left, left);
+  run(room, 4);
+  assert.ok(sim().state.left < left);
+  sim().state.left = 0.1;
+  run(room, 1);
+  assert.ok(last(w, "over").rows.some((r) => r.me && r.name === "Ras"));
+  assert.equal(done.length, 1);
+  w.got.length = 0;
+  run(room, 26);
+  assert.equal(last(w, "round").role, "rascal");
+  assert.ok(sim().state.left > CONFIG.roundSeconds - 5);
+});
+
+test("nonsense from a client does no harm", () => {
+  const { room } = setup(), w = wire(), key = "rascal-key";
+  assert.equal(room.join(wire(), { t: "hi", key: "x", name: "<b>", role: "boss" } as any), null);
+  room.join(w, hi(key, "Ras", "rascal"));
+  for (const bad of [null, 5, {}, { t: "m" }, { t: "m", x: "1", y: NaN, z: 0, s: 0, w: 0 }, { t: "buy", kind: "constructor" }, { t: "zzz" }]) room.message(key, bad as any);
+  run(room, 1);
+});

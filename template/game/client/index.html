@@ -1,0 +1,224 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0a1024">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<title>Firework Busters</title>
+<link rel="stylesheet" href="./style.css">
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+  <g id="i-bike" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="5.5" cy="16.5" r="3.7"/><circle cx="18.5" cy="16.5" r="3.7"/><path d="M5.5 16.5 9 9.5h6l3.5 7M9 9.5l3 7 3-7M7.3 9.5h3M15 9.5l-.8-3h2.6"/></g>
+  <g id="i-foot" fill="currentColor"><circle cx="13" cy="4" r="2.1"/><path d="M9.2 21.2 11 15.4l-1.7-1.7a2 2 0 0 1-.5-1.9l.8-3L7.8 10v2.8H6V9l4.4-2.3c1-.5 2.1-.2 2.8.6l1.5 2 2.9 1.2-.7 1.7-3.4-1.3-.6-.8-.7 2.9 2 1.9.9 6.3h-2l-.8-5-1.3-1.2-1.8 6.2z"/></g>
+  <g id="i-gear" fill="currentColor" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round"><path fill-rule="evenodd" d="M10.0 4.9L10.3 2.1L13.7 2.1L14.0 4.9L15.6 5.6L17.8 3.8L20.2 6.2L18.4 8.4L19.1 10.0L21.9 10.3L21.9 13.7L19.1 14.0L18.4 15.6L20.2 17.8L17.8 20.2L15.6 18.4L14.0 19.1L13.7 21.9L10.3 21.9L10.0 19.1L8.4 18.4L6.2 20.2L3.8 17.8L5.6 15.6L4.9 14.0L2.1 13.7L2.1 10.3L4.9 10.0L5.6 8.4L3.8 6.2L6.2 3.8L8.4 5.6zM12 8.6a3.4 3.4 0 1 0 0 6.8a3.4 3.4 0 0 0 0-6.8z"/></g>
+  <g id="i-play" fill="currentColor"><path d="M7 4.9c0-1.3 1.4-2 2.5-1.4l10 6.6c1 .7 1 2.1 0 2.8l-10 7c-1.1.7-2.5 0-2.5-1.4z"/></g>
+  <g id="i-sun" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="4.2" fill="currentColor"/><path d="M12 2.5v2.2M12 19.3v2.2M2.5 12h2.2M19.3 12h2.2M5.3 5.3l1.5 1.5M17.2 17.2l1.5 1.5M18.7 5.3l-1.5 1.5M6.8 17.2l-1.5 1.5"/></g>
+  <g id="i-moon" fill="currentColor"><path d="M20 14.7A8.5 8.5 0 0 1 9.3 4a8.5 8.5 0 1 0 10.7 10.7z"/></g>
+  <g id="i-pin" fill="currentColor"><path fill-rule="evenodd" d="M12 2.5c-3.9 0-7 3-7 6.9 0 4.9 7 12.1 7 12.1s7-7.2 7-12.1c0-3.9-3.1-6.9-7-6.9zm0 9.4a2.5 2.5 0 1 1 0-5 2.5 2.5 0 0 1 0 5z"/></g>
+  <g id="i-user" fill="currentColor"><circle cx="12" cy="7.5" r="4.2"/><path d="M4 20.5c0-4.2 3.6-7 8-7s8 2.8 8 7z"/></g>
+  <g id="i-book" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M12 6.5C10 5 7 4.5 3.5 4.7v13.5c3.5-.2 6.5.3 8.5 1.8 2-1.5 5-2 8.5-1.8V4.7C17 4.5 14 5 12 6.5zM12 6.5V20"/></g>
+  <g id="i-exit" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 4H5.5v16H10M14.5 8l4 4-4 4M18 12H9.5"/></g>
+  <g id="i-spark" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M12 2.5v5M12 16.5v5M2.5 12h5M16.5 12h5M5.3 5.3l3.4 3.4M15.3 15.3l3.4 3.4M18.7 5.3l-3.4 3.4M8.7 15.3l-3.4 3.4"/></g>
+  <g id="i-close" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></g>
+  <g id="i-arrow" fill="currentColor"><path d="M12 2.5 19.5 20c.3.8-.5 1.5-1.2 1.1L12 17.5l-6.3 3.6c-.7.4-1.5-.3-1.2-1.1z"/></g>
+  <g id="i-info" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 11v5.5M12 7.4v.1"/></g>
+  <g id="i-heart" fill="currentColor"><path d="M12 20.8C5.5 16.2 2.8 12.8 2.8 9A5.2 5.2 0 0 1 12 5.7 5.2 5.2 0 0 1 21.2 9c0 3.8-2.7 7.2-9.2 11.8z"/></g>
+  <g id="i-badge" fill="currentColor"><path fill-rule="evenodd" d="M12 2 4 5v6.5c0 5 3.3 8.5 8 10.5 4.7-2 8-5.5 8-10.5V5zm0 5 1.3 2.7 3 .4-2.2 2.100.5 3L12 13.800l-2.600 1.400.5-3-2.2-2.100 3-.4z"/></g>
+  <g id="i-rocket" fill="currentColor"><path d="M12 1.5 16 7v8H8V7zM8 11l-3 4v3l3-1.5zM16 11l3 4v3l-3-1.5z"/><path d="M12 16v6.5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></g>
+  <g id="i-bag" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"><path d="M5 8h14l1 13H4zM8.5 10.5V7a3.5 3.5 0 0 1 7 0v3.5"/></g>
+  <g id="i-coin"><circle cx="12" cy="12" r="10.5" fill="#f3a712"/><circle cx="12" cy="12" r="8.2" fill="#ffd95c"/><path d="M15.4 8.2a5 5 0 1 0 0 7.6M6.6 10.7h6M6.6 13.3h5.4" fill="none" stroke="#a5680a" stroke-width="1.9" stroke-linecap="round"/></g>
+  <g id="i-team" fill="currentColor"><circle cx="8" cy="8" r="3.6"/><circle cx="16.8" cy="9" r="2.9"/><path d="M1.5 19.5c0-3.700 2.9-6 6.5-6s6.5 2.3 6.5 6zM15.8 19.5c0-2.3-.8-4.2-2.2-5.5 1-.6 2-.9 3.2-.9 3 0 5.400 2 5.400 5.100v1.3z"/></g>
+  <g id="i-back" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14.5 5.5 8 12l6.5 6.5"/></g>
+  <g id="i-map" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M3.5 6.5 9 4l6 2.5L20.5 4v13.5L15 20l-6-2.5L3.5 20zM9 4v13.5M15 6.5V20"/></g>
+  <g id="i-trophy" fill="currentColor"><path d="M7 3h10v2h3.5v2.5c0 2.700-1.900 4.600-4.300 4.900A5 5 0 0 1 13.200 15v2.5H16a1 1 0 0 1 1 1V21H7v-2.5a1 1 0 0 1 1-1h2.800V15a5 5 0 0 1-3-2.600c-2.400-.3-4.300-2.200-4.300-4.900V5H7zm0 4H5.5v.5c0 1.300.7 2.200 1.700 2.600A9 9 0 0 1 7 8.5zm10 0v1.5c0 .6-.1 1.100-.2 1.600 1-.4 1.700-1.300 1.700-2.600V7z"/></g>
+</defs></svg>
+
+<canvas id="view"></canvas>
+
+<div id="hud" hidden>
+  <div id="corner">
+    <div id="radar"><canvas id="map" width="240" height="240" role="button" tabindex="0" aria-label="Open the full map"></canvas></div>
+    <div id="street"></div>
+  </div>
+  <div id="tags"></div>
+  <div id="center">
+    <div id="status"><span id="clock"></span><span id="pips" class="rascal-only" aria-label="Warnings"><i></i><i></i><i></i><i></i><i></i></span><span class="patrol-only"><svg viewBox="0 0 24 24"><use href="#i-badge"/></svg><em id="caught"></em></span></div>
+    <div id="task"></div>
+    <div id="goal" hidden><svg viewBox="0 0 24 24"><use href="#i-arrow"/></svg><span></span></div>
+    <div id="hint" role="status"></div>
+  </div>
+  <button id="purse" aria-label="Your money. Open the standings"><svg viewBox="0 0 24 24"><use href="#i-coin"/></svg><b id="money">€0</b><i id="gain"></i></button>
+  <button id="pause" class="round" aria-label="Menu and settings"><svg viewBox="0 0 24 24"><use href="#i-gear"/></svg></button>
+  <div id="actions">
+    <button id="act" class="round huge" hidden><svg viewBox="0 0 24 24"><use href="#i-spark"/></svg><b></b><kbd>E</kbd></button>
+    <button id="bike" class="round big"><svg viewBox="0 0 24 24"><use href="#i-bike"/></svg><b>Bike</b><kbd>B</kbd></button>
+  </div>
+  <div id="keys" class="desk-only"><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> Move <kbd>Shift</kbd> Run <kbd>E</kbd> Action <kbd>B</kbd> Bike <kbd>M</kbd> Map <kbd>Tab</kbd> Scores <kbd>Esc</kbd> Menu</div>
+  <div id="speed"><span></span></div>
+  <div id="stamina" aria-label="Stamina"><i></i></div>
+  <div id="trophy"><svg viewBox="0 0 24 24"><use href="#i-trophy"/></svg><p></p><b></b></div>
+  <div id="flash"></div>
+  <div id="stick" aria-label="Move"><div id="ball"></div></div>
+</div>
+
+<div id="banner" hidden></div>
+
+<div id="bigmap" hidden><canvas></canvas><p>Tap the map to set a destination</p>
+  <button class="chunky gold" hidden><svg viewBox="0 0 24 24"><use href="#i-arrow"/></svg>Dive in</button>
+  <button class="round" aria-label="Close the map"><svg viewBox="0 0 24 24"><use href="#i-close"/></svg></button></div>
+
+<main id="start">
+  <div id="scene" aria-hidden="true">
+    <svg class="sky" viewBox="0 0 1200 420" preserveAspectRatio="xMidYMax slice">
+      <g class="burst b1" transform="translate(290 130)"><path pathLength="1" d="M14 0L92 0M13 5L85 35M10 10L65 65M5 13L35 85M0 14L0 92M-5 13L-35 85M-10 10L-65 65M-13 5L-85 35M-14 0L-92 0M-13 -5L-85 -35M-10 -10L-65 -65M-5 -13L-35 -85M-0 -14L-0 -92M5 -13L35 -85M10 -10L65 -65M13 -5L85 -35"/></g>
+      <g class="burst b2" transform="translate(880 100)"><path pathLength="1" d="M16 0L108 0M15 5L103 33M13 9L87 63M9 13L63 87M5 15L33 103M0 16L0 108M-5 15L-33 103M-9 13L-63 87M-13 9L-87 63M-15 5L-103 33M-16 0L-108 0M-15 -5L-103 -33M-13 -9L-87 -63M-9 -13L-63 -87M-5 -15L-33 -103M-0 -16L-0 -108M5 -15L33 -103M9 -13L63 -87M13 -9L87 -63M15 -5L103 -33"/></g>
+      <g class="burst b3" transform="translate(610 66)"><path pathLength="1" d="M10 0L70 0M9 4L63 30M6 8L44 55M2 10L16 68M-2 10L-16 68M-6 8L-44 55M-9 4L-63 30M-10 0L-70 0M-9 -4L-63 -30M-6 -8L-44 -55M-2 -10L-16 -68M2 -10L16 -68M6 -8L44 -55M9 -4L63 -30"/></g>
+    </svg>
+    <svg class="town" viewBox="0 0 1200 260" preserveAspectRatio="xMidYMax slice">
+      <path fill="#1a2450" d="M-20 230V135H55V230zM55 230V148Q73 146 77 130Q96 113 116 130Q120 146 138 148V230zM138 230V186Q160 184 163 168Q187 151 211 168Q214 184 236 186V230zM236 230V172L284 146L331 172V230zM337 230V151Q358 149 361 133Q384 116 407 133Q410 149 431 151V230zM437 230V177L487 151L537 177V230zM537 230V163H549V154H560V145H572V136H595V145H607V154H618V163H630V230zM630 230V124H700V230zM700 230V138H710V129H720V120H730V111H749V120H759V129H769V138H779V230zM779 230V148Q799 146 802 130Q824 113 846 130Q849 146 869 148V230zM875 230V126H960V230zM966 230V164H974V155H983V146H992V137H1008V146H1017V155H1026V164H1034V230zM1034 230V155L1068 129L1102 155V230zM1102 230V160H1115V151H1128V142H1141V133H1166V142H1179V151H1192V160H1205V230zM1211 230V148H1303V230z"/><path fill="#10183a" d="M-20 230V125Q-6 123 -3 107Q12 90 27 107Q30 123 44 125V230zM44 230V124H95V230zM101 230V160H110V151H120V142H129V133H147V142H156V151H166V160H175V230zM175 230V117H185V108H195V99H205V90H224V99H234V108H244V117H254V230zM254 230V142H263V133H272V124H281V115H299V124H308V133H317V142H326V230zM326 230V169L356 143L386 169V230zM386 230V129L423 103L460 129V230zM466 230V164L496 138L525 164V230zM525 230V132H534V123H543V114H552V105H570V114H579V123H588V132H597V230zM597 230V109Q611 107 614 91Q629 74 644 91Q647 107 661 109V230zM667 230V166L699 140L731 166V230zM731 230V103H804V230zM804 230V126H814V117H823V108H832V99H852V108H861V117H870V126H880V230zM880 230V118L916 92L953 118V230zM953 230V142H962V133H972V124H982V115H1000V124H1010V133H1020V142H1029V230zM1035 230V137H1090V230zM1090 230V160Q1102 158 1104 142Q1118 125 1131 142Q1133 158 1145 160V230zM1145 230V169H1154V160H1162V151H1171V142H1189V151H1198V160H1206V169H1215V230zM1215 230V132L1241 106L1267 132V230z"/>
+      <path class="w0" fill="#ffc96b" d="M-14 135h10v14h-10zM77 174h10v14h-10zM108 169h10v14h-10zM133 195h10v14h-10zM210 126h10v14h-10zM236 178h10v14h-10zM366 179h10v14h-10zM443 139h10v14h-10zM443 165h10v14h-10zM505 174h10v14h-10zM556 141h10v14h-10zM580 193h10v14h-10zM624 119h10v14h-10zM645 145h10v14h-10zM673 176h10v14h-10zM694 176h10v14h-10zM862 135h10v14h-10zM887 128h10v14h-10zM912 128h10v14h-10zM986 177h10v14h-10zM1198 178h10v14h-10zM1223 168h10v14h-10z"/><path class="w1" fill="#ffc96b" d="M7 135h10v14h-10zM-14 187h10v14h-10zM133 169h10v14h-10zM158 169h10v14h-10zM158 195h10v14h-10zM183 178h10v14h-10zM261 151h10v14h-10zM393 139h10v14h-10zM418 191h10v14h-10zM476 174h10v14h-10zM738 127h10v14h-10zM787 127h10v14h-10zM961 151h10v14h-10zM961 177h10v14h-10zM1071 187h10v14h-10zM1249 194h10v14h-10z"/><path class="w2" fill="#ffc96b" d="M236 126h10v14h-10zM210 178h10v14h-10zM309 151h10v14h-10zM393 165h10v14h-10zM532 193h10v14h-10zM762 127h10v14h-10zM738 153h10v14h-10zM787 179h10v14h-10zM812 135h10v14h-10zM812 161h10v14h-10zM837 161h10v14h-10zM936 128h10v14h-10zM936 180h10v14h-10zM1099 170h10v14h-10zM1099 196h10v14h-10zM1223 142h10v14h-10z"/><path class="w3" fill="#ffc96b" d="M-14 161h10v14h-10zM28 161h10v14h-10zM28 187h10v14h-10zM52 148h10v14h-10zM183 126h10v14h-10zM285 151h10v14h-10zM309 177h10v14h-10zM418 139h10v14h-10zM532 141h10v14h-10zM645 119h10v14h-10zM624 171h10v14h-10zM862 161h10v14h-10z"/>
+      <path fill="#0a1024" d="M0 229h1200v31H0z"/>
+    </svg>
+    <div id="chase">
+      <svg viewBox="0 0 60 60" class="rascal"><g fill="#ff8a5c"><circle cx="32" cy="10" r="6"/><path d="M26 17h11l3 17H25z"/><path class="arm" d="M36 19l12 6-1 4-12-5z"/><path class="leg l1" d="M27 32h7l-1 22h-5z"/><path class="leg l2" d="M31 32h7l-2 22h-5z"/></g><path fill="#ffd24f" d="M46 6l5 7v17h-10V13z"/><path class="spark" fill="#fff" d="M46 30l2 5 5 1-4 3 1 6-4-3-4 3 1-6-4-3 5-1z"/></svg>
+      <svg viewBox="0 0 60 60" class="patrol"><g fill="#8fb2ff"><circle cx="32" cy="10" r="6"/><path fill="#e6ea3c" d="M26 17h11l3 17H25z"/><path class="arm" d="M36 19l13 1v4l-13 1z"/><path class="leg l2" d="M27 32h7l-1 22h-5z"/><path class="leg l1" d="M31 32h7l-2 22h-5z"/></g><path fill="#2f5fd0" d="M25 8q7-9 14 0l4 1v2H25z"/></svg>
+    </div>
+  </div>
+  <div id="logo"><h1><span>Firework</span><span>Busters</span></h1><p id="region">Loading the neighbourhood…</p>
+    <div id="fuse" role="progressbar" aria-label="Loading"><i></i><b></b></div><p id="tip">Walk to blend in. Running gives you away.</p></div>
+  <form id="card" autocomplete="off">
+    <label class="field"><svg viewBox="0 0 24 24"><use href="#i-user"/></svg>
+      <input id="nickname" type="text" maxlength="16" placeholder="Your nickname" aria-label="Your nickname" enterkeyhint="next" spellcheck="false"></label>
+    <div class="field" id="where"><svg viewBox="0 0 24 24"><use href="#i-pin"/></svg>
+      <input id="address" type="text" placeholder="Start address (optional)" aria-label="Start address" enterkeyhint="done" spellcheck="false">
+      <div id="matches" hidden></div></div>
+    <fieldset id="roles" aria-label="Your role">
+      <label class="mode rascal"><input type="radio" name="role" value="rascal" checked><span><svg viewBox="0 0 24 24"><use href="#i-rocket"/></svg><b>Rascal</b><small>Light and run</small></span></label>
+      <label class="mode patrol"><input type="radio" name="role" value="patrol"><span><svg viewBox="0 0 24 24"><use href="#i-badge"/></svg><b>Patrol</b><small>Spot and catch</small></span></label>
+    </fieldset>
+    <fieldset id="modes" aria-label="Time of day">
+      <label class="mode day"><input type="radio" name="mode" value="day"><span><svg viewBox="0 0 24 24"><use href="#i-sun"/></svg><b>Day</b><small>10:00</small></span></label>
+      <label class="mode night"><input type="radio" name="mode" value="night" checked><span><svg viewBox="0 0 24 24"><use href="#i-moon"/></svg><b>Night</b><small>22:00</small></span></label>
+    </fieldset>
+    <p id="notice" role="status" hidden></p>
+    <button id="go" class="chunky gold" value="online"><svg viewBox="0 0 24 24"><use href="#i-play"/></svg><span>Play online</span></button>
+    <div class="pair"><button class="chunky blue" id="friends" value="friends"><svg viewBox="0 0 24 24"><use href="#i-team"/></svg>With friends</button><button class="chunky blue" value="solo"><svg viewBox="0 0 24 24"><use href="#i-foot"/></svg>Solo</button></div>
+    <div class="pair"><button id="help" type="button" class="quiet"><svg viewBox="0 0 24 24"><use href="#i-book"/></svg>How to play</button>
+      <button id="top" type="button" class="quiet"><svg viewBox="0 0 24 24"><use href="#i-trophy"/></svg>Leaderboard</button>
+      <button type="button" class="quiet" data-open="about"><svg viewBox="0 0 24 24"><use href="#i-info"/></svg>About</button>
+      <button type="button" class="quiet" data-open="credits"><svg viewBox="0 0 24 24"><use href="#i-heart"/></svg>Credits</button></div>
+  </form>
+  <footer>© 3DBAG by tudelft3d and 3DGI · PDOK (BGT, Luchtfoto) · Gemeente Eindhoven · NDW · © OpenStreetMap contributors · Mapillary (CC BY-SA)</footer>
+</main>
+
+<div id="menu" class="sheet" hidden role="dialog" aria-label="Menu"><section>
+  <header><button class="round small" data-close aria-label="Back to the game"><svg viewBox="0 0 24 24"><use href="#i-back"/></svg></button><h2>Menu</h2></header>
+  <button id="resume" class="chunky gold"><svg viewBox="0 0 24 24"><use href="#i-play"/></svg>Resume</button>
+  <div class="tiles">
+    <button id="go-map"><svg viewBox="0 0 24 24"><use href="#i-map"/></svg>Map</button>
+    <button id="invite"><svg viewBox="0 0 24 24"><use href="#i-team"/></svg>Invite</button>
+    <button id="ranking"><svg viewBox="0 0 24 24"><use href="#i-trophy"/></svg>Ranks</button>
+    <button id="rules"><svg viewBox="0 0 24 24"><use href="#i-book"/></svg>Rules</button>
+    <button id="preview"><svg viewBox="0 0 24 24"><use href="#i-spark"/></svg>Fireworks</button>
+  </div>
+  <div class="row"><span>Graphics</span><div class="choice" id="quality"><button data-v="low">Low</button><button data-v="medium">Medium</button><button data-v="high">High</button></div></div>
+  <div class="row"><span>Sound</span><div class="choice" id="sound"><button data-v="on">On</button><button data-v="off">Off</button></div></div>
+  <div class="row"><span>Look speed</span><input id="sense" type="range" min="0.4" max="2" step="0.1" aria-label="Look speed"></div>
+  <div class="pair"><button class="quiet" data-open="about"><svg viewBox="0 0 24 24"><use href="#i-info"/></svg>About</button><button class="quiet" data-open="credits"><svg viewBox="0 0 24 24"><use href="#i-heart"/></svg>Credits</button></div>
+  <button id="leave" class="quiet"><svg viewBox="0 0 24 24"><use href="#i-exit"/></svg>Leave game</button>
+</section></div>
+
+<div id="guide" class="sheet" hidden role="dialog" aria-label="How to play"><section>
+  <header><button class="round small" data-close aria-label="Back"><svg viewBox="0 0 24 24"><use href="#i-back"/></svg></button><h2>How to play</h2></header>
+  <p>Fireworks are banned this New Year's Eve. Some light them anyway. Others are out to stop them.</p>
+  <h3>Moving</h3>
+  <ul class="touch-only"><li>Drag the stick. A little push walks, a full push runs.</li><li>Swipe anywhere else to look around.</li><li>Tap the round map to see the whole area and pick a destination.</li></ul>
+  <ul class="desk-only"><li><kbd>W</kbd> <kbd>A</kbd> <kbd>S</kbd> <kbd>D</kbd> to walk, hold <kbd>Shift</kbd> to run.</li><li>Click the view to look around with the mouse, or turn with <kbd>←</kbd> <kbd>→</kbd>.</li><li><kbd>E</kbd> buy, light or catch. <kbd>B</kbd> bike, <kbd>M</kbd> map, <kbd>P</kbd> menu.</li></ul>
+  <h3>The teams</h3>
+  <div class="teams">
+    <div class="rascal"><b>Rascals</b><p>Buy fireworks from a dealer. Hold the button at a launch spot to light them, then get 100 m away to cash in.</p></div>
+    <div class="patrol"><b>Patrol</b><p>Find rascals who carry, light or run from fireworks. Get right up to them and press Catch.</p></div>
+  </div>
+  <h3>Good to know</h3>
+  <ul><li>Runners are recognised from 40 m, walkers only from 12 m. Then their name appears.</li><li>Running tires you out. Rascals get tired sooner.</li><li>Everybody sees where fireworks go off.</li><li>Five warnings cost a rascal half their money and a minute of litter duty.</li><li>Catching somebody innocent costs the patrol €10.</li><li>A bike costs €80. You cannot light or catch from it.</li><li>A round takes 15 minutes. The team that earns most wins.</li></ul>
+  <button class="chunky gold" data-close>Got it</button>
+</section></div>
+
+<div id="board" class="sheet" hidden role="dialog" aria-label="Leaderboard"><section>
+  <header><button class="round small" data-close aria-label="Back"><svg viewBox="0 0 24 24"><use href="#i-back"/></svg></button><h2>Leaderboard</h2></header>
+  <div class="choice wide" id="which-scores"><button data-v="online">Everybody</button><button data-v="device">Solo</button></div>
+  <p id="scores-note"></p>
+  <table id="ranks"><thead><tr><th>#</th><th>Player</th><th>Games</th><th>Total</th></tr></thead><tbody id="scores"></tbody></table>
+  <div id="no-scores"><svg viewBox="0 0 24 24"><use href="#i-trophy"/></svg><p>Nobody has finished a game yet. The first one takes the top spot.</p></div>
+</section></div>
+
+<div id="about" class="sheet" hidden role="dialog" aria-label="About"><section>
+  <header><button class="round small" data-close aria-label="Back"><svg viewBox="0 0 24 24"><use href="#i-back"/></svg></button><h2>About</h2></header>
+  <p class="lead"><strong>Firework Busters</strong> is a game of hide and chase on New Year's Eve, played in a real neighbourhood.</p>
+  <p>The Netherlands has banned consumer fireworks this New Year. In the game, rascals try to light them anyway while the patrol tries to stop them.</p>
+  <p id="author">Created by <strong>Victor Qiao</strong><span id="contact" hidden><br>Questions, or want your house changed? <a target="_blank" rel="noopener noreferrer">Tell me on GitHub</a></span></p>
+  <h3>A real place</h3>
+  <p>The streets, houses, trees and cycle paths of <span class="place">the area</span> come from open map data. Gardens, windows, decorations, cars and people are made up, and some houses look different in real life.</p>
+  <h3>Only a game</h3>
+  <p>Everyone in it is fictional. It has no ties to the municipality, the police or any resident. Please respect the people who live here, and leave real fireworks to the professionals.</p>
+  <h3>Your privacy</h3>
+  <p>Your settings and solo scores stay on this device. Online, other players see your nickname and winnings, and the server keeps them for the leaderboard together with a random number that recognises this browser. An address you type is sent to the Dutch government's address service to find it on the map.</p>
+  <button class="chunky blue" data-open="credits"><svg viewBox="0 0 24 24"><use href="#i-heart"/></svg>Credits</button>
+</section></div>
+
+<div id="credits" class="sheet" hidden role="dialog" aria-label="Credits"><section>
+  <header><button class="round small" data-close aria-label="Back"><svg viewBox="0 0 24 24"><use href="#i-back"/></svg></button><h2>Credits</h2></header>
+  <p class="lead">Built on open data and open source. Thank you to everyone who shares their work.</p>
+  <p>The code is open source under the MIT licence. <a href="./licenses.txt" target="_blank" rel="noopener">Software licences</a></p>
+  <ul id="sources">
+    <li><b>Buildings</b><a href="https://docs.3dbag.nl/en/copyright/" target="_blank" rel="noopener noreferrer">3DBAG by tudelft3d and 3DGI</a><i>CC BY 4.0</i><p>Shapes and heights, simplified to a 5 cm grid.</p></li>
+    <li><b>Streets, water and street furniture</b><a href="https://www.pdok.nl/" target="_blank" rel="noopener noreferrer">BGT, Kadaster via PDOK</a><i>CC0 1.0</i><p>Roads, paths, water, gardens, lamps, benches and more.</p></li>
+    <li><b>Paths and place network</b><a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">© OpenStreetMap contributors</a><i>ODbL</i><p>Routes for walking, cycling and traffic.</p></li>
+    <li><b>Building looks</b><a href="https://www.mapillary.com/" target="_blank" rel="noopener noreferrer">Mapillary contributors</a><i>CC BY-SA 4.0</i><p>Wall colours, materials, frames and doors were noted from street photos. No photos are included.</p></li>
+    <li><b>Roof colours</b><a href="https://www.pdok.nl/introductie/-/article/pdok-luchtfoto-rgb-open-" target="_blank" rel="noopener noreferrer">Luchtfoto RGB, Beeldmateriaal Nederland via PDOK</a><i>CC BY 4.0</i><p>Sampled from the national aerial photo (8 cm). The photo itself is not included.</p></li>
+    <li><b>Trees and planting</b><a href="https://data.eindhoven.nl/" target="_blank" rel="noopener noreferrer">Gemeente Eindhoven</a><i>Public domain</i><p>Municipal registers of trees, hedges and shrubs.</p></li>
+    <li><b>Traffic signs</b><a href="https://data.eindhoven.nl/" target="_blank" rel="noopener noreferrer">NDW via Gemeente Eindhoven</a><i>CC BY 4.0</i></li>
+    <li><b>House numbers and streets</b><a href="https://www.pdok.nl/" target="_blank" rel="noopener noreferrer">BAG, Kadaster via PDOK</a><i>Public domain</i><p>Addresses on the houses.</p></li>
+    <li><b>Neighbourhoods</b><a href="https://www.pdok.nl/" target="_blank" rel="noopener noreferrer">CBS and Kadaster via PDOK</a><i>CC BY 4.0</i><p>Neighbourhood borders.</p></li>
+    <li><b>Address search</b><a href="https://www.pdok.nl/" target="_blank" rel="noopener noreferrer">PDOK Locatieserver</a><p>Only used while you type a start address.</p></li>
+    <li><b>Font</b><a href="https://github.com/hafontia/Fredoka-One" target="_blank" rel="noopener noreferrer">Fredoka by The Fredoka Project Authors</a><i>SIL OFL 1.1</i></li>
+    <li><b>3D engine</b><a href="https://threejs.org/" target="_blank" rel="noopener noreferrer">three.js authors</a><i>MIT</i></li>
+  </ul>
+</section></div>
+
+<div id="shop" class="sheet" hidden role="dialog" aria-label="Buy fireworks"><section>
+  <header><button class="round small" data-close aria-label="Back"><svg viewBox="0 0 24 24"><use href="#i-back"/></svg></button><h2>Dealer</h2></header>
+  <p id="shop-money" class="lead"></p>
+  <button class="deal" data-kind="small"><svg viewBox="0 0 24 24"><use href="#i-rocket"/></svg><b>Crackle</b><small>8 s to light · wins €60</small><span class="price"></span></button>
+  <button class="deal" data-kind="medium"><svg viewBox="0 0 24 24"><use href="#i-rocket"/></svg><b>Storm</b><small>11 s to light · wins €120</small><span class="price"></span></button>
+  <button class="deal" data-kind="large"><svg viewBox="0 0 24 24"><use href="#i-rocket"/></svg><b>Midnight</b><small>15 s to light · wins €200</small><span class="price"></span></button>
+</section></div>
+
+<div id="live" class="sheet" hidden role="dialog" aria-label="Standings"><section>
+  <header><button class="round small" data-close aria-label="Back"><svg viewBox="0 0 24 24"><use href="#i-back"/></svg></button><h2>This round</h2></header>
+  <p id="company"></p>
+  <div class="totals" id="live-totals"></div>
+  <table><thead><tr><th>#</th><th>Player</th><th>Won</th><th>Has now</th></tr></thead><tbody id="live-players"></tbody></table>
+</section></div>
+
+<div id="results" class="sheet" hidden role="dialog" aria-label="Results"><section>
+  <h2 id="verdict"></h2>
+  <div id="totals" class="totals"></div>
+  <table><thead><tr><th>#</th><th>Player</th><th>Team</th><th>Won</th></tr></thead><tbody id="players"></tbody></table>
+  <p id="next" class="lead" hidden></p>
+  <button id="again" class="chunky gold"><svg viewBox="0 0 24 24"><use href="#i-play"/></svg>Play again</button>
+</section></div>
+
+<div id="confirm" class="sheet" hidden role="alertdialog" aria-label="Leave the game?"><section>
+  <h2>Leave the game?</h2>
+  <p>You go back to the start screen and lose your place in this game.</p>
+  <button class="chunky gold" data-close>Keep playing</button>
+  <button id="really" class="quiet danger"><svg viewBox="0 0 24 24"><use href="#i-exit"/></svg>Leave game</button>
+</section></div>
+
+<script type="module" src="./main.ts"></script>
+</body>
+</html>

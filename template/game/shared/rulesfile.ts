@@ -1,0 +1,14 @@
+import type { Pt } from "./places.ts";
+import type { Vec } from "./rules.ts";
+import { gameMap, type GameMap } from "./sim.ts";
+import type { DeckSegment } from "./surface.ts";
+
+/** The part of a region the server needs, in centimetres. Made by tools/pack.ts. */
+export interface RulesFile { ways: [string, number[]][]; walls: number[]; decks: number[][]; centres: Pt[] }
+
+export function unpackRules(f: RulesFile): { map: GameMap; centres: Vec[] } {
+  const line = (flat: number[]) => { const out: Pt[] = []; let x = 0, y = 0; for (let i = 0; i < flat.length; i += 2) out.push([(x += flat[i]) / 100, (y += flat[i + 1]) / 100]); return out; };
+  const walls: [number, number, number, number][] = [];
+  for (let i = 0; i < f.walls.length; i += 4) walls.push([f.walls[i] / 100, f.walls[i + 1] / 100, f.walls[i + 2] / 100, f.walls[i + 3] / 100]);
+  return { map: gameMap(f.ways.map(([kind, flat]) => ({ kind, line: line(flat) })), walls, f.decks.map((d) => d.map((v) => v / 100) as unknown as DeckSegment)), centres: f.centres.map(([x, y]) => ({ x, y })) };
+}

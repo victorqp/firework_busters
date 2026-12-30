@@ -1,0 +1,69 @@
+{
+  "id": "meerhoven",
+  "name": "Meerhoven, Eindhoven",
+  "shortName": "Meerhoven",
+  "area": {
+    "type": "buurten",
+    "codes": [
+      "BU07726320",
+      "BU07726330",
+      "BU07726340",
+      "BU07726350",
+      "BU07726390",
+      "BU07726399"
+    ]
+  },
+  "bufferMeters": 40,
+  "cityAdapter": "eindhoven",
+  "landmarks": [
+    {
+      "kind": "ring-bridge",
+      "name": "Hovenring",
+      "at": [
+        157232.3,
+        382696.2
+      ],
+      "radius": 33.5,
+      "width": 5,
+      "deck": 5.5,
+      "mast": 70,
+      "cables": 24
+    },
+    {
+      "kind": "printed-concrete",
+      "name": "3D-printed house",
+      "at": [
+        157096,
+        383896
+      ],
+      "building": "0772100001026764"
+    },
+    {
+      "kind": "mirror",
+      "name": "Mirror house",
+      "at": [
+        157122,
+        383811
+      ],
+      "height": 8,
+      "footprint": [
+        [
+          157106.0,
+          383817.0
+        ],
+        [
+          157109.6,
+          383798.8
+        ],
+        [
+          157138.0,
+          383805.6
+        ],
+        [
+          157134.4,
+          383823.6
+        ]
+      ]
+    }
+  ]
+}

@@ -1,0 +1,169 @@
+import * as THREE from "three";
+import { insideRing, type Pt } from "../shared/places.ts";
+import { Mesher, cutLevel, newell, triangulate } from "./mesher.ts";
+import * as decor from "./decor.ts";
+import { writeNumber } from "./lettering.ts";
+import { rand } from "./textures.ts";
+import type { Building, World } from "./world.ts";
+
+export const MATERIALS = ["brick", "plaster", "shingle", "boards", "timber"] as const;
+export type Material = (typeof MATERIALS)[number];
+
+/** Geometry of one map chunk's buildings, sorted by what it is made of. */
+export class HouseParts {
+  walls = Object.fromEntries(MATERIALS.map((m) => [m, new Mesher()])) as Record<Material, Mesher>;
+  roofs = new Mesher();
+  frames = new Mesher();
+  /** Dark panes, and at night the ones with a light on. */
+  glass = new Mesher();
+  lit = new Mesher();
+  numbers = new Mesher();
+  decor = new decor.DecorParts();
+  /** Lawns, paths and hedges of front gardens, and where bushes go: x, y, height, radius. */
+  lawn = new Mesher();
+  path = new Mesher();
+  hedge = new Mesher();
+  bushes: [number, number, number, number][] = [];
+}
+
+const BRICKS = ["#6b4a3e", "#7d5444", "#8f6a55", "#a58a72", "#b9a78f", "#5a4a45", "#cfc8ba", "#9a5b45"];
+const PANES = ["#33424e", "#3f505c", "#4a5862"].map((c) => new THREE.Color(c)), CURTAIN = ["#efece4", "#e4ddd0", "#d9dcdc", "#c9b9a4"].map((c) => new THREE.Color(c)), SILL = 0.045, STOREY = 2.9, CLAD = 6.5, ATTIC = new THREE.Color("#4a4b4e");
+const GLOW = ["#ffcf8a", "#ffdfae", "#f5bd74", "#fff0d6"].map((c) => new THREE.Color(c));
+
+export function house(b: Building, world: World, parts: HouseParts, night: boolean, plain: Mesher | null, block: (a: THREE.Vector3, b: THREE.Vector3) => void) {
+  const v: THREE.Vector3[] = [];
+  for (let i = 0; i < b.v.length; i += 3) v.push(new THREE.Vector3((b.o[0] + b.v[i]) / 100, b.v[i + 2] / 100, -(b.o[1] + b.v[i + 1]) / 100));
+  const top = Math.max(...v.map((p) => p.y)), seed = b.o[0] * 3 + b.o[1];
+  const shade = (k: number, other: string) => new THREE.Color(world.palette[b.c[k]] ?? other);
+  const style = world.styles[b.s];
+  let wall = shade(0, BRICKS[Math.floor(rand(b.y * 131 + Math.round(b.o[0] / 15000) * 7 + Math.round(b.o[1] / 15000) * 13) * BRICKS.length)]);
+  let base = b.c[1] < 0 ? wall : shade(1, ""), material: Material = "brick", baseMaterial: Material = "brick";
+  let frame = new THREE.Color("#e6e4de"), door = new THREE.Color(["#4a3a34", "#3a4650", "#7a2f26", "#e2e0da"][Math.floor(rand(seed + 3) * 4)]);
+  if (style) {
+    wall = new THREE.Color(style.wall);
+    material = style.material;
+    base = style.base ? new THREE.Color(style.base) : wall;
+    baseMaterial = style.baseMaterial ?? material;
+    frame = new THREE.Color(style.frame);
+    door = new THREE.Color(style.door);
+  }
+  // Slight differences between neighbours, as in real brickwork.
+  const tint = 0.96 + rand(seed + 9) * 0.08;
+  wall = wall.clone().multiplyScalar(tint);
+  base = base.clone().multiplyScalar(tint);
+
+  const party = decor.plan(b);
+  const front = b.w[b.d]?.[0].map((i) => v[i]), facing = front ? newell(front) : null;
+  b.w.forEach((face, k) => {
+    const rings = face.map((r) => r.map((i) => v[i])), n = newell(rings[0]), len = Math.hypot(n.x, n.z) || 1;
+    const ux = n.z / len, uz = -n.x / len, along = (p: THREE.Vector3) => p.x * ux + p.z * uz;
+    const low = Math.min(...rings[0].map((p) => p.y)), high = Math.max(...rings[0].map((p) => p.y));
+    if (low < 1.5) {
+      const ends = rings[0].filter((p) => p.y < 1.5);
+      for (let i = 0; i + 1 < ends.length; i++) block(ends[i], ends[i + 1]);
+    }
+    const uv = (p: THREE.Vector3): [number, number] => [along(p) / 2, p.y / 2];
+    if (plain) { triangulate(rings, n, (p, q, r) => plain.tri(p, q, r, n, (w) => [w.x + w.z, w.y / 1.6])); return; }
+    const emit = (part: THREE.Vector3[][], c: THREE.Color, m: Material) => triangulate(part, n, (p, q, r) => parts.walls[m].tri(p, q, r, n, uv, c));
+    if (rings.length === 1 && (base !== wall || baseMaterial !== material) && low < 1 && high > STOREY + 0.5) {
+      emit([cutLevel(rings[0], STOREY - 0.1, true)], base, baseMaterial);
+      const upper = cutLevel(rings[0], STOREY - 0.1, false);
+      if (material === "shingle" && high > CLAD + 0.6) {
+        // The cladding only covers the first floor; a dark attic storey sits on top of it.
+        emit([cutLevel(upper, CLAD, true)], wall, material);
+        emit([cutLevel(upper, CLAD, false)], ATTIC, "boards");
+      } else emit([upper], wall, material);
+    } else emit(rings, high <= STOREY + 0.5 ? base : wall, high <= STOREY + 0.5 ? baseMaterial : material);
+    if (b.e[k] && top > 3.6 && Math.abs(n.y) < 0.2) openings(rings[0], n, along, ux, uz, low, high, k === b.d ? "front" : facing && Math.abs(facing.dot(n)) > 0.7 ? "back" : "side", seed + k * 17);
+  });
+  const flat = shade(3, "#77777a"), tile = shade(2, rand(seed + 1) > 0.25 ? "#3f3f43" : "#8a4a38");
+  for (const face of b.r) {
+    const rings = face.map((r) => r.map((i) => v[i])), n = newell(rings[0]);
+    triangulate(rings, n, (p, q, r) => parts.roofs.tri(p, q, r, n, (w) => [w.x / 2, w.z / 2], n.y > 0.97 ? flat : tile));
+  }
+
+  if (front && facing && b.g > 0) garden(front, facing);
+  if (front && facing) decor.eaves(parts.decor, party, front, facing);
+
+  /** Where the door is, measured along a front from its left end. */
+  function doorAt(unit: number, s: number) { return rand(s + 5) > 0.5 ? unit - 1.45 : 0.45; }
+
+  function garden(ring: THREE.Vector3[], n: THREE.Vector3) {
+    const len = Math.hypot(n.x, n.z) || 1, ux = n.z / len, uz = -n.x / len, along = (p: THREE.Vector3) => p.x * ux + p.z * uz;
+    const o = ring[0], oa = along(o), from = Math.min(...ring.map(along)), width = Math.max(...ring.map(along)) - from, depth = b.g / 100, up = new THREE.Vector3(0, 1, 0);
+    if (width < 3) return;
+    const at = (a: number, out: number, y: number) => new THREE.Vector3(o.x + (a - oa) * ux + n.x * out, y, o.z + (a - oa) * uz + n.z * out);
+    const flat = (m: Mesher, a: number, w: number, out0: number, out1: number, y: number) => m.quad([at(a, out0, y), at(a + w, out0, y), at(a + w, out1, y), at(a, out1, y)], up, undefined, (p) => [p.x, p.z]);
+    const units = Math.max(1, Math.round(width / 5.4)), unit = width / units, s = seed + b.d * 17;
+    decor.yard(parts.decor, party, (p, y, out) => at(p, out, y), from, unit, depth, doorAt(unit, s) + 0.5, new THREE.Vector3(ux, 0, uz));
+    for (let i = 0; i < units; i++) {
+      const a = from + i * unit, door = a + doorAt(unit, s), k = s + i * 53, green = rand(k + 1);
+      // A third of the gardens is paved over, as is common in rows like these.
+      flat(green > 0.35 ? parts.lawn : parts.path, a, unit, 0.02, depth, 0.03);
+      flat(parts.path, door - 0.15, 1.3, 0.02, depth, 0.045);
+      const spans = [[a + 0.1, door - 0.25], [door + 1.25, a + unit - 0.1]].filter(([p, q]) => q - p > 0.6);
+      if (rand(k + 2) > 0.4 && depth > 1.4) for (const [p, q] of spans) {
+        const h = 0.55 + rand(k + 3) * 0.45, d0 = depth - 0.45, d1 = depth - 0.05;
+        const c = (w: number, out: number, y: number) => at(w, out, y), wall = (x: THREE.Vector3, y: THREE.Vector3, m: THREE.Vector3) => parts.hedge.quad([x, y, y.clone().setY(h), x.clone().setY(h)], m, undefined, (v) => [along(v) / 1.2 + v.dot(n) / 1.2, v.y / 1.2]);
+        const side = new THREE.Vector3(ux, 0, uz);
+        wall(c(p, d1, 0), c(q, d1, 0), n); wall(c(p, d0, 0), c(q, d0, 0), n.clone().negate());
+        wall(c(p, d0, 0), c(p, d1, 0), side.clone().negate()); wall(c(q, d0, 0), c(q, d1, 0), side);
+        parts.hedge.quad([c(p, d0, h), c(q, d0, h), c(q, d1, h), c(p, d1, h)], up, undefined, (v) => [v.x / 1.2, v.z / 1.2]);
+      }
+      if (green > 0.35) for (const [p, q] of spans) for (let j = 0; j < Math.min(4, (q - p) * depth / 3); j++) {
+        const pos = at(p + rand(k + j * 7 + 4) * (q - p), 0.5 + rand(k + j * 7 + 5) * Math.max(0.1, depth - 1.2), 0);
+        parts.bushes.push([pos.x, -pos.z, 0.35 + rand(k + j * 7 + 6) * 0.75, 0.3 + rand(k + j * 7 + 8) * 0.35]);
+      }
+    }
+  }
+
+  function openings(ring: THREE.Vector3[], n: THREE.Vector3, along: (p: THREE.Vector3) => number, ux: number, uz: number, low: number, high: number, side: "front" | "back" | "side", s: number) {
+    const flatRing = ring.map((p) => [along(p), p.y] as Pt), from = Math.min(...flatRing.map((p) => p[0])), width = Math.max(...flatRing.map((p) => p[0])) - from;
+    if (width < 1.6 || high - low < 2.2) return;
+    const o = ring[0], oa = along(o);
+    const at = (a: number, y: number, out: number) => new THREE.Vector3(o.x + (a - oa) * ux + n.x * out, y, o.z + (a - oa) * uz + n.z * out);
+    const rect = (m: Mesher, a: number, y: number, w: number, h: number, out: number, c: THREE.Color) => m.quad([at(a, y, out), at(a + w, y, out), at(a + w, y + h, out), at(a, y + h, out)], n, c);
+    const pane = (a: number, y: number, w: number, h: number, split: number, key: number) => {
+      // Every corner has to lie on the wall, also below a sloping roof.
+      if (![[a - 0.15, y - 0.1], [a + w + 0.15, y - 0.1], [a + w + 0.15, y + h + 0.2], [a - 0.15, y + h + 0.2]].every((c) => insideRing(c as Pt, flatRing))) return false;
+      rect(parts.frames, a - 0.07, y - 0.07, w + 0.14, h + 0.14, SILL, frame);
+      const on = night && rand(key * 7 + 1) < 0.42, sheet = on ? parts.lit : parts.glass, c = on ? GLOW[Math.floor(rand(key + 2) * GLOW.length)] : PANES[Math.floor(rand(key + 6) * PANES.length)];
+      for (let i = 0; i < split; i++) rect(sheet, a + (i * w) / split + (i ? 0.03 : 0), y, w / split - (i ? 0.03 : 0) - (i < split - 1 ? 0.03 : 0), h, SILL + 0.035, c);
+      // Behind some windows hang curtains or a blind; they show through the glass.
+      if (!on && w > 0.6 && h > 1) {
+        const r = rand(key * 3 + 8), cloth = CURTAIN[Math.floor(rand(key + 9) * CURTAIN.length)], pw = w / split;
+        if (r < 0.2) for (let i = 0; i < split; i += Math.max(1, split - 1)) rect(sheet, a + i * pw + (i ? pw * 0.62 : 0.02), y + 0.02, pw * 0.36, h - 0.04, SILL + 0.05, cloth);
+        else if (r < 0.32) rect(sheet, a + 0.02, y + h * 0.55, w - 0.04, h * 0.45 - 0.02, SILL + 0.05, cloth);
+      }
+      return true;
+    };
+    const first = low < 1 ? 0 : Math.ceil((low - 0.4) / STOREY), floors = Math.floor((high + 0.35) / STOREY);
+    for (let f = first; f < Math.max(first + 1, floors); f++) {
+      const y = f * STOREY, key = s + f * 101;
+      if (side === "side") {
+        if (rand(key) < 0.6 && width > 3) pane(from + width * (0.3 + rand(key + 1) * 0.3), y + 1, 0.9, 1.2, 1, key);
+        continue;
+      }
+      const units = Math.max(1, Math.round(width / 5.4)), unit = width / units;
+      for (let i = 0; i < units; i++) {
+        const a = from + i * unit, kk = key + i * 31;
+        if (f === 0 && low < 0.8) {
+          if (side === "front") {
+            const flip = rand(s + 5) > 0.5, dw = 1, da = a + doorAt(unit, s);
+            if (unit > 3 || i === 0) { rect(parts.frames, da - 0.07, low, dw + 0.14, 2.42, SILL, frame); rect(parts.frames, da, low, dw, 2.32, SILL + 0.015, door); pane(da + 0.2, low + 1.5, dw - 0.4, 0.55, 1, kk + 4); }
+            if (i === 0) decor.door(parts.decor, party, at, da, low, dw, n);
+            if (i === 0 && b.n) writeNumber(parts.numbers, b.n, da + dw / 2, low + 2.55, n, (p, q) => at(p, q, SILL + 0.04));
+            const room = unit - dw - 1.4;
+            const wa = flip ? a + 0.45 : da + dw + 0.5, ww = Math.min(2.6, room);
+            if (room > 0.9 && pane(wa, 0.75, ww, 1.6, room > 1.8 ? 2 : 1, kk)) decor.windowDecor(parts.decor, party, at, wa, 0.75, ww, 1.6, n, true, kk);
+          } else pane(a + unit * 0.2, 0.12, Math.min(3, unit * 0.6), 2.2, 3, kk);
+          continue;
+        }
+        // Upper floors: one wide and one narrow window per house, in the same rhythm along the row.
+        const wide = Math.min(1.7, unit * 0.36), slim = Math.min(0.85, unit * 0.18);
+        if (pane(a + unit * 0.1, y + 0.85, wide, 1.45, 2, kk) && side === "front" && rand(kk + 50) < 0.6) decor.windowDecor(parts.decor, party, at, a + unit * 0.1, y + 0.85, wide, 1.45, n, false, kk);
+        if (unit > 3.2) pane(a + unit * 0.64, y + 0.85, slim, 1.45, 1, kk + 3);
+      }
+    }
+  }
+}

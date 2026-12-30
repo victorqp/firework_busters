@@ -1,0 +1,51 @@
+# Making a region
+
+A region is one JSON file in `regions/`. `template/pipeline/make.py` does everything else.
+
+| Setting | Meaning |
+|---|---|
+| `id` | Lower-case letters, digits and dashes. Also the name of the file and of `?region=` |
+| `name`, `shortName` | Shown in the game. The short one appears in "Thank you for protecting …!" |
+| `area` | Which part of the map, see below |
+| `bufferMeters` | Optional extra margin around the area |
+| `cityAdapter` | `"eindhoven"` adds the data of that city. Leave it out elsewhere |
+| `landmarks` | Optional special buildings, see below |
+
+## Areas
+
+- `{ "type": "radius", "address": "Kanaalstraat 100, Utrecht", "radiusMeters": 350 }`
+- `{ "type": "radius", "center": [5.4097, 51.4449], "radiusMeters": 350 }` (longitude, latitude)
+- `{ "type": "buurten", "codes": ["BU07726330"] }` for whole neighbourhoods, by their CBS code
+
+A round takes place within 260 m of a starting point, so smaller areas than that feel cramped.
+Large areas work too: Meerhoven is 5 km² and 1.9 MB.
+
+## Real wall colours
+
+With a free [Mapillary](https://www.mapillary.com/dashboard/developers) token, the pipeline
+looks up street photos of every building and takes the wall colours from them. Copy
+`.env.example` to `.env`, fill in the token and run `make.py` again. Photos are only used while
+it runs. Small cut-outs of walls stay in `data/raw/`, which is not committed.
+
+Rows of houses usually share one look. You can note it by hand in
+`regions/<id>.looks.json`, as was done for Meerhoven: `styles` describes the looks, `rows` names
+one house of each row by its BAG number, and `houses` lists exceptions.
+
+Please do not use Google Street View or other sources that forbid taking data from their images.
+
+## Landmarks
+
+`"kind"` is `ring-bridge`, `printed-concrete` or `mirror`; see `regions/meerhoven.json` for an
+example of each. Positions are in the Dutch grid (EPSG:28992). New kinds go into
+`template/game/client/landmarks.ts`.
+
+## Another city's data
+
+`template/pipeline/fetch.py` has a list of data sets for Eindhoven. To add a city, download its
+trees and planting there and give them the same field names that `build.py` reads. The national
+map fills in whatever is missing.
+
+## Outside the Netherlands
+
+The pipeline relies on Dutch sources: 3DBAG, BGT, BAG and the national aerial photo. The game
+itself only needs the finished `world.json.gz`, so another pipeline could make one for elsewhere.

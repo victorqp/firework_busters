@@ -1,0 +1,19 @@
+# Installed or generated
+node_modules/
+.venv/
+__pycache__/
+dist/
+.wrangler/
+*.swp
+*.log
+
+# Secrets
+.env
+.dev.vars
+
+# Raw downloads, street photo cut-outs and check pictures stay on your own computer
+data/raw/
+data/preview/
+
+# Made by `npm run pack` from the world files
+data/regions/*/rules.json

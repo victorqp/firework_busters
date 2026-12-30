@@ -1,0 +1,134 @@
+# Firework Busters
+
+A multiplayer hide-and-chase game in the browser, played in a **real Dutch neighbourhood**.
+
+It is New Year's Eve and fireworks are banned. **Rascals** buy them anyway, light them at a
+secret spot and try to get away. The **patrol** has to find them among ordinary passers-by.
+Buildings, streets, trees, cycle paths, house numbers and street signs come from open data,
+so the game can be made for **any address in the Netherlands**.
+
+![Meerhoven at night and by day, with the Hovenring bridge](docs/meerhoven.png)
+<sub>Drawn from the game's own model by `tools/shot.ts`, which leaves out textures. No photos.</sub>
+
+> **Only the Netherlands, for now.** The game is made from Dutch open data: every building in 3D,
+> a street map with single trees, lamps and hedges, and all addresses, free to use for everyone.
+> Few countries publish this in such detail. Addresses elsewhere do not work.
+> [What it would take](docs/REGIONS.md#outside-the-netherlands).
+
+- Works on phones and computers, nothing to install, about 2 MB to download
+- Up to 30 players per room; bots fill the empty places
+- Runs on the free plan of Cloudflare
+- The rules run on the server, which never sends you an opponent you cannot see
+
+## Example: Meerhoven, Eindhoven
+
+The repository comes with a finished region to play and to learn from.
+
+| | |
+|---|---|
+| Area | Six neighbourhoods, 5 km²: Grasrijk, Zandrijk, Waterrijk, Meerbos, Bosrijk and Meerrijk |
+| Buildings | 6,783, of which 4,110 with their real house number |
+| Looks | About 3,000 terraced houses with the colours and materials seen in street photos |
+| Streets | 11,500 trees, 4,200 street lamps, 6,500 parking spots, 228 corners with street signs |
+| Cycle paths | 274, all of them rideable, including the ramps up to the Hovenring |
+| Landmarks | The Hovenring, a 3D-printed house and a house of mirrors |
+| Download | 1.9 MB |
+
+Its settings are in [`regions/meerhoven.json`](regions/meerhoven.json) and the looks of its houses
+in [`regions/meerhoven.looks.json`](regions/meerhoven.looks.json). A second, much simpler example is
+[`regions/utrecht-lombok.json`](regions/utrecht-lombok.json): an address and a radius, nothing else.
+Open it with `?region=utrecht-lombok`.
+
+## Try it on your own computer
+
+You need [Node.js](https://nodejs.org/) 22.7 or newer.
+
+```sh
+git clone https://github.com/victorqp/firework_busters.git
+cd firework_busters
+npm install
+npm start
+```
+
+Open <http://localhost:5173>. This version has a tool to look around: in a solo round, open the map, tap a
+spot and choose **Dive in**. The version you put online does not have it. Other devices in your network can join at the address of your
+computer. No account is needed for this.
+
+## Make it for your own neighbourhood
+
+You also need Python 3.11 or newer.
+
+```sh
+python3 -m venv .venv
+.venv/bin/pip install -r template/pipeline/requirements.txt
+```
+
+Describe the area in a file such as `regions/my-street.json`:
+
+```json
+{
+  "id": "my-street",
+  "name": "My Street, Utrecht",
+  "shortName": "My Street",
+  "area": { "type": "radius", "address": "Kanaalstraat 100, Utrecht", "radiusMeters": 350 }
+}
+```
+
+Then make it and play:
+
+```sh
+.venv/bin/python template/pipeline/make.py regions/my-street.json
+npm start
+```
+
+Open <http://localhost:5173/?region=my-street>, or set `defaultRegion` in
+[`config.ts`](template/game/shared/config.ts). A radius of 300 to 600 m plays well. See
+[docs/REGIONS.md](docs/REGIONS.md) for other kinds of areas, landmarks and real wall colours.
+
+## Put it online
+
+[docs/DEPLOY.md](docs/DEPLOY.md) explains step by step how to host the game for free on
+Cloudflare, straight from your GitHub repository.
+
+## How it is put together
+
+| Folder | What is in it |
+|---|---|
+| `template/pipeline` | Python: downloads open data and turns it into one small file per region |
+| `template/game/shared` | Rules, bots, path finding and rooms. Knows nothing of screens or networks |
+| `template/game/client` | The game in the browser, with [three.js](https://threejs.org/) |
+| `template/game/server` | Cloudflare Worker: rooms, matchmaking and leaderboard |
+| `regions` | One settings file per region |
+| `data/regions` | The finished map files |
+| `tools` | Tests and checks |
+
+All numbers that matter for play, such as speeds, prices and distances, are in
+[`config.ts`](template/game/shared/config.ts).
+
+```sh
+npm test            # rules, bots and rooms
+npm run smoke       # plays through the whole game in a simulated browser
+npm run balance     # lets the bots play each other and counts who wins
+```
+
+## Good to know
+
+- Building shapes are exact to about 5 cm. Doors, windows, gardens, decorations, cars and
+  people are made up, and the ground is flat.
+- The richer details of Eindhoven (tree species, hedges) come from its city data. Other places
+  use the national map, which has less of this.
+- The looks of the houses in Meerhoven were noted by eye from street photos. Elsewhere the
+  colours are sampled automatically or guessed from the age of the building.
+- Real people live in these streets. If somebody asks you to change or remove their house, please do.
+  For the Meerhoven version, [open an issue](https://github.com/victorqp/firework_busters/issues).
+
+## Licences
+
+The code is under the [MIT licence](LICENSE), © 2026 Victor Qiao. **The map data is not**: it
+keeps the terms of its sources, among them ODbL and CC BY-SA. Read
+[data/regions/LICENSE.md](data/regions/LICENSE.md) before you reuse it, and keep the Credits page
+in the game. Software that ships with the game is listed in
+[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+
+This is a game about fictional people. It has no ties to any municipality, the police or the data
+providers. Please leave real fireworks to the professionals.

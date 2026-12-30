@@ -1,0 +1,42 @@
+import type { Firework } from "./config.ts";
+import type { Role, Vec } from "./rules.ts";
+
+/** Messages between a player and the server. Kept short, because they go out ten times a second. */
+export type ToServer =
+  | { t: "hi"; key: string; name: string; role: Role; wish: [number, number] | null }
+  | { t: "m"; x: number; y: number; z: number; s: number; w: number }
+  | { t: "hold"; on: boolean } | { t: "buy"; kind: Firework } | { t: "bike" } | { t: "catch" } | { t: "bye" };
+
+export interface OwnState {
+  money: number; warnings: number; penalty: number; carrying: Firework | null; igniting: number | null;
+  pending: { origin: Vec; amount: number } | null; stamina: number; tired: boolean; earned: number; catches: number;
+  hasBike: boolean; onBike: boolean; grace: number;
+}
+/** Somebody in view: number, x, y, z, yaw, speed, flags, and a name once recognised. */
+export type Seen = [number, number, number, number, number, number, number, string?];
+export const FLAG = { bike: 1, crouch: 2, known: 4, loaded: 8, patrol: 16 } as const;
+export interface Row { name: string; role: Role; earned: number; money: number; me: boolean; bot: boolean }
+
+export type ToClient =
+  | { t: "round"; role: Role; name: string; room: string; at: [number, number, number]; left: number; humans: number }
+  | { t: "s"; left: number; me: OwnState; seen: Seen[] }
+  | { t: "places"; pickups: Vec[]; spots: Vec[]; alerts: { at: Vec; left: number; kind: "launch" | "report" }[] }
+  | { t: "rows"; rows: Row[]; humans: number }
+  | { t: "e"; e: RoomEvent }
+  | { t: "party"; at: Vec; kind: Firework; view: "full" | "inset" }
+  | { t: "put"; at: [number, number, number] }
+  | { t: "over"; rows: Row[]; next: number }
+  | { t: "sorry"; why: string };
+
+/** What happened, told with names instead of ids; "me" is the player who receives it. */
+export type RoomEvent =
+  | { type: "launched"; id: string; at: Vec; kind: Firework } | { type: "escaped"; id: string; amount: number }
+  | { type: "caught"; by: string; id: string; confiscated: "firework" | "reward"; penalised: boolean }
+  | { type: "wrong"; by: string; id: string } | { type: "report"; at: Vec } | { type: "over" };
+
+/** Letters, digits, spaces and a few marks; two to sixteen characters. Null when it cannot be used. */
+export function cleanName(text: unknown): string | null {
+  if (typeof text !== "string") return null;
+  const name = text.normalize("NFC").replace(/[^\p{L}\p{N} ._-]/gu, "").replace(/\s+/g, " ").trim().slice(0, 16).trim();
+  return name.length >= 2 ? name : null;
+}
