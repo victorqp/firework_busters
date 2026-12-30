@@ -18,7 +18,7 @@ export function ranking(scores: Score[]): (Score & { place: number })[] {
   });
 }
 
-/** A round finished in the browser, on its way to the public solo ranking. */
+/** A round finished in the browser, on its way to the public leaderboard. */
 export interface SoloRound { id: string; key: string; name: string; money: number }
 /**
  * More than anybody can win in one round. Solo rounds run in the browser, so the server has to take the player's

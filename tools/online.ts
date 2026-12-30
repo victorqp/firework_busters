@@ -58,13 +58,14 @@ check("impossible solo scores are refused", (await solo({ ...round, money: 9e6 }
 check("solo rounds of an unknown region are refused", (await solo(round, "nowhere")) === 400);
 if (/127\.0\.0\.1|localhost/.test(base)) { // leaves a line on the leaderboard, so not on the real one
   check("a solo round is taken, also when it is sent twice", (await solo(round)) === 200 && (await solo(round)) === 200);
-  const list = await (await fetch(`${base}/api/scores?region=meerhoven&kind=solo`, { headers: { "x-player": round.key } })).json(), mine = list.find((s: any) => s.me);
+  const list = await (await fetch(`${base}/api/scores?region=meerhoven`, { headers: { "x-player": round.key } })).json(), mine = list.find((s: any) => s.me);
   check(`it counts once: ${JSON.stringify(mine)}`, mine?.games === 1 && mine.money === 120);
   const more: number[] = [];
   for (let i = 2; i < 8; i++) more.push(await solo({ ...round, id: `round-${id}-${i}` }));
   check(`too many rounds in an hour are held back: ${more}`, more.join() === "200,200,200,200,429,429");
-  const online = await (await fetch(`${base}/api/scores?region=meerhoven`)).json();
-  check("solo and online stay apart", !online.some((s: any) => s.name === "Solo Test"));
+  const all = await (await fetch(`${base}/api/scores?region=meerhoven`, { headers: { "x-player": round.key } })).json(), sum = all.filter((s: any) => s.me);
+  check(`one line per player, all rounds added up: ${JSON.stringify(sum)}`, sum.length === 1 && sum[0].games === 5 && sum[0].money === 600);
+  check("highest total first", all.every((s: any, i: number) => !i || all[i - 1].money >= s.money));
 }
 for (const p of [other, bob]) { p.post({ t: "bye" }); p.ws.close(); }
 await sleep(300);

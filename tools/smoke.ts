@@ -170,7 +170,7 @@ sim.state.left = 0.1; run(0.5);
 check(`results: ${$("verdict").textContent} ${$("totals").textContent}`, !$("results").hidden && $("players").children.length === 1);
 check("the game counts on the leaderboard", JSON.parse(w.localStorage.getItem("firework-busters.scores"))[0].games === 1);
 await new Promise((r) => setTimeout(r, 50));
-check(`the round goes to the public solo ranking: ${JSON.stringify(posted.at(-1)?.[1])}`, posted.length === 1 && posted[0][0].includes("region=") && posted[0][1].name === "Tester" && posted[0][1].money === me.earned);
+check(`the round goes to the public leaderboard: ${JSON.stringify(posted.at(-1)?.[1])}`, posted.length === 1 && posted[0][0].includes("region=") && posted[0][1].name === "Tester" && posted[0][1].money === me.earned);
 check("nothing is left to send", w.localStorage.getItem("firework-busters.unsent") === "[]");
 check(`no errors in ${G.frames} frames`, errors.length === 0);
 if (errors.length) console.log([...new Set(errors)].slice(0, 3).join("\n---\n"));

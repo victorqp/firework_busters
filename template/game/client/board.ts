@@ -1,6 +1,6 @@
 import { addGame, ranking, type Score, type SoloRound } from "../shared/scores.ts";
 import { playerKey } from "./online.ts";
-import { $, choice, settings } from "./ui.ts";
+import { $, settings } from "./ui.ts";
 
 const KEY = "firework-busters.scores";
 
@@ -15,7 +15,7 @@ const store = (key: string, list: unknown[]) => { try { localStorage.setItem(key
 /** Solo scores of this device, for when the server cannot be reached. */
 export const loadScores = (): Score[] => stored<Score>(KEY).filter((s) => typeof s?.name === "string" && Number.isFinite(s.games) && Number.isFinite(s.money));
 
-/** A solo round is over: keep it here and add it to the public solo ranking. */
+/** A solo round is over: keep it here and add it to the public leaderboard. */
 export function finishGame(region: string, money: number) {
   store(KEY, addGame(loadScores(), settings.name, money));
   const round: Unsent = { region, id: crypto.getRandomValues(new Uint32Array(4)).join("-"), key: playerKey(), name: settings.name, money: Math.max(0, Math.round(money)) };
@@ -36,25 +36,17 @@ export function sendScores(): Promise<void> {
   }).catch(() => { /* no connection */ }));
 }
 
-/** Open the leaderboard, with one ranking for online and one for solo rounds. */
-export async function openBoard(region: string, first: "online" | "solo" = "online") {
+/** Open the leaderboard: one ranking of everybody, for solo and online rounds together. */
+export async function openBoard(region: string) {
   $("board").hidden = false;
-  let latest = "";
-  const pick = async (which: string) => {
-    latest = which;
-    const solo = which === "solo";
-    try {
-      if (solo) await sendScores();
-      const res = await fetch(`./api/scores?region=${region}&kind=${which}`, { headers: { "x-player": playerKey() } });
-      if (!res.ok) throw new Error();
-      const list = await res.json();
-      if (latest === which) show(list, solo ? "Everybody who played solo against the computer." : "Everybody who played online.");
-    } catch {
-      if (latest === which) show(solo ? loadScores() : [], solo ? "The ranking cannot be reached right now. These are the rounds on this device." : "The online scores cannot be reached right now.");
-    }
-  };
-  choice("which-scores", first, (v) => { void pick(v); });
-  await pick(first);
+  try {
+    await sendScores();
+    const res = await fetch(`./api/scores?region=${region}`, { headers: { "x-player": playerKey() } });
+    if (!res.ok) throw new Error();
+    show(await res.json(), "Everybody's winnings, from solo and online rounds.");
+  } catch {
+    show(loadScores(), "The leaderboard cannot be reached right now. These are the solo rounds on this device.");
+  }
 }
 
 function show(scores: (Score & { me?: boolean })[], note: string) {

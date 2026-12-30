@@ -15,7 +15,7 @@ export default {
     const url = new URL(req.url), region = url.searchParams.get("region") ?? CONFIG.defaultRegion;
     if (!REGION.test(region)) return new Response("Unknown region", { status: 400 });
     if (url.pathname === "/api/find") return Response.json({ room: await env.LOBBY.get(env.LOBBY.idFromName(region)).find() });
-    if (url.pathname === "/api/scores") return Response.json(await env.BOARD.get(env.BOARD.idFromName(region)).top(req.headers.get("x-player") ?? "", url.searchParams.get("kind") === "solo"));
+    if (url.pathname === "/api/scores") return Response.json(await env.BOARD.get(env.BOARD.idFromName(region)).top(req.headers.get("x-player") ?? ""));
     if (url.pathname === "/api/solo") return solo(req, env, region);
     if (url.pathname === "/api/play") {
       const room = (url.searchParams.get("room") ?? "").toLowerCase();
@@ -127,7 +127,10 @@ export class Board extends DurableObject<Env> {
   record(results: Result[], table: "scores" | "solo" = "scores") {
     for (const r of results) {
       const name = cleanName(r.name);
-      if (name) this.ctx.storage.sql.exec(`INSERT INTO ${table} VALUES (?1, ?2, 1, ?3) ON CONFLICT(key) DO UPDATE SET name = ?2, games = games + 1, money = money + ?3`, r.key, name, Math.max(0, Math.round(r.money)));
+      if (!name) continue;
+      // The latest nickname counts for both tables.
+      this.ctx.storage.sql.exec(`UPDATE ${table === "solo" ? "scores" : "solo"} SET name = ?2 WHERE key = ?1`, r.key, name);
+      this.ctx.storage.sql.exec(`INSERT INTO ${table} VALUES (?1, ?2, 1, ?3) ON CONFLICT(key) DO UPDATE SET name = ?2, games = games + 1, money = money + ?3`, r.key, name, Math.max(0, Math.round(r.money)));
     }
   }
   /** Add a solo round, once even if it is sent again. False when this player or address sent too many. */
@@ -145,8 +148,10 @@ export class Board extends DurableObject<Env> {
     return true;
   }
   /** The best hundred. Keys identify players and are never sent out; the asker only learns which row is theirs. */
-  top(key: string, solo = false) {
-    return this.ctx.storage.sql.exec<{ key: string; name: string; games: number; money: number }>(`SELECT * FROM ${solo ? "solo" : "scores"} ORDER BY money DESC, games ASC LIMIT 100`).toArray()
+  top(key: string) {
+    return this.ctx.storage.sql.exec<{ key: string; name: string; games: number; money: number }>(
+      // Kept in two tables, since solo amounts are the player's word, but ranked together.
+      "SELECT key, MAX(name) AS name, SUM(games) AS games, SUM(money) AS money FROM (SELECT * FROM scores UNION ALL SELECT * FROM solo) GROUP BY key ORDER BY 4 DESC, 3 ASC LIMIT 100").toArray()
       .map((r) => ({ name: r.name, games: r.games, money: r.money, me: Boolean(key) && r.key === key }));
   }
 }

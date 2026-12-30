@@ -222,7 +222,7 @@ function play(world: World, mode: Mode, intro: Intro | null, start: Pt | null, r
   $("pause").onclick = () => pause(true);
   $("resume").onclick = () => closeTop();
   $("rules").onclick = () => { guide.hidden = false; };
-  $("ranking").onclick = $("all-time").onclick = () => { void openBoard(region, online ? "online" : "solo"); };
+  $("ranking").onclick = $("all-time").onclick = () => { void openBoard(region); };
   $("invite").onclick = async () => {
     if (!online) return say("Play online to invite others");
     const link = new URL(location.pathname, location.href);
