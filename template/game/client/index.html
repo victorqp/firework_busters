@@ -90,6 +90,7 @@
   </div>
   <div id="logo"><h1><span>Firework</span><span>Busters</span></h1><p id="region">Loading the neighbourhood…</p>
     <div id="fuse" role="progressbar" aria-label="Loading"><i></i><b></b></div><p id="tip">Walk to blend in. Running gives you away.</p></div>
+  <button id="top" type="button"><svg viewBox="0 0 24 24"><use href="#i-trophy"/></svg>Leaderboard</button>
   <form id="card" autocomplete="off">
     <label class="field"><svg viewBox="0 0 24 24"><use href="#i-user"/></svg>
       <input id="nickname" type="text" maxlength="16" placeholder="Your nickname" aria-label="Your nickname" enterkeyhint="next" spellcheck="false"></label>
@@ -108,7 +109,6 @@
     <button id="go" class="chunky gold" value="online"><svg viewBox="0 0 24 24"><use href="#i-play"/></svg><span>Play online</span></button>
     <div class="pair"><button class="chunky blue" id="friends" value="friends"><svg viewBox="0 0 24 24"><use href="#i-team"/></svg>With friends</button><button class="chunky blue" value="solo"><svg viewBox="0 0 24 24"><use href="#i-foot"/></svg>Solo</button></div>
     <div class="pair"><button id="help" type="button" class="quiet"><svg viewBox="0 0 24 24"><use href="#i-book"/></svg>How to play</button>
-      <button id="top" type="button" class="quiet"><svg viewBox="0 0 24 24"><use href="#i-trophy"/></svg>Leaderboard</button>
       <button type="button" class="quiet" data-open="about"><svg viewBox="0 0 24 24"><use href="#i-info"/></svg>About</button>
       <button type="button" class="quiet" data-open="credits"><svg viewBox="0 0 24 24"><use href="#i-heart"/></svg>Credits</button></div>
   </form>
@@ -121,7 +121,7 @@
   <div class="tiles">
     <button id="go-map"><svg viewBox="0 0 24 24"><use href="#i-map"/></svg>Map</button>
     <button id="invite"><svg viewBox="0 0 24 24"><use href="#i-team"/></svg>Invite</button>
-    <button id="ranking"><svg viewBox="0 0 24 24"><use href="#i-trophy"/></svg>Ranks</button>
+    <button id="ranking"><svg viewBox="0 0 24 24"><use href="#i-trophy"/></svg>Leaders</button>
     <button id="rules"><svg viewBox="0 0 24 24"><use href="#i-book"/></svg>Rules</button>
     <button id="preview"><svg viewBox="0 0 24 24"><use href="#i-spark"/></svg>Fireworks</button>
   </div>
@@ -210,6 +210,7 @@
   <div id="totals" class="totals"></div>
   <table><thead><tr><th>#</th><th>Player</th><th>Team</th><th>Won</th></tr></thead><tbody id="players"></tbody></table>
   <p id="next" class="lead" hidden></p>
+  <button id="all-time" class="quiet"><svg viewBox="0 0 24 24"><use href="#i-trophy"/></svg>Leaderboard of all rounds</button>
   <button id="again" class="chunky gold"><svg viewBox="0 0 24 24"><use href="#i-play"/></svg>Play again</button>
 </section></div>
 

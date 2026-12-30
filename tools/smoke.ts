@@ -129,9 +129,20 @@ if (G.teleport) {
     r.pos = { x: me.pos.x + 0.6, y: me.pos.y };
     run(0.4);
     check("the name tag appears", [...w.document.querySelectorAll("#tags .foe")].some((t: any) => t.textContent.includes(r.name)));
+    check(`told what to do: ${$("task").textContent}`, $("task").textContent.includes(r.name));
     key("keydown", "KeyE"); key("keyup", "KeyE"); run(0.3);
     check(`caught: ${$("trophy").textContent.trim()}`, me.catches === 1 && $("trophy").textContent.includes("Thank you for protecting"));
   }
+}
+if (role === "patrol" && G.teleport) {
+  // Somebody else lights fireworks 150 m away: the patrol has to hear what that means for them.
+  const r = sim.state.actors.find((a: any) => a.role === "rascal");
+  Object.assign(r, { carrying: "small", grace: 0, pos: { ...sim.state.spots[0] }, igniting: 7.9, hold: true, speed: 0 });
+  G.teleport(sim.state.spots[0].x + 150, sim.state.spots[0].y);
+  run(0.3); check("the celebration comes first", $("hud").classList.contains("cinema"));
+  run(6);
+  check(`then the order: ${$("hint").textContent}`, $("hint").textContent.includes("catch who lit them") && $("hint").classList.contains("on"));
+  check(`task: ${$("task").textContent} | ${$("goal").textContent}`, $("task").textContent.startsWith("Go to") && !$("goal").hidden);
 }
 $("purse").click(); run(0.1);
 check(`standings open, purse shows ${$("money").textContent}`, !$("live").hidden && $("live-players").children.length === 10 && $("money").textContent === `€${me.money}`);

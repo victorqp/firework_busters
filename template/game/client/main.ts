@@ -166,7 +166,7 @@ function play(world: World, mode: Mode, intro: Intro | null, start: Pt | null, r
   const bicycle = new Bicycle(mode === "night");
   scenery.scene.add(bicycle.group);
   const mission = new Mission(gameMapData, scenery.scene, mode, world.shortName, sound,
-    online ? { round: online } : resume?.game ? { restore: resume.game } : { role, name: settings.name, centre: { x: me.x, y: me.y }, wish: Boolean(start) }, (at, kind) => { if (!online) fireworksAt(at, kind); });
+    online ? { round: online } : resume?.game ? { restore: resume.game } : { role, name: settings.name, centre: { x: me.x, y: me.y }, wish: Boolean(start) }, (at, kind) => { if (!online) fireworksAt(at, kind); }, nearestName);
   if (online) {
     online.onParty = (at, kind, view) => fireworksAt(at, kind, view);
     online.onPut = ([x, y, z]) => { Object.assign(me, { x, y, z }); };
@@ -221,7 +221,7 @@ function play(world: World, mode: Mode, intro: Intro | null, start: Pt | null, r
   $("pause").onclick = () => pause(true);
   $("resume").onclick = () => closeTop();
   $("rules").onclick = () => { guide.hidden = false; };
-  $("ranking").onclick = () => { void openBoard(region); };
+  $("ranking").onclick = $("all-time").onclick = () => { void openBoard(region); };
   $("invite").onclick = async () => {
     if (!online) return say("Play online to invite others");
     const link = new URL(location.pathname, location.href);
