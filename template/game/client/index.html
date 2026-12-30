@@ -31,6 +31,7 @@
   <g id="i-bag" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"><path d="M5 8h14l1 13H4zM8.5 10.5V7a3.5 3.5 0 0 1 7 0v3.5"/></g>
   <g id="i-coin"><circle cx="12" cy="12" r="10.5" fill="#f3a712"/><circle cx="12" cy="12" r="8.2" fill="#ffd95c"/><path d="M15.4 8.2a5 5 0 1 0 0 7.6M6.6 10.7h6M6.6 13.3h5.4" fill="none" stroke="#a5680a" stroke-width="1.9" stroke-linecap="round"/></g>
   <g id="i-team" fill="currentColor"><circle cx="8" cy="8" r="3.6"/><circle cx="16.8" cy="9" r="2.9"/><path d="M1.5 19.5c0-3.700 2.9-6 6.5-6s6.5 2.3 6.5 6zM15.8 19.5c0-2.3-.8-4.2-2.2-5.5 1-.6 2-.9 3.2-.9 3 0 5.400 2 5.400 5.100v1.3z"/></g>
+  <g id="i-clock" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="13" r="8.3"/><path d="M12 8.4V13l3 2M9.5 2.2h5"/></g>
   <g id="i-back" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14.5 5.5 8 12l6.5 6.5"/></g>
   <g id="i-map" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M3.5 6.5 9 4l6 2.5L20.5 4v13.5L15 20l-6-2.5L3.5 20zM9 4v13.5M15 6.5V20"/></g>
   <g id="i-trophy" fill="currentColor"><path d="M7 3h10v2h3.5v2.5c0 2.700-1.900 4.600-4.300 4.900A5 5 0 0 1 13.200 15v2.5H16a1 1 0 0 1 1 1V21H7v-2.5a1 1 0 0 1 1-1h2.800V15a5 5 0 0 1-3-2.600c-2.400-.3-4.300-2.200-4.300-4.900V5H7zm0 4H5.5v.5c0 1.300.7 2.200 1.700 2.600A9 9 0 0 1 7 8.5zm10 0v1.5c0 .6-.1 1.100-.2 1.600 1-.4 1.700-1.300 1.700-2.600V7z"/></g>
@@ -45,11 +46,11 @@
   </div>
   <div id="tags"></div>
   <div id="center">
-    <div id="status"><span id="clock"></span><span id="pips" class="rascal-only" aria-label="Warnings"><i></i><i></i><i></i><i></i><i></i></span><span class="patrol-only"><svg viewBox="0 0 24 24"><use href="#i-badge"/></svg><em id="caught"></em></span></div>
     <div id="task"></div>
     <div id="goal" hidden><svg viewBox="0 0 24 24"><use href="#i-arrow"/></svg><span></span></div>
     <div id="hint" role="status"></div>
   </div>
+  <div id="status"><span id="left" title="Time left in this round"><svg viewBox="0 0 24 24"><use href="#i-clock"/></svg><em id="clock"></em></span><span id="pips" class="rascal-only" aria-label="Warnings"><i></i><i></i><i></i><i></i><i></i></span><span class="patrol-only"><svg viewBox="0 0 24 24"><use href="#i-badge"/></svg><em id="caught"></em></span></div>
   <button id="purse" aria-label="Your money. Open the standings"><svg viewBox="0 0 24 24"><use href="#i-coin"/></svg><b id="money">€0</b><i id="gain"></i></button>
   <button id="pause" class="round" aria-label="Menu and settings"><svg viewBox="0 0 24 24"><use href="#i-gear"/></svg></button>
   <div id="actions">
@@ -143,7 +144,7 @@
     <div class="patrol"><b>Patrol</b><p>Find rascals who carry, light or run from fireworks. Get right up to them and press Catch.</p></div>
   </div>
   <h3>Good to know</h3>
-  <ul><li>Runners are recognised from 40 m, walkers only from 12 m. Then their name appears.</li><li>Running tires you out. Rascals get tired sooner.</li><li>Everybody sees where fireworks go off.</li><li>Five warnings cost a rascal half their money and a minute of litter duty.</li><li>Catching somebody innocent costs the patrol €10.</li><li>A bike costs €80. You cannot light or catch from it.</li><li>A round takes 15 minutes. The team that earns most wins.</li></ul>
+  <ul><li>Runners are recognised from 40 m, walkers only from 12 m. Then their name appears.</li><li>Running tires you out. Rascals get tired sooner.</li><li>Everybody sees where fireworks go off.</li><li>Five warnings cost a rascal half their money and a minute of litter duty.</li><li>Catching somebody innocent costs the patrol €10.</li><li>A bike costs €80. You cannot light or catch from it.</li><li>A round takes 15 minutes. The clock at the top right shows how much is left. The team that earns most wins.</li></ul>
   <button class="chunky gold" data-close>Got it</button>
 </section></div>
 

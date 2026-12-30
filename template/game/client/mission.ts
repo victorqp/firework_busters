@@ -118,7 +118,7 @@ export class Mission {
     const { me, sim } = this, s = sim.state, set = (id: string, text: string) => { if ($(id).textContent !== text) $(id).textContent = text; };
     this.purse();
     set("clock", `${Math.floor(s.left / 60)}:${String(Math.floor(s.left % 60)).padStart(2, "0")}`);
-    $("clock").classList.toggle("last", s.left < 60);
+    $("left").classList.toggle("last", s.left < 60);
     $("pips").dataset.n = String(me.warnings);
     set("caught", String(me.catches));
     set("task", nextStep(me));

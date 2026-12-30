@@ -81,44 +81,7 @@ export const BUS = finish([
   ...[-5.2, -2.6, 0, 2.6, 4.9].map((x) => dye(box(0.12, 1.7, 2.47, x, 1.03), "#fff")), ...wheels(0.48, [4, -3.4], 2.5, 0.3), dye(box(0.02, 0.3, 1.8, 6.01, 2.72), "#ffb020"),
 ], [box(0.06, 0.18, 0.35, 6, 0.6, 0.95), box(0.06, 0.18, 0.35, 6, 0.6, -0.95)], [box(0.06, 0.3, 0.25, -6, 0.7, 1.05), box(0.06, 0.3, 0.25, -6, 0.7, -1.05)]);
 
-const merge = (g: THREE.BufferGeometry[]) => mergeGeometries(g)!;
-const limb = (r: number, len: number, x: number, y: number, z: number, lean = 0) => new THREE.CapsuleGeometry(r, len, 2, 6).rotateZ(lean).translate(x, y, z).toNonIndexed();
-const ringAt = (x: number) => new THREE.TorusGeometry(0.33, 0.025, 4, 14).translate(x, 0.35, 0).toNonIndexed();
-
-export const PEOPLE = {
-  /** Coat in the person's colour; legs are separate so they can swing. */
-  coat: merge([limb(0.19, 0.42, 0, 1.15, 0), limb(0.06, 0.45, 0, 1.12, 0.25), limb(0.06, 0.45, 0, 1.12, -0.25)]),
-  head: merge([new THREE.SphereGeometry(0.115, 10, 8).translate(0.01, 1.6, 0).toNonIndexed()]),
-  leg: limb(0.075, 0.62, 0, -0.4, 0),
-  /** Yellow safety vest worn over the coat. */
-  vest: merge([new THREE.CapsuleGeometry(0.21, 0.36, 2, 10).translate(0, 1.16, 0).toNonIndexed()]),
-  /** Reflecting bands, on vests and on runners. */
-  bands: merge([1.02, 1.24].map((y) => new THREE.CylinderGeometry(0.222, 0.222, 0.055, 12, 1, true).translate(0, y, 0).toNonIndexed())),
-  /** Head torch of a runner. */
-  torch: new THREE.SphereGeometry(0.035, 6, 5).translate(0.125, 1.66, 0).toNonIndexed(),
-  /** A dog a little ahead, with the lead back to the hand. */
-  dog: merge([limb(0.115, 0.38, 0.95, 0.42, -0.35, Math.PI / 2), limb(0.05, 0.1, 1.24, 0.54, -0.35, -0.7), new THREE.SphereGeometry(0.095, 8, 6).scale(1.35, 0.95, 0.9).translate(1.33, 0.62, -0.35).toNonIndexed(),
-    ...[0.76, 1.14].flatMap((x) => [-0.42, -0.28].map((z) => limb(0.028, 0.24, x, 0.17, z))), limb(0.022, 0.22, 0.68, 0.56, -0.35, 0.8), limb(0.02, 0.05, 1.29, 0.73, -0.4), limb(0.02, 0.05, 1.29, 0.73, -0.3)]),
-  lead: merge([new THREE.CylinderGeometry(0.008, 0.008, 1.06, 4).rotateZ(1.19).rotateY(0.08).translate(0.73, 0.77, -0.31).toNonIndexed()]),
-  collar: merge([new THREE.TorusGeometry(0.07, 0.017, 5, 10).rotateY(Math.PI / 2).rotateZ(-0.7).translate(1.24, 0.54, -0.35).toNonIndexed()]),
-  bike: merge([ringAt(0.52), ringAt(-0.52), limb(0.02, 0.75, 0.05, 0.62, 0, 1.35), limb(0.02, 0.5, -0.2, 0.55, 0, 0.35), limb(0.02, 0.55, 0.45, 0.68, 0, 0.25), limb(0.02, 0.45, 0.42, 1.0, 0, 0).rotateX(0)]),
-};
-
-export const COAT_COLORS = ["#2b2f38", "#34466a", "#6a443c", "#56603f", "#8a333a", "#a59c8e", "#2a4552", "#c4943f", "#c9c4ba", "#4f7a6a", "#7a5a86"].map((c) => new THREE.Color(c));
-
-export const DOG_COLORS = ["#3a2c22", "#1d1b1b", "#b08a5a", "#e6e0d4", "#7a5236"].map((c) => new THREE.Color(c));
-export const SPORT_COLORS = ["#e2542a", "#2f8fd6", "#d63a72", "#3fb56a", "#30343c"].map((c) => new THREE.Color(c));
-
 export const vehicleMaterials = (night: boolean, around: THREE.Texture | null = null) => ({
   body: new THREE.MeshPhongMaterial({ vertexColors: true, shininess: 60, specular: night ? "#1a2030" : "#5a636c", ...(around ? { envMap: around, combine: THREE.MixOperation, reflectivity: night ? 0.1 : 0.2 } : {}) }),
-  paint: new THREE.MeshLambertMaterial({ color: "#fff" }),
-  dark: new THREE.MeshLambertMaterial({ color: "#171a1e" }),
   front: new THREE.MeshBasicMaterial({ color: night ? "#fff6df" : "#e8ecee" }), rear: new THREE.MeshBasicMaterial({ color: night ? "#ff2a22" : "#8a1c1c" }),
-  vest: new THREE.MeshLambertMaterial({ color: "#e4ee2e", ...(night ? { emissive: "#6a7010" } : {}) }),
-  bands: new THREE.MeshLambertMaterial({ color: "#dfe4e8", side: THREE.DoubleSide, ...(night ? { emissive: "#8e959c" } : {}) }),
-  torch: new THREE.MeshBasicMaterial({ color: night ? "#ffffff" : "#777d84" }), collar: new THREE.MeshBasicMaterial({ color: night ? "#5dff7a" : "#b3202a" }),
-  // Brighter by night than the light allows, keeping their colours; pitch-dark figures would be invisible.
-  coat: new THREE.MeshLambertMaterial({ color: new THREE.Color().setScalar(night ? 2.6 : 1) }),
-  skin: new THREE.MeshLambertMaterial({ color: new THREE.Color("#c99a7a").multiplyScalar(night ? 2 : 1) }),
-  trousers: new THREE.MeshLambertMaterial({ color: new THREE.Color("#2b2f3a").multiplyScalar(night ? 1.8 : 1) }),
 });

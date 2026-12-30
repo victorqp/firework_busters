@@ -2,16 +2,16 @@ import * as THREE from "three";
 import type { GameMap } from "../shared/sim.ts";
 import { insideRing } from "../shared/places.ts";
 import { Network } from "../shared/roads.ts";
-import { BUS, CARS, COAT_COLORS, DOG_COLORS, PEOPLE, SPORT_COLORS, pickCar, vehicleMaterials } from "./vehicles.ts";
+import { COATS, People, SPORT, type Look } from "./people.ts";
+import { BUS, CARS, pickCar, vehicleMaterials } from "./vehicles.ts";
 import { surroundings } from "./reflection.ts";
 import { points, type World } from "./world.ts";
 import type { Mode } from "./scene.ts";
 
 type Kind = "car" | "bus" | "bike" | "foot";
 /** Kinds of people on foot. Runners and vests are there to be mistaken for players. */
-type Look = "walk" | "run" | "dog" | "vest";
 const LOOKS: [Look, number][] = [["run", 0.13], ["dog", 0.2], ["vest", 0.1], ["walk", 1]];
-interface Mover { from: number; to: number; done: number; speed: number; now: number; x: number; y: number; z: number; heading: number; tint: THREE.Color; pace: number; phase: number; side: number; /** Own place across the pavement, and how far to step aside for the player. */ drift: number; dodge: number; /** Which car it is. */ model: number; look: Look; dog: THREE.Color }
+interface Mover { from: number; to: number; done: number; speed: number; now: number; x: number; y: number; z: number; heading: number; tint: THREE.Color; pace: number; phase: number; side: number; /** Own place across the pavement, and how far to step aside for the player. */ drift: number; dodge: number; /** Which car it is. */ model: number; look: Look; seed: number }
 
 /**
  * How many to keep around the player: [day at 10:00, night at 22:00]. On New Year's Eve many people walk
@@ -30,7 +30,8 @@ const STREET = 1;
 export class Traffic {
   private movers: Record<Kind, Mover[]> = { car: [], bus: [], bike: [], foot: [] };
   private nets: Record<Kind, Network> = { car: new Network(), bus: new Network(), bike: new Network(), foot: new Network() };
-  private meshes: { kind: Kind; part: string; model: number; looks: Look[] | null; mesh: THREE.InstancedMesh }[] = [];
+  private meshes: { kind: Kind; model: number; mesh: THREE.InstancedMesh }[] = [];
+  private readonly people: People;
   private refill = 0;
   private readonly slot: 0 | 1;
 
@@ -42,23 +43,17 @@ export class Traffic {
       if (kind === "car" && speed <= 50) this.nets.foot.add(points(flat), false, STREET);
     }
     const m = vehicleMaterials(mode === "night", surroundings(mode === "night"));
-    const add = (kind: Kind, part: string, geo: THREE.BufferGeometry, mat: THREE.Material, per = 1, model = -1, looks: Look[] | null = null) => {
-      const mesh = new THREE.InstancedMesh(geo, mat, COUNT[kind][this.slot] * per);
+    const add = (kind: Kind, geo: THREE.BufferGeometry, mat: THREE.Material, model = -1) => {
+      const mesh = new THREE.InstancedMesh(geo, mat, COUNT[kind][this.slot]);
       mesh.frustumCulled = false;
       mesh.count = 0;
+      mesh.userData.tinted = mat === m.body;
       scene.add(mesh);
-      this.meshes.push({ kind, part, model, looks, mesh });
+      this.meshes.push({ kind, model, mesh });
     };
-    CARS.forEach((c, i) => { add("car", "paint", c.whole, m.body, 1, i); add("car", "front", c.front, m.front, 1, i); add("car", "rear", c.rear, m.rear, 1, i); });
-    add("bus", "paint", BUS.whole, m.body); add("bus", "front", BUS.front, m.front); add("bus", "rear", BUS.rear, m.rear);
-    for (const kind of ["bike", "foot"] as const) { add(kind, "coat", PEOPLE.coat, m.coat); add(kind, "head", PEOPLE.head, m.skin); add(kind, "leg", PEOPLE.leg, m.trousers, 2); }
-    add("bike", "bike", PEOPLE.bike, m.dark);
-    add("foot", "vest", PEOPLE.vest, m.vest, 1, -1, ["vest"]);
-    add("foot", "bands", PEOPLE.bands, m.bands, 1, -1, ["vest", "run"]);
-    add("foot", "torch", PEOPLE.torch, m.torch, 1, -1, ["run"]);
-    add("foot", "dog", PEOPLE.dog, m.coat, 1, -1, ["dog"]);
-    add("foot", "lead", PEOPLE.lead, m.dark, 1, -1, ["dog"]);
-    add("foot", "collar", PEOPLE.collar, m.collar, 1, -1, ["dog"]);
+    CARS.forEach((c, i) => { add("car", c.whole, m.body, i); add("car", c.front, m.front, i); add("car", c.rear, m.rear, i); });
+    add("bus", BUS.whole, m.body); add("bus", BUS.front, m.front); add("bus", BUS.rear, m.rear);
+    this.people = new People(scene, COUNT.bike[this.slot] + COUNT.foot[this.slot], mode === "night");
   }
 
   private spawn(kind: Kind, x: number, y: number, first: boolean) {
@@ -79,7 +74,7 @@ export class Traffic {
     let look: Look = "walk";
     if (kind === "foot") { let r = Math.random(); for (const [l, share] of LOOKS) if ((r -= share) <= 0) { look = l; break; } }
     this.movers[kind].push({ from: s.from, to: s.to, done: 0, now: 0, x: 0, y: 0, z: 0, heading: NaN, phase: Math.random() * 6, pace: 0.85 + Math.random() * 0.3,
-      speed: this.top(kind, s.speed), side: this.side(kind, s.from, s.to, s.speed), drift: kind === "foot" ? (Math.random() - 0.5) * 1.1 : 0, dodge: 0, tint: kind === "bus" ? new THREE.Color("#c8102e") : pick(kind === "car" ? CARS[model].colors : look === "run" ? SPORT_COLORS : COAT_COLORS), model, look, dog: pick(DOG_COLORS) });
+      speed: this.top(kind, s.speed), side: this.side(kind, s.from, s.to, s.speed), drift: kind === "foot" ? (Math.random() - 0.5) * 1.1 : 0, dodge: 0, tint: kind === "bus" ? new THREE.Color("#c8102e") : pick(kind === "car" ? CARS[model].colors : look === "run" ? SPORT : COATS), model, look, seed: Math.floor(Math.random() * 1e5) });
   }
 
   /** How far to the right of the way to keep. In a street that is wherever the pavement really is. */
@@ -166,28 +161,22 @@ export class Traffic {
   }
 
   private draw() {
-    const mat = new THREE.Matrix4(), q = new THREE.Quaternion(), turn = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), side = new THREE.Vector3(0, 0, 1), one = new THREE.Vector3(1, 1, 1);
-    for (const { kind, part, model, looks, mesh } of this.meshes) {
+    const mat = new THREE.Matrix4(), q = new THREE.Quaternion(), pos = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0), one = new THREE.Vector3(1, 1, 1);
+    const there = (m: Mover) => m.x < 1e8 && !Number.isNaN(m.heading);
+    for (const { kind, model, mesh } of this.meshes) {
       let i = 0;
       for (const m of this.movers[kind]) {
-        if (m.x > 1e8 || Number.isNaN(m.heading) || (model >= 0 && m.model !== model) || (looks && !looks.includes(m.look))) continue;
-        q.setFromAxisAngle(up, m.heading);
-        const lift = kind === "bike" && part !== "bike" ? 0.12 : 0;
-        for (const leg of part === "leg" ? [1, -1] : [0]) {
-          const pos = new THREE.Vector3(m.x, m.z + lift, -m.y);
-          const r = q.clone();
-          if (leg) {
-            pos.add(new THREE.Vector3(kind === "bike" ? -0.05 : 0, 0.84, leg * 0.1).applyQuaternion(q));
-            r.multiply(turn.setFromAxisAngle(side, Math.sin(m.phase) * leg * (kind === "bike" ? 0.35 : m.look === "run" ? 0.85 : 0.5) * Math.min(1, m.now) + (kind === "bike" ? 0.45 : 0)));
-          }
-          mesh.setMatrixAt(i, mat.compose(pos, r, one));
-          if (part === "paint" || part === "coat") mesh.setColorAt(i, m.tint); else if (part === "dog") mesh.setColorAt(i, m.dog);
-          i++;
-        }
+        if (!there(m) || (model >= 0 && m.model !== model)) continue;
+        mesh.setMatrixAt(i, mat.compose(pos.set(m.x, m.z, -m.y), q.setFromAxisAngle(up, m.heading), one));
+        if (mesh.userData.tinted) mesh.setColorAt(i, m.tint);
+        i++;
       }
       mesh.count = i;
       mesh.instanceMatrix.needsUpdate = true;
       if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
     }
+    this.people.begin();
+    for (const kind of ["foot", "bike"] as const) for (const m of this.movers[kind]) if (there(m)) this.people.add({ x: m.x, y: m.y, z: m.z, heading: m.heading, speed: m.now, phase: m.phase, seed: m.seed, coat: m.tint, look: m.look, bike: kind === "bike", crouch: false });
+    this.people.end();
   }
 }
