@@ -10,7 +10,7 @@ import { Bicycle } from "./bicycle.ts";
 import { Celebration } from "./celebration.ts";
 import { toGameMap } from "./mapdata.ts";
 import { Mission } from "./mission.ts";
-import { OnlineRound, claimName, findRoom, newRoomCode } from "./online.ts";
+import { OnlineRound, claimName, findRoom, newRoomCode, savePin } from "./online.ts";
 import type { Role } from "../shared/rules.ts";
 import { mapOf } from "./mapimage.ts";
 import { Controls } from "./controls.ts";
@@ -203,7 +203,7 @@ function play(world: World, mode: Mode, intro: Intro | null, start: Pt | null, r
     for (let i = 0; i < 6; i++) scenery.buildNext(me.x, me.y);
   }
   big.round = () => mission.markers;
-  big.chase = () => mission.chase;
+  big.people = () => [...mission.mates, ...mission.chase];
   $("bike").onclick = () => mission.bike();
   $("purse").onclick = () => { $("company").textContent = online ? (online.humans > 1 ? `${online.humans} people in this room, the others are bots` : "You are the first person here. The others are bots") : "Solo round with bots"; mission.openLive(); };
   const showBike = () => {
@@ -361,6 +361,13 @@ function play(world: World, mode: Mode, intro: Intro | null, start: Pt | null, r
       mini.fillStyle = t.color; mini.strokeStyle = "#fff"; mini.stroke(); mini.fill();
       mini.restore();
     }
+    for (const t of mission.mates) {
+      const spot = onRadar(t.x - me.x, t.y - me.y, controls.yaw, 0.6, 76);
+      mini.beginPath(); mini.arc(90 + spot.x, 90 + spot.y, 8, 0, Math.PI * 2);
+      mini.fillStyle = t.color; mini.strokeStyle = "#fff"; mini.stroke(); mini.fill();
+      mini.font = "700 11px Fredoka, sans-serif"; mini.textAlign = "center"; mini.textBaseline = "middle"; mini.fillStyle = "#fff";
+      mini.fillText(t.label.slice(0, 1).toUpperCase(), 90 + spot.x, 90.5 + spot.y);
+    }
     // Whoever is in a chase with the player beats like a heart.
     for (const t of mission.chase) {
       const spot = onRadar(t.x - me.x, t.y - me.y, controls.yaw, 0.6, 76), beat = 0.5 + 0.5 * Math.sin(performance.now() / 110);
@@ -416,7 +423,18 @@ Promise.all([loadWorld(region, (part) => { if (part < 1) fuse(0.12 + part * 0.6,
   let start: Pt | null = null, places: PlacePage | null = null;
   const nickname = $<HTMLInputElement>("nickname");
   nickname.value = settings.name;
-  nickname.oninput = () => { nickname.closest(".field")!.classList.remove("wrong"); notice(""); };
+  $("own-name").hidden = !settings.name;
+  $("own-name").onclick = () => { $("pin-name").textContent = settings.name; $("pin-note").textContent = ""; $("keep").hidden = false; $("new-pin").focus(); };
+  $<HTMLFormElement>("pin-form").onsubmit = async (e) => {
+    e.preventDefault();
+    const pin = $<HTMLInputElement>("new-pin").value.trim();
+    if (!/^\d{4}$/.test(pin)) { $("pin-note").textContent = "A PIN has four digits"; return; }
+    const saved = await savePin(region, settings.name, pin);
+    $("pin-note").textContent = saved ? `Done! On another device or browser, enter ${settings.name} and this PIN.` : "That did not work. Check your connection and try again.";
+    if (saved) $<HTMLInputElement>("new-pin").value = "";
+  };
+  nickname.oninput = () => {
+    $("pin-row").hidden = true; nickname.closest(".field")!.classList.remove("wrong"); notice(""); };
   $("help").onclick = () => { $("guide").hidden = false; };
   const card = $<HTMLFormElement>("card"), notice = (text: string, bad = false) => { $("notice").textContent = text; $("notice").hidden = !text; $("notice").classList.toggle("bad", bad); };
   // Somebody shared this room.
@@ -432,9 +450,16 @@ Promise.all([loadWorld(region, (part) => { if (part < 1) fuse(0.12 + part * 0.6,
     if (!name) return again("Pick a nickname first. Letters and numbers work best.");
     immerse(); // has to happen right after the tap
     card.classList.add("busy");
-    const free = await claimName(region, name);
+    const pin = $<HTMLInputElement>("pin"), answer = await claimName(region, name, $("pin-row").hidden ? "" : pin.value.trim());
     card.classList.remove("busy");
-    if (!free) return again(`Somebody is already called ${name}. Please pick another nickname.`);
+    $("pin-row").hidden = answer !== "locked" && answer !== "wrong" && answer !== "wait";
+    if (answer === "taken") return again(`Somebody is already called ${name}. Is it you, in another browser? Set a PIN there first. Otherwise pick another nickname.`);
+    if (answer !== "ok") {
+      again(answer === "locked" ? `${name} is taken. If that is you, enter your PIN. Otherwise pick another nickname.` : answer === "wrong" ? "That is not the right PIN" : "Too many tries, or no connection. Please try again later.");
+      pin.focus();
+      return;
+    }
+    void navigator.storage?.persist?.().catch(() => {}); // ask the browser not to clear the name by itself
     notice("");
     saveSettings({ name });
     (document.activeElement as HTMLElement | null)?.blur();
@@ -463,7 +488,9 @@ Promise.all([loadWorld(region, (part) => { if (part < 1) fuse(0.12 + part * 0.6,
       const round = await Promise.race([left, OnlineRound.connect(region, code, { name, role, wish }, (r, people) => {
         current = r;
         keepLobby({ region, room: code, role, wish });
-        gather(people, () => r.begin(), () => share(code));
+        const mine = people.find((p) => p.me);
+        if (mine) role = mine.role;
+        gather(people, () => r.begin(), () => share(code), (side) => r.side(side));
       })]);
       keepLobby(null);
       $("lobby").hidden = true;

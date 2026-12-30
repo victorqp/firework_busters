@@ -197,6 +197,7 @@ export class Sim {
   }
 
   /** Those a player is in a chase with, wherever they are now. */
+  mates(a: Actor) { return this.state.actors.filter((o) => o !== a && !o.bot && o.role === a.role).map((o) => ({ name: o.name, ...o.pos })); }
   tracked(a: Actor): Actor[] { return a.tracks.map((id) => this.actor(id)).filter(Boolean); }
 
   /** Keep track of who is after whom. A chase starts when a rascal is found out and ends with distance, a catch or a clean pair of hands. */

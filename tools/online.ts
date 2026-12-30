@@ -60,6 +60,17 @@ check("a new nickname is given out, also again to the same player", (await claim
 check("nobody else can have it, in capitals neither", (await claim(`two-${id}-key`, nick)) === 409 && (await claim(`two-${id}-key`, nick.toUpperCase())) === 409);
 check("names on the leaderboard are taken as well", (await claim(`two-${id}-key`, "Ann")) === 409);
 check("after renaming the old name is free", (await claim(`one-${id}-key`, `${nick}b`)) === 200 && (await claim(`two-${id}-key`, nick)) === 200);
+const post = (path: string, body: unknown) => fetch(`${base}/api/${path}?region=meerhoven`, { method: "POST", body: JSON.stringify(body) }), own = `P${id.slice(-6)}`, first = `first-${id}-key`, second = `second-${id}-key`;
+await claim(first, own);
+check("a name without a PIN stays closed", (await (await post("name", { key: second, name: own })).text()) === "Taken");
+check("only the owner sets a PIN", (await post("pin", { key: second, name: own, pin: "1234" })).status === 409 && (await post("pin", { key: first, name: own, pin: "12" })).status === 400 && (await post("pin", { key: first, name: own, pin: "4821" })).ok);
+check("another browser is asked for it", (await (await post("name", { key: second, name: own })).text()) === "Locked");
+check("a wrong PIN is refused", (await post("name", { key: second, name: own, pin: "0000" })).status === 403);
+const opened = await (await post("name", { key: second, name: own, pin: "4821" })).json();
+check("the right PIN gives back the same player", opened.key === first);
+const guesses: number[] = [];
+for (let i = 0; i < 8; i++) guesses.push((await post("name", { key: second, name: own, pin: `000${i}` })).status);
+check(`guessing is stopped: ${guesses}`, guesses.slice(0, 6).every((g) => g === 403) && guesses.slice(6).every((g) => g === 429));
 const solo = (r: unknown, region = "meerhoven") => fetch(`${base}/api/solo?region=${region}`, { method: "POST", body: JSON.stringify(r) }).then((x) => x.status);
 const round = { id: `round-${id}-1`, key: `solo-${id}-key`, name: "Solo Test", money: 120 };
 check("impossible solo scores are refused", (await solo({ ...round, money: 9e6 })) === 400 && (await solo({ ...round, money: -5 })) === 400 && (await solo({ ...round, name: "<>" })) === 400 && (await solo(null)) === 400);

@@ -7,7 +7,9 @@ export type ToServer =
   | { t: "m"; x: number; y: number; z: number; s: number; w: number }
   | { t: "hold"; on: boolean } | { t: "buy"; kind: Firework } | { t: "bike" } | { t: "catch" } | { t: "bye" }
   /** The first player in a private room lets the round begin. */
-  | { t: "start" };
+  | { t: "start" }
+  /** Change sides while waiting. */
+  | { t: "side"; role: Role };
 
 export interface OwnState {
   money: number; warnings: number; penalty: number; carrying: Firework | null; igniting: number | null;
@@ -23,7 +25,7 @@ export type ToClient =
   /** In a private room, before the first round: who is there, the one who may start first. */
   | { t: "wait"; people: { name: string; role: Role; me: boolean }[] }
   | { t: "round"; role: Role; name: string; room: string; at: [number, number, number]; left: number; humans: number }
-  | { t: "s"; left: number; me: OwnState; seen: Seen[]; /** Opponents in a chase with this player, wherever they are. */ chase?: [string, number, number][] }
+  | { t: "s"; left: number; me: OwnState; seen: Seen[]; /** Opponents in a chase with this player, wherever they are. */ chase?: [string, number, number][]; /** People on the same team, wherever they are. */ mates?: [string, number, number][] }
   | { t: "places"; pickups: Vec[]; spots: Vec[]; alerts: { at: Vec; left: number; kind: "launch" | "report" }[] }
   | { t: "rows"; rows: Row[]; humans: number }
   | { t: "e"; e: RoomEvent }

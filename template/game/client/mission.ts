@@ -11,7 +11,7 @@ import { endSession } from "./session.ts";
 import type { Sound } from "./sound.ts";
 import { $, buzz, say } from "./ui.ts";
 
-const GOLD = "#e8930c", VIOLET = "#7a3fd1", ORANGE = "#ff6a2a", RED = "#ff2f3c";
+const GOLD = "#e8930c", VIOLET = "#7a3fd1", ORANGE = "#ff6a2a", RED = "#ff2f3c", BLUE = "#1f7fe0";
 
 /** The round as this player experiences it: orders to the rules, and their results on screen. */
 export class Mission {
@@ -22,6 +22,8 @@ export class Mission {
   goal: Marker | null = null;
   /** Those this player is in a chase with, right where they are now. */
   chase: Marker[] = [];
+  /** People on the same team. */
+  mates: Marker[] = [];
   private readonly crew: Crew;
   private readonly beacons: { mesh: THREE.Group; kind: "pickup" | "spot"; i: number }[] = [];
   /** Said once the celebration is over; nobody reads during it. */
@@ -114,6 +116,7 @@ export class Mission {
     for (const e of this.sim.tick(dt)) this.happened(e);
     this.keep();
     this.chase = this.sim.tracked(this.me).map((a) => ({ ...a.pos, color: RED, label: a.name }));
+    this.mates = this.sim.mates(this.me).map(({ x, y, name }) => ({ x, y, color: BLUE, label: name }));
     $("hud").classList.toggle("chased", this.chase.length > 0);
     this.crew.update(dt, this.sim, this.me, camera);
     for (const b of this.beacons) {

@@ -4,7 +4,7 @@ import { distance, newPlayer, priceFor, type Role, type Vec } from "../shared/ru
 import type { Actor, GameEvent, GameState, Sim } from "../shared/sim.ts";
 
 /** What a round offers to the screen, whether it runs in this browser or on a server. */
-export type Round = Pick<Sim, "state" | "actor" | "nameOf" | "board" | "sees" | "suspects" | "topSpeed" | "dealerNear" | "spotNear" | "catchable" | "tracked" | "move" | "buy" | "hold" | "bike" | "catch" | "tick">;
+export type Round = Pick<Sim, "state" | "actor" | "nameOf" | "board" | "sees" | "suspects" | "topSpeed" | "dealerNear" | "spotNear" | "catchable" | "tracked" | "mates" | "move" | "buy" | "hold" | "bike" | "catch" | "tick">;
 
 export interface Waiting { name: string; role: Role; me: boolean }
 
@@ -19,12 +19,25 @@ export function playerKey(): string {
   }
   return key;
 }
-/** Reserve a nickname. False only when somebody else has it; without a connection one can play on. */
-export async function claimName(region: string, name: string): Promise<boolean> {
+/**
+ * Reserve a nickname, or with its PIN take back one's own on another device. Says "taken" when somebody else
+ * has it, "locked" when a PIN would open it; without a connection one can play on.
+ */
+export async function claimName(region: string, name: string, pin = ""): Promise<"ok" | "taken" | "locked" | "wrong" | "wait"> {
   try {
-    const res = await fetch(`./api/name?region=${region}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ key: playerKey(), name }), signal: AbortSignal.timeout?.(4000) });
-    return res.status !== 409;
-  } catch { return true; }
+    const res = await fetch(`./api/name?region=${region}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ key: playerKey(), name, ...(pin ? { pin } : {}) }), signal: AbortSignal.timeout?.(4000) });
+    if (res.status === 409) return (await res.text()) === "Locked" ? "locked" : "taken";
+    if (res.status === 403) return "wrong";
+    if (res.status === 429 && pin) return "wait";
+    const { key } = res.ok ? await res.json() : { key: "" };
+    // From now on this browser is the same player as the other one.
+    if (typeof key === "string" && /^[\w-]{8,64}$/.test(key)) localStorage.setItem(KEY, key);
+    return "ok";
+  } catch { return pin ? "wait" : "ok"; }
+}
+/** Set the PIN that opens this player's nickname elsewhere. */
+export async function savePin(region: string, name: string, pin: string): Promise<boolean> {
+  try { return (await fetch(`./api/pin?region=${region}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ key: playerKey(), name, pin }) })).ok; } catch { return false; }
 }
 export const newRoomCode = () => [...crypto.getRandomValues(new Uint8Array(6))].map((b) => "abcdefghjkmnpqrstuvwxyz23456789"[b % 31]).join("");
 export async function findRoom(region: string): Promise<string> {
@@ -48,6 +61,7 @@ export class OnlineRound implements Round {
   onOver: (rows: Row[], next: number) => void = () => {};
   onTrouble: (text: string, final: boolean) => void = () => {};
   private chase: Actor[] = [];
+  private team: { name: string; x: number; y: number }[] = [];
   private events: GameEvent[] = [];
   private known = new Map<string, { seen: boolean; loaded: boolean }>();
   private ws: WebSocket | null = null;
@@ -99,6 +113,7 @@ export class OnlineRound implements Round {
 
   /** Let the round begin, for the one who opened the room. */
   begin() { this.post({ t: "start" }); }
+  side(role: Role) { this.hello.role = role; this.post({ t: "side", role }); }
   /** Leave for good; a bot takes over soon. */
   leave() { this.closed = true; this.post({ t: "bye" }); this.ws?.close(); }
 
@@ -116,6 +131,7 @@ export class OnlineRound implements Round {
     } else if (m.t === "s") {
       s.left = m.left;
       Object.assign(this.me, m.me);
+      this.team = (m.mates ?? []).map(([name, x, y]) => ({ name, x, y }));
       this.chase = (m.chase ?? []).map(([name, x, y]) => ({ ...blank(name, this.me.role === "patrol" ? "rascal" : "patrol"), name, pos: { x, y } }));
       const here = new Set<string>();
       for (const [n, x, y, z, yaw, speed, flags, name] of m.seen) {
@@ -141,6 +157,7 @@ export class OnlineRound implements Round {
   }
 
   tracked() { return this.chase; }
+  mates() { return this.team; }
   actor(id: string) { return this.state.actors.find((a) => a.id === id)!; }
   nameOf(id: string) { return id === "me" ? "You" : id || "Somebody"; }
   board() {

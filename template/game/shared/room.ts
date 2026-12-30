@@ -106,6 +106,7 @@ export class Room {
   message(key: string, msg: ToServer) {
     const m = this.members.get(key), sim = this.sim, a = m && sim?.actor(m.id);
     if (this.waiting && m && msg?.t === "start") { if (m === this.members.values().next().value) this.begin(); return; }
+    if (this.waiting && m && msg?.t === "side" && m.quota-- > 0) { if (msg.role === "patrol" || msg.role === "rascal") { m.role = msg.role; this.gathering(); } return; }
     if (!m || !sim || !a || m.quota-- < 0 || typeof msg !== "object" || !msg) return;
     if (msg.t === "m") {
       if (![msg.x, msg.y, msg.z, msg.s, msg.w].every(Number.isFinite) || this.freeze > 0) return;
@@ -126,6 +127,7 @@ export class Room {
     const sim = this.sim;
     if (this.waiting) {
       const before = this.members.size;
+      for (const m of this.members.values()) m.quota = Math.min(40, m.quota + dt * 2);
       for (const m of [...this.members.values()]) if (m.gone && (m.gone += dt) > KEEP_WAITING) this.members.delete(m.key);
       if (!this.members.size) this.waiting = false; else if (this.members.size < before) this.gathering();
       return;
@@ -208,7 +210,8 @@ export class Room {
       seen.push(row);
     }
     const chase = sim.tracked(me).map((a): [string, number, number] => [a.name, round1(a.pos.x), round1(a.pos.y)]);
-    m.wire!.send({ t: "s", left: round1(s.left), me: own(me), seen, ...(chase.length ? { chase } : {}) });
+    const mates = [...this.members.values()].filter((o) => o !== m && o.role === m.role && !o.gone).map((o) => sim.actor(o.id)).filter(Boolean).map((a): [string, number, number] => [a.name, round1(a.pos.x), round1(a.pos.y)]);
+    m.wire!.send({ t: "s", left: round1(s.left), me: own(me), seen, ...(chase.length ? { chase } : {}), ...(mates.length ? { mates } : {}) });
     const rascal = m.role === "rascal", places = { pickups: rascal ? s.pickups : [], spots: rascal ? s.spots : [], alerts: s.alerts.filter((a) => a.kind === "launch" || !rascal) };
     const now = JSON.stringify([places.pickups, places.spots, places.alerts.map((a) => a.at)]);
     if (now !== m.places) { m.places = now; m.wire!.send({ t: "places", ...places }); }

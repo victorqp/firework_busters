@@ -10,8 +10,8 @@ export class BigMap extends MapView {
   markers: Marker[] = [];
   /** Places of the current round. */
   round: () => Marker[] = () => [];
-  /** People in a chase with the player, moving. */
-  chase: () => Marker[] = () => [];
+  /** People who may be seen moving: team mates, and those in a chase with the player. */
+  people: () => Marker[] = () => [];
   /** The place of the round the player tapped; without a label the spot to dive to, in test builds only. */
   waypoint: { x: number; y: number; label?: string } | null = null;
   onClose: () => void = () => {};
@@ -95,7 +95,7 @@ export class BigMap extends MapView {
   draw() {
     if (this.root.hidden) return;
     const c = this.ground();
-    for (const m of [...this.targets(), ...this.chase()]) {
+    for (const m of [...this.targets(), ...this.people()]) {
       const [x, y] = this.to(this.map.at(m.x, m.y));
       c.beginPath(); c.arc(x, y, 9, 0, Math.PI * 2);
       c.fillStyle = m.color; c.fill();

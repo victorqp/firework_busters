@@ -3,7 +3,7 @@ import type { Waiting } from "./online.ts";
 import { $ } from "./ui.ts";
 
 /** The page where friends gather before the first round of a private room. The first in the list may start. */
-export function gather(people: Waiting[], start: () => void, share: () => Promise<string>) {
+export function gather(people: Waiting[], start: () => void, share: () => Promise<string>, side: (role: Role) => void) {
   const host = people[0], mine = host.me, note = $("lobby-note");
   $("lobby").hidden = false;
   $("lobby-title").textContent = mine ? "Your room" : `${host.name}'s room`;
@@ -13,9 +13,14 @@ export function gather(people: Waiting[], start: () => void, share: () => Promis
     li.innerHTML = `<span class="tag ${p.role}"></span><b></b><small></small>`;
     li.querySelector("b")!.textContent = p.name;
     li.querySelector("small")!.textContent = `${p.role === "patrol" ? "Patrol" : "Rascal"}${i ? "" : ", opened the room"}`;
+    if (p.me) {
+      const swap = Object.assign(document.createElement("button"), { type: "button", className: "swap", textContent: p.role === "patrol" ? "Be a rascal" : "Join patrol" });
+      swap.onclick = () => side(p.role === "patrol" ? "rascal" : "patrol");
+      li.append(swap);
+    }
     return li;
   }));
-  note.textContent = !mine ? `${host.name} starts the game when everybody is here` : people.length > 1 ? "Everybody here? Bots take the empty places" : "Send your friends the link. They appear here when they join";
+  note.textContent = !mine ? `${host.name} starts the game when everybody is here` : people.length > 1 ? "Friends on the same team see each other on the map. Bots take the empty places" : "Send your friends the link. They appear here when they join";
   $("lobby-start").hidden = !mine;
   $("lobby-start").onclick = () => { ($("lobby-start") as HTMLButtonElement).disabled = true; start(); };
   ($("lobby-start") as HTMLButtonElement).disabled = false;

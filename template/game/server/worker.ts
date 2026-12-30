@@ -18,6 +18,7 @@ export default {
     if (url.pathname === "/api/scores") return Response.json(await env.BOARD.get(env.BOARD.idFromName(region)).top(req.headers.get("x-player") ?? ""));
     if (url.pathname === "/api/solo") return solo(req, env, region);
     if (url.pathname === "/api/name") return claim(req, env, region);
+    if (url.pathname === "/api/pin") return pin(req, env, region);
     if (url.pathname === "/api/play") {
       const room = (url.searchParams.get("room") ?? "").toLowerCase();
       if (!CODE.test(room)) return new Response("Bad room code", { status: 400 });
@@ -34,12 +35,28 @@ async function claim(req: Request, env: Env, region: string): Promise<Response> 
   if (req.method !== "POST") return new Response("Use POST", { status: 405 });
   if (!(await known(env, region))) return new Response("Unknown region", { status: 400 });
   const text = await req.text();
-  let ask: { key?: unknown; name?: unknown } | null = null;
+  let ask: { key?: unknown; name?: unknown; pin?: unknown } | null = null;
   if (text.length < 300) try { ask = JSON.parse(text); } catch { /* refused below */ }
   const name = cleanName(ask?.name), key = ask?.key;
   if (!name || typeof key !== "string" || !/^[\w-]{8,64}$/.test(key)) return new Response("Not a valid name", { status: 400 });
-  const answer = await env.BOARD.get(env.BOARD.idFromName(region)).claim(key, name, req.headers.get("cf-connecting-ip") ?? "");
+  const board = env.BOARD.get(env.BOARD.idFromName(region)), answer = await board.claim(key, name, req.headers.get("cf-connecting-ip") ?? "");
+  if (answer === "taken" && typeof ask?.pin === "string") {
+    const own = await board.unlock(name, ask.pin);
+    return own === "wait" ? new Response("Too many tries", { status: 429 }) : own ? Response.json({ ok: true, key: own }) : new Response("Wrong PIN", { status: 403 });
+  }
+  if (answer === "taken" && (await board.locked(name))) return new Response("Locked", { status: 409 });
   return answer === "busy" ? new Response("Too many names", { status: 429 }) : answer === "taken" ? new Response("Taken", { status: 409 }) : Response.json({ ok: true });
+}
+/** Set the PIN with which a player can use their nickname in another browser. */
+async function pin(req: Request, env: Env, region: string): Promise<Response> {
+  if (req.method !== "POST") return new Response("Use POST", { status: 405 });
+  if (!(await known(env, region))) return new Response("Unknown region", { status: 400 });
+  const text = await req.text();
+  let ask: { key?: unknown; name?: unknown; pin?: unknown } | null = null;
+  if (text.length < 300) try { ask = JSON.parse(text); } catch { /* refused below */ }
+  const name = cleanName(ask?.name), key = ask?.key;
+  if (!name || typeof key !== "string" || !/^[\w-]{8,64}$/.test(key) || typeof ask?.pin !== "string" || !/^\d{4}$/.test(ask.pin)) return new Response("Not a valid PIN", { status: 400 });
+  return (await env.BOARD.get(env.BOARD.idFromName(region)).lock(key, name, ask.pin)) ? Response.json({ ok: true }) : new Response("Not your name", { status: 409 });
 }
 /** Whether a region exists: the server answers with a page when there is no such file. */
 const known = async (env: Env, region: string) => Boolean((await env.ASSETS.fetch(new Request(`https://assets/${region}/rules.json`, { method: "HEAD" }))).headers.get("content-type")?.includes("json"));
@@ -130,6 +147,13 @@ export class Lobby extends DurableObject<Env> {
   }
 }
 
+/** A PIN is never stored as it is. */
+async function scramble(pin: string, salt: string): Promise<string> {
+  const base = await crypto.subtle.importKey("raw", new TextEncoder().encode(pin), "PBKDF2", false, ["deriveBits"]);
+  const bits = await crypto.subtle.deriveBits({ name: "PBKDF2", hash: "SHA-256", salt: new TextEncoder().encode(salt), iterations: 50_000 }, base, 256);
+  return [...new Uint8Array(bits)].map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+
 /** Leaderboard shared by everybody in a region. */
 export class Board extends DurableObject<Env> {
   constructor(ctx: DurableObjectState, env: Env) {
@@ -141,6 +165,7 @@ export class Board extends DurableObject<Env> {
     ctx.storage.sql.exec("CREATE INDEX IF NOT EXISTS rounds_key ON rounds (key, at)");
     // Who has which nickname. Players from before this table keep theirs; the one with most money comes first.
     ctx.storage.sql.exec("CREATE TABLE IF NOT EXISTS names (name TEXT PRIMARY KEY, key TEXT NOT NULL)");
+    ctx.storage.sql.exec("CREATE TABLE IF NOT EXISTS pins (key TEXT PRIMARY KEY, salt TEXT NOT NULL, hash TEXT NOT NULL)");
     if (!ctx.storage.sql.exec("SELECT 1 FROM names LIMIT 1").toArray().length)
       for (const r of ctx.storage.sql.exec<{ key: string; name: string }>("SELECT key, name FROM (SELECT * FROM scores UNION ALL SELECT * FROM solo) ORDER BY money DESC").toArray())
         ctx.storage.sql.exec("INSERT OR IGNORE INTO names VALUES (?, ?)", sameName(r.name), r.key);
@@ -165,6 +190,28 @@ export class Board extends DurableObject<Env> {
     sql.exec("DELETE FROM names WHERE key = ?", key);
     sql.exec("INSERT INTO names VALUES (?, ?)", id, key);
     return "ok";
+  }
+  private ownerOf(name: string) { return this.ctx.storage.sql.exec<{ key: string }>("SELECT key FROM names WHERE name = ?", sameName(name)).toArray()[0]?.key; }
+  /** Whether a PIN would open this nickname. */
+  locked(name: string) { return this.ctx.storage.sql.exec("SELECT 1 FROM pins WHERE key = ?", this.ownerOf(name) ?? "").toArray().length > 0; }
+  async lock(key: string, name: string, pin: string): Promise<boolean> {
+    if (this.claim(key, name) !== "ok") return false;
+    const salt = crypto.randomUUID();
+    this.ctx.storage.sql.exec("INSERT OR REPLACE INTO pins VALUES (?, ?, ?)", key, salt, await scramble(pin, salt));
+    return true;
+  }
+  /** Wrong tries per nickname in the last hour. Four digits are only safe when guessing is slow. */
+  private tries = new Map<string, number[]>();
+  /** The key of the player with this nickname, for whoever knows the PIN. */
+  async unlock(name: string, pin: string): Promise<string | null | "wait"> {
+    const id = sameName(name), hour = Date.now() - 3600_000, wrong = (this.tries.get(id) ?? []).filter((t) => t > hour), key = this.ownerOf(name);
+    if (wrong.length >= 6) return "wait";
+    // Counted before the check, so that many tries at the same moment do not help.
+    this.tries.set(id, [...wrong, Date.now()]);
+    const row = this.ctx.storage.sql.exec<{ salt: string; hash: string }>("SELECT salt, hash FROM pins WHERE key = ?", key ?? "").toArray()[0];
+    if (!key || !row || (await scramble(pin, row.salt)) !== row.hash) return null;
+    this.tries.delete(id);
+    return key;
   }
   /** The name to show for a player who may not have reserved theirs, such as after playing offline. */
   private nameFor(key: string, name: string): string {

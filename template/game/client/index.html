@@ -102,6 +102,8 @@
   <form id="card" autocomplete="off">
     <label class="field"><svg viewBox="0 0 24 24"><use href="#i-user"/></svg>
       <input id="nickname" type="text" maxlength="16" placeholder="Your nickname" aria-label="Your nickname" enterkeyhint="next" spellcheck="false"></label>
+    <label class="field" id="pin-row" hidden><svg viewBox="0 0 24 24"><use href="#i-badge"/></svg>
+      <input id="pin" type="text" inputmode="numeric" pattern="[0-9]*" maxlength="4" autocomplete="off" placeholder="PIN of this nickname" aria-label="PIN of this nickname"></label>
     <fieldset id="roles" aria-label="Your role">
       <label class="mode rascal"><input type="radio" name="role" value="rascal" checked><span><svg viewBox="0 0 24 24"><use href="#i-rocket"/></svg><b>Rascal</b><small>Light and run</small></span></label>
       <label class="mode patrol"><input type="radio" name="role" value="patrol"><span><svg viewBox="0 0 24 24"><use href="#i-badge"/></svg><b>Patrol</b><small>Spot and catch</small></span></label>
@@ -109,12 +111,22 @@
     <p id="notice" role="status" hidden></p>
     <button id="go" class="chunky gold" value="online"><svg viewBox="0 0 24 24"><use href="#i-play"/></svg><span>Play<small>With everybody online</small></span></button>
     <div class="pair"><button class="chunky blue" id="friends" value="friends"><svg viewBox="0 0 24 24"><use href="#i-team"/></svg><span>Friends<small>Private room</small></span></button><button class="chunky blue" value="solo"><svg viewBox="0 0 24 24"><use href="#i-foot"/></svg><span>Solo<small>Only you and bots</small></span></button></div>
+    <button id="own-name" type="button" class="quiet" hidden>Use my nickname on another device</button>
     <div class="links"><button id="help" type="button" class="quiet"><svg viewBox="0 0 24 24"><use href="#i-book"/></svg>How to play</button>
       <button type="button" class="quiet" data-open="about"><svg viewBox="0 0 24 24"><use href="#i-info"/></svg>About</button>
       <button type="button" class="quiet" data-open="credits"><svg viewBox="0 0 24 24"><use href="#i-heart"/></svg>Credits</button></div>
   </form>
   <footer>© 3DBAG by tudelft3d and 3DGI · PDOK (BGT, AHN, Luchtfoto) · Gemeente Eindhoven · NDW · © OpenStreetMap contributors · Mapillary (CC BY-SA)</footer>
 </main>
+
+<div id="keep" class="sheet" hidden role="dialog" aria-label="Use my nickname on another device"><section>
+  <header><button class="round small" data-close aria-label="Back"><svg viewBox="0 0 24 24"><use href="#i-back"/></svg></button><h2>Keep your name</h2></header>
+  <p>Every browser and app starts as a new player. With a PIN you can be <strong id="pin-name"></strong> everywhere, with the same place on the leaderboard.</p>
+  <form id="pin-form" autocomplete="off"><label class="field"><svg viewBox="0 0 24 24"><use href="#i-badge"/></svg><input id="new-pin" type="text" inputmode="numeric" pattern="[0-9]*" maxlength="4" autocomplete="off" placeholder="Pick four digits" aria-label="New PIN of four digits"></label>
+  <p id="pin-note" role="status"></p>
+  <button class="chunky gold">Save PIN</button></form>
+  <p class="fine">Do not use the PIN of your phone or bank card.</p>
+</section></div>
 
 <div id="lobby" class="sheet" hidden role="dialog" aria-labelledby="lobby-title"><section>
   <header><button class="round small" data-close aria-label="Leave the room"><svg viewBox="0 0 24 24"><use href="#i-back"/></svg></button><h2 id="lobby-title">Your room</h2></header>
@@ -153,7 +165,7 @@
     <div class="patrol"><b>Patrol</b><p>Find rascals who carry, light or run from fireworks. Get right up to them and press Catch.</p></div>
   </div>
   <h3>Good to know</h3>
-  <ul><li>Runners are recognised from 40 m, walkers only from 12 m. Then their name appears.</li><li>Running tires you out. Rascals get tired sooner.</li><li>Once a rascal is found out, both sides see each other as a red dot on the map until they are 80 m apart.</li><li>Dealers move now and then, and every purchase brings new launch spots.</li><li>Everybody sees where fireworks go off.</li><li>Five warnings cost a rascal half their money and a minute of litter duty.</li><li>Catching somebody innocent costs the patrol €10.</li><li>A bike costs €80. You cannot light or catch from it.</li><li>A round takes 10 minutes. The clock at the top right shows how much is left. The team that earns most wins.</li></ul>
+  <ul><li>Runners are recognised from 40 m, walkers only from 12 m. Then their name appears.</li><li>Running tires you out. Rascals get tired sooner.</li><li>Once a rascal is found out, both sides see each other as a red dot on the map until they are 80 m apart.</li><li>People on your team are blue dots on the map, wherever they are.</li><li>Dealers move now and then, and every purchase brings new launch spots.</li><li>Everybody sees where fireworks go off.</li><li>Five warnings cost a rascal half their money and a minute of litter duty.</li><li>Catching somebody innocent costs the patrol €10.</li><li>A bike costs €80. You cannot light or catch from it.</li><li>A round takes 10 minutes. The clock at the top right shows how much is left. The team that earns most wins.</li></ul>
   <button class="chunky gold" data-close>Got it</button>
 </section></div>
 
@@ -174,7 +186,7 @@
   <h3>Only a game</h3>
   <p>Everyone in it is fictional. It has no ties to the municipality, the police or any resident. Please respect the people who live here, and leave real fireworks to the professionals.</p>
   <h3>Your privacy</h3>
-  <p>Your settings stay on this device. Your nickname and winnings are public on the leaderboard, for online and for solo rounds. The server keeps them together with a random number that recognises this browser. An address you type is sent to the Dutch government's address service to find it on the map.</p>
+  <p>Your settings stay on this device. Your nickname and winnings are public on the leaderboard, for online and for solo rounds. The server keeps them together with a random number that recognises this browser, and a scrambled form of your PIN if you set one. An address you type is sent to the Dutch government's address service to find it on the map.</p>
   <button class="chunky blue" data-open="credits"><svg viewBox="0 0 24 24"><use href="#i-heart"/></svg>Credits</button>
 </section></div>
 
