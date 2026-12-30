@@ -70,7 +70,10 @@ export class Mission {
     const button = $("act"), down = () => {
       if (this.act === "buy") this.openShop();
       if (this.act === "light") { this.sim.hold("me", true); buzz(20); }
-      if (this.act === "catch") this.sim.catch("me");
+      if (this.act === "catch") {
+        // Pressed a moment too early: keep the hand out until the rascal is in reach.
+        if (this.sim.catchable(this.me)) this.sim.catch("me"); else if (this.chase.length) this.armed = CONFIG.catchEarly;
+      }
     }, up = () => this.sim.hold("me", false);
     button.addEventListener("pointerdown", (e) => {
       if (this.act === "buy") return; // opens a sheet, which has to wait for the end of the tap
@@ -115,6 +118,11 @@ export class Mission {
     this.sim.move("me", where.x, where.y, where.z, speed, yaw);
     for (const e of this.sim.tick(dt)) this.happened(e);
     this.keep();
+    if (this.armed > 0) {
+      const to = this.sim.catchable(this.me);
+      if (to && (this.sim.rucksack(to) || this.sim.suspects(this.me, to))) { this.armed = 0; this.sim.catch("me"); } else this.armed -= dt;
+      $("act").classList.toggle("armed", this.armed > 0);
+    }
     this.chase = this.sim.tracked(this.me).map((a) => ({ ...a.pos, color: RED, label: a.name }));
     this.mates = this.sim.mates(this.me).map(({ x, y, name }) => ({ x, y, color: BLUE, label: name }));
     $("hud").classList.toggle("chased", this.chase.length > 0);
@@ -153,6 +161,9 @@ export class Mission {
     if (alert.kind === "launch") return far ? `Go to ${street} now! Whoever lit the fireworks is getting away. Follow the arrow` : `They are close, running or trying to blend in. Look for a red name`;
     return far ? `Go to ${street}! Somebody is lighting fireworks there. Follow the arrow` : "It should be around here. Look for somebody kneeling down";
   }
+  private armed = 0;
+  /** The rascal a patrol member is running after, when close enough to grab soon. */
+  prey() { const c = this.me.role === "patrol" && this.me.penalty <= 0 ? this.nearestChase() : null; return c && distance(c, this.me.pos) < 14 ? c : null; }
   private nearestChase() { return this.chase.length ? this.chase.reduce((a, b) => (distance(a, this.me.pos) <= distance(b, this.me.pos) ? a : b)) : null; }
   private alert() { const { alerts } = this.sim.state; return alerts.length ? alerts[alerts.length - 1] : null; }
 

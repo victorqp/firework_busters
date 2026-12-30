@@ -294,6 +294,13 @@ function play(world: World, mode: Mode, intro: Intro | null, start: Pt | null, r
     controls.frozen = Boolean(dive) || sheetOpen() || party.view === "full";
     if (riding !== mission.me.onBike) { riding = mission.me.onBike; showBike(); }
     const yawBefore = controls.yaw, input = controls.read(dt, { walk: CONFIG.walkSpeed, run: Math.max(CONFIG.walkSpeed, mission.sim.topSpeed(mission.me)), bike: riding ? CONFIG.bikeSpeed : undefined }), sin = Math.sin(controls.yaw), cos = Math.cos(controls.yaw);
+    // With the thumb off the stick, a patrol member in a chase runs on towards the rascal for a moment, to have a hand free.
+    const prey = mission.prey();
+    controls.coast = prey && !riding ? 1.6 : 0;
+    if (prey && controls.coasting) {
+      const turn = Math.atan2(-(prey.x - me.x), prey.y - me.y) - controls.yaw, by = Math.atan2(Math.sin(turn), Math.cos(turn));
+      controls.yaw += Math.sign(by) * Math.min(Math.abs(by), 4 * dt);
+    }
     // Small steps, so a runner cannot pass through a wall on a slow device.
     const steps = Math.max(1, Math.ceil((input.speed * dt) / 0.2));
     for (let i = 0; i < steps; i++) {
@@ -414,7 +421,9 @@ Promise.all([loadWorld(region, (part) => { if (part < 1) fuse(0.12 + part * 0.6,
   clearInterval(tips);
   $("region").textContent = world.name;
   for (const el of document.querySelectorAll(".place")) el.textContent = world.name;
-  const saved = loadSession(region);
+  // Somebody shared this room. That goes before a game this browser still remembers.
+  const invited = new URLSearchParams(location.search).get("room")?.toLowerCase() ?? "", room = /^(pub-)?[a-z0-9]{4,8}$/.test(invited) ? invited : "";
+  const last = loadSession(region), saved = room && last?.room !== room ? null : last;
   if (saved?.game) return play(world, "night", null, null, saved.role, saved);
   if (saved?.room) {
     $("region").textContent = "Back to your game…";
@@ -439,8 +448,6 @@ Promise.all([loadWorld(region, (part) => { if (part < 1) fuse(0.12 + part * 0.6,
     $("pin-row").hidden = true; nickname.closest(".field")!.classList.remove("wrong"); notice(""); };
   $("help").onclick = () => { $("guide").hidden = false; };
   const card = $<HTMLFormElement>("card"), notice = (text: string, bad = false) => { $("notice").textContent = text; $("notice").hidden = !text; $("notice").classList.toggle("bad", bad); };
-  // Somebody shared this room.
-  const invited = new URLSearchParams(location.search).get("room")?.toLowerCase() ?? "", room = /^(pub-)?[a-z0-9]{4,8}$/.test(invited) ? invited : "";
   if (room) { $("go").querySelector("span")!.replaceChildren("Join your friends"); $("friends").hidden = true; }
   card.onsubmit = async (e) => {
     e.preventDefault();
@@ -490,9 +497,7 @@ Promise.all([loadWorld(region, (part) => { if (part < 1) fuse(0.12 + part * 0.6,
       const round = await Promise.race([left, OnlineRound.connect(region, code, { name, role, wish }, (r, people) => {
         current = r;
         keepLobby({ region, room: code, role, wish });
-        const mine = people.find((p) => p.me);
-        if (mine) role = mine.role;
-        gather(people, () => r.begin(), () => share(code), (side) => r.side(side));
+        gather(people, () => r.begin(), () => share(code));
       })]);
       keepLobby(null);
       $("lobby").hidden = true;

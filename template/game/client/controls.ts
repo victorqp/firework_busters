@@ -10,6 +10,10 @@ export class Controls {
   frozen = false;
   private keys = new Set<string>();
   private stick = { x: 0, y: 0 };
+  /** Seconds to run on after the thumb leaves the stick; 0 stops at once. */
+  coast = 0;
+  private left = 0;
+  get coasting() { return this.left > 0; }
 
   constructor(view: HTMLElement, pad: HTMLElement, ball: HTMLElement) {
     if (matchMedia("(pointer: coarse)").matches) document.body.classList.add("touch");
@@ -38,8 +42,11 @@ export class Controls {
       this.stick = { x: x / max, y: -y / max };
       ball.style.transform = `translate(${x}px, ${y}px)`;
     };
-    const release = () => { this.stick = { x: 0, y: 0 }; ball.style.transform = ""; };
-    pad.addEventListener("pointerdown", (e) => { pad.setPointerCapture(e.pointerId); move(e); });
+    const release = () => {
+      // Running straight on, whichever way the thumb slid off.
+      this.left = Math.hypot(this.stick.x, this.stick.y) > 0.5 ? this.coast : 0;
+      this.stick = this.left ? { x: 0, y: 1 } : { x: 0, y: 0 }; ball.style.transform = ""; };
+    pad.addEventListener("pointerdown", (e) => { pad.setPointerCapture(e.pointerId); this.left = 0; move(e); });
     pad.addEventListener("pointermove", (e) => { if (pad.hasPointerCapture(e.pointerId)) move(e); });
     pad.addEventListener("pointerup", release);
     pad.addEventListener("pointercancel", release);
@@ -57,6 +64,7 @@ export class Controls {
    */
   read(dt: number, caps: Caps) {
     if (this.frozen) return { x: 0, y: 0, speed: 0 };
+    if (this.left > 0 && ((this.left -= dt) <= 0 || !this.coast)) { this.left = 0; this.stick = { x: 0, y: 0 }; }
     const on = (...k: string[]) => (k.some((c) => this.keys.has(c)) ? 1 : 0);
     this.yaw += (on("ArrowLeft") - on("ArrowRight")) * 2.2 * dt;
     let x = on("KeyD") - on("KeyA"), y = on("KeyW", "ArrowUp") - on("KeyS", "ArrowDown");

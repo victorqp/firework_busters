@@ -217,10 +217,8 @@ test("public rooms never wait", () => {
 test("team mates see each other on the map, opponents do not", () => {
   const { room, sim } = setup(), a = wire(), b = wire(), c = wire();
   room.join(a, { ...hi("host-key-1", "Ann", "rascal"), lobby: true });
-  room.join(b, { ...hi("guest-key-1", "Bob", "patrol"), lobby: true });
+  room.join(b, { ...hi("guest-key-1", "Bob", "rascal"), lobby: true });
   room.join(c, { ...hi("guest-key-2", "Cas", "patrol"), lobby: true });
-  room.message("guest-key-1", { t: "side", role: "rascal" });
-  assert.equal(last(a, "wait").people[1].role, "rascal");
   room.message("host-key-1", { t: "start" });
   calm(sim());
   const at = (n: string) => sim().state.actors.find((x: any) => x.name === n);

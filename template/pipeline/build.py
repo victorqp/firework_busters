@@ -347,7 +347,65 @@ class Builder:
         print("wall colours from:", dict(sources))
         return ["#%02x%02x%02x" % tuple(int(round(min(255, v))) for v in c) for c in centres]
 
+    # How far each thing stands from the middle of a path at least, in metres; also about its own size.
+    ROOM = {"tree": .7, "lamp": .3, "sign": .4, "signal": .3, "bench": .9, "bin": .4, "bikerack": .6, "cabinet": .6, "play": 1.2,
+            "bollard": .1, "shelter": 1.5, "art": .8, "postbox": .4}
+
+    def ways_to_keep(self):
+        """Everything people walk, cycle or drive on: the middle of each way with half its width, and the cycle paths as surveyed."""
+        if not hasattr(self, "_ways"):
+            half = {"cycleway": 1.7, "footway": 1, "path": .9, "pedestrian": 1, "steps": 1, "track": 1.2, "service": 1.6}
+            self._lines, self._ways = [], []
+            for e in self.load("osm")["elements"]:
+                tags = e.get("tags") or {}
+                if e["type"] == "way" and "highway" in tags and len(e["geometry"]) > 1 and tags.get("area") != "yes" and tags["highway"] not in ("proposed", "construction", "platform"):
+                    line = LineString([self.to_rd.transform(p["lon"], p["lat"]) for p in e["geometry"]])
+                    self._lines.append(line)
+                    self._ways.append(line.buffer(half.get(tags["highway"], 2.4)))
+            self._ways += [make_valid(shape(f["geometry"])) for f in self.load("bgt_wegdeel") if f["properties"].get("functie") == "fietspad"]
+            self._tree, self._crossing = STRtree(self._ways), STRtree(self._lines)
+            self.moved = defaultdict(int)
+        return self._tree
+
+    def beside(self, kind, x, y):
+        """The same place, or the nearest one next to the path when it stands in the way; None when there is none nearby."""
+        room, p = self.ROOM.get(kind), Point(x, y)
+        if room is None:
+            return x, y
+        tree = self.ways_to_keep()
+        if not len(tree.query(p, predicate="dwithin", distance=room)):
+            return x, y
+        around = unary_union([self._ways[i] for i in tree.query(p.buffer(6), predicate="intersects")]).buffer(room + .02)
+        if not around.contains(p):
+            return x, y
+        q = around.boundary.interpolate(around.boundary.project(p))
+        if q.distance(p) > 3.5:
+            self.moved[f"{kind} left out"] += 1
+            return None
+        self.moved[f"{kind} moved"] += 1
+        return q.x, q.y
+
+    def open_up(self, shp, width=1.8):
+        """Cut a gap in a fence, wall or hedge wherever a way crosses it."""
+        self.ways_to_keep()
+        hits = [shp.intersection(self._lines[i]) for i in self._crossing.query(shp, predicate="intersects")]
+        return shp.difference(unary_union(hits).buffer(width)) if hits else shp
+
+    def misplaced(self, x, y):
+        """Inside a building or in the water, by an error in one of the sources."""
+        if not hasattr(self, "_no"):
+            self._no = STRtree([g.buffer(-.3) for g in self.solid] + [make_valid(shape(f["geometry"])) for f in self.load("bgt_waterdeel")
+                                                                   if not str(f["properties"].get("type", "")).startswith("greppel")])
+        return len(self._no.query(Point(x, y), predicate="within")) > 0
+
     def add(self, kind, x, y, *extra):
+        spot = self.beside(kind, x, y)
+        if spot is None:
+            return
+        x, y = spot
+        if kind not in ("name", "corner", "dash") and self.misplaced(x, y):
+            self.moved[f"{kind} in a building or water"] += 1
+            return
         if self.inside.contains(Point(x, y)):
             self.chunks[self.key(x, y)]["props"][kind].append([*self.cm(x, y), *extra])
 
@@ -459,6 +517,7 @@ class Builder:
         """Ways for traffic and bots: [kind, one-way, max speed, points]."""
         kinds = {"footway": "foot", "path": "foot", "pedestrian": "foot", "steps": "foot", "cycleway": "bike",
                  "busway": "bus"}
+        houses = STRtree(self.solid)
         out = []
         for e in self.load("osm")["elements"]:
             tags = e.get("tags") or {}
@@ -470,8 +529,14 @@ class Builder:
             if not self.inside.intersects(line):
                 continue
             speed = tags.get("maxspeed", "30")
-            out.append([kinds.get(tags["highway"], "car"), int(tags.get("oneway") == "yes"),
-                        int(speed) if speed.isdigit() else 30, self.flat(line.coords)])
+            # Passages through buildings are walls in the game, so the way ends in front of them.
+            solid = [self.solid[i] for i in houses.query(line, predicate="intersects")]
+            if solid and line.intersection(unary_union(solid)).length > 2:
+                line = line.difference(unary_union(solid).buffer(.6))
+            for part in getattr(line, "geoms", [line]):
+                if part.geom_type == "LineString" and part.length > 1:
+                    out.append([kinds.get(tags["highway"], "car"), int(tags.get("oneway") == "yes"),
+                                int(speed) if speed.isdigit() else 30, self.flat(part.coords)])
         return out
 
     def shrubs(self):
@@ -505,6 +570,9 @@ class Builder:
             over = tree.query(g, predicate="intersects")
             if len(over):
                 g = g.difference(unary_union([tree.geometries[i] for i in over]))
+            ways = self.ways_to_keep().query(g, predicate="intersects")  # also the paths that only OpenStreetMap knows
+            if len(ways):
+                g = g.difference(unary_union([self._ways[i] for i in ways]))
             for p in polygons(g.simplify(0.15)):
                 if p.area < 0.8:
                     continue
@@ -520,6 +588,7 @@ class Builder:
             use = f["properties"].get("functie")
             if f["properties"].get("relatieve_hoogteligging", 0) == 0 and (use == "parkeervlak" or use in CAR or use == "woonerf"):
                 (bays if use == "parkeervlak" else roads).append(make_valid(shape(f["geometry"])))
+        self._cars_off = STRtree([g.buffer(-.2) for g in self.solid])
         near, yards = STRtree(roads), unary_union([y.buffer(1) for y, _ in self.yards()])
         taken, cells = [], defaultdict(list)
 
@@ -527,7 +596,7 @@ class Builder:
             """Put a car of 4.5 by 1.85 m in the bay, unless it sticks out or another one is there."""
             body = Polygon([(x + ux * a - uy * b, y + uy * a + ux * b) for a, b in ((2.25, .92), (2.25, -.92), (-2.25, -.92), (-2.25, .92))])
             c = (int(x // 6), int(y // 6))
-            if body.intersection(bay).area < body.area * .86 or yards.intersects(body.centroid):
+            if body.intersection(bay).area < body.area * .86 or yards.intersects(body.centroid) or len(self._cars_off.query(body, predicate="intersects")):
                 return False
             if any(body.intersects(taken[k]) for i in (-1, 0, 1) for j in (-1, 0, 1) for k in cells[c[0] + i, c[1] + j]):
                 return False
@@ -631,19 +700,20 @@ class Builder:
         for f in self.load("bgt_scheiding_lijn"):
             line = shape(f["geometry"]).intersection(self.area).simplify(.1)
             if f["properties"].get("relatieve_hoogteligging", 0) <= 0:
+                line = self.open_up(line)
                 drawn.append(line)
                 fence(f["properties"].get("type", "hek"), line)
         for f in self.load("bgt_scheiding_vlak"):
             if f["properties"].get("relatieve_hoogteligging", 0) != 0:
                 continue
-            for p in polygons(make_valid(shape(f["geometry"])).intersection(self.area).simplify(.05).buffer(0)):
+            for p in polygons(self.open_up(make_valid(shape(f["geometry"])).intersection(self.area).simplify(.05).buffer(0))):
                 drawn.append(p)
                 c = p.representative_point()
                 self.chunks[self.key(c.x, c.y)]["props"]["wall"].append(
                     [[self.flat(r.coords[:-1]) for r in (p.exterior, *p.interiors)], height(LineString(p.exterior.coords), f["properties"].get("type"))])
         # Dutch school yards are fenced all around, but the national map seldom has all of it.
         for yard, built in self.yards():
-            fence("hek", yard.exterior.difference(built.buffer(1)).difference(unary_union([g.buffer(2.5) for g in drawn])), 130)
+            fence("hek", self.open_up(yard.exterior.difference(built.buffer(1)).difference(unary_union([g.buffer(2.5) for g in drawn]))), 130)
 
     def yards(self):
         """School grounds, with the buildings on them."""
@@ -703,6 +773,7 @@ class Builder:
         self.shrubs()
         self.corners()
         self.parking()
+        print("kept clear:", dict(self.moved))
         world = {
             "id": self.cfg["id"], "name": self.cfg["name"], "shortName": self.cfg.get("shortName", self.cfg["name"]),
             "origin": self.origin, "center": self.to_rd.transform(*self.origin, direction="INVERSE"), "chunkSize": CHUNK, "groundOrder": GROUND,

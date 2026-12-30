@@ -429,3 +429,4 @@ body:not(.touch) #center { top: calc(var(--t) + 156px); width: 230px; }
 .who .passer { background: linear-gradient(#a59c8e 26%, #f07a22 26% 74%, #a59c8e 74%); }
 .who em { justify-self: center; padding: 3px 8px; border-radius: 10px; font-style: normal; font-size: 13px; font-weight: 700; }
 .who .ally { background: #2a5fd0; } .who .foe { background: #c42d2d; } .who .idle { background: #5a6172; }
+#act.armed { box-shadow: 0 0 0 5px var(--gold), 0 0 26px var(--gold); }

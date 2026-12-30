@@ -7,9 +7,7 @@ export type ToServer =
   | { t: "m"; x: number; y: number; z: number; s: number; w: number }
   | { t: "hold"; on: boolean } | { t: "buy"; kind: Firework } | { t: "bike" } | { t: "catch" } | { t: "bye" }
   /** The first player in a private room lets the round begin. */
-  | { t: "start" }
-  /** Change sides while waiting. */
-  | { t: "side"; role: Role };
+  | { t: "start" };
 
 export interface OwnState {
   money: number; warnings: number; penalty: number; carrying: Firework | null; igniting: number | null;

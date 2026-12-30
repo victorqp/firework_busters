@@ -308,13 +308,13 @@ export class Sim {
 
   /** Who a catch would hit: guilty rascals first, then the nearest. */
   catchable(by: Actor): Actor | null {
-    const near = this.state.actors.filter((a) => a.role === "rascal" && a.penalty <= 0 && a.grace <= 0 && dist(a.pos, by.pos) <= CONFIG.catchRange && Math.abs(a.z - by.z) < 1.5);
+    const near = this.state.actors.filter((a) => a.role === "rascal" && a.penalty <= 0 && a.grace <= 0 && dist(a.pos, by.pos) <= (by.bot ? CONFIG.catchRange : CONFIG.catchReach) && Math.abs(a.z - by.z) < 1.5);
     return near.sort((a, b) => Number(guilty(b)) - Number(guilty(a)) || dist(a.pos, by.pos) - dist(b.pos, by.pos))[0] ?? null;
   }
   catch(id: string): void {
     const by = this.actor(id), target = this.catchable(by);
     if (!target) return;
-    const r = rules.attemptCatch(by, target);
+    const r = rules.attemptCatch(by, target, by.bot ? CONFIG.catchRange : CONFIG.catchReach);
     if (r.ok) {
       by.catches++;
       by.earned += CONFIG.catchReward;

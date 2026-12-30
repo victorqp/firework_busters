@@ -222,7 +222,8 @@ export class Scenery {
     };
     const pool = new THREE.PlaneGeometry(16, 16).rotateX(-Math.PI / 2);
     this.shapes = {
-      tree: bareTree(), conifer: new THREE.ConeGeometry(0.24, 0.9, 7).translate(0, 0.55, 0),
+      tree: bareTree(), conifer: mergeGeometries([[0.17, 0.42, 0.42], [0.135, 0.36, 0.62], [0.09, 0.3, 0.84]].map(([r, h, y]) => new THREE.ConeGeometry(r, h, 8).translate(0, y, 0)))!,
+      stem: new THREE.CylinderGeometry(0.012, 0.02, 0.3, 5).translate(0, 0.15, 0),
       pole: new THREE.CylinderGeometry(0.05, 0.08, 5, 6).translate(0, 2.5, 0),
       head: new THREE.CylinderGeometry(0.24, 0.16, 0.3, 8).translate(0, 5.1, 0), pool,
       bench: mergeGeometries([box(1.7, 0.07, 0.45, 0.42), box(1.7, 0.35, 0.06, 0.55, 0, -0.22), box(0.08, 0.42, 0.4, 0, 0.7), box(0.08, 0.42, 0.4, 0, -0.7)])!,
@@ -379,7 +380,12 @@ export class Scenery {
       const step = Math.max(0.7, h * 0.75, Math.sqrt((w * d) / 260));
       for (let i = 0; i * step <= w; i++) for (let j = 0; j * step <= d; j++) {
         const s = i * 7919 + j * 104729 + Math.round(x0 * 100), x = x0 + (i + rand(s) * 0.8) * step, y = y0 + (j + rand(s + 1) * 0.8) * step;
-        if (insideRing([x, y], rings[0]) && !rings.slice(1).some((r) => insideRing([x, y], r))) balls.push([x, y, h * (0.75 + rand(s + 2) * 0.45), step * (0.62 + rand(s + 3) * 0.25)]);
+        if (insideRing([x, y], rings[0]) && !rings.slice(1).some((r) => insideRing([x, y], r))) {
+          // No wider than the room up to the edge of the bed, or it would stick out over the path.
+          let edge = 9;
+          for (const r of rings) r.forEach(([ax, ay], k) => { const [bx, by] = r[(k + 1) % r.length], ex = bx - ax, ey = by - ay, t = Math.max(0, Math.min(1, ((x - ax) * ex + (y - ay) * ey) / (ex * ex + ey * ey || 1))); edge = Math.min(edge, Math.hypot(x - ax - t * ex, y - ay - t * ey)); });
+          balls.push([x, y, h * (0.75 + rand(s + 2) * 0.45), Math.min(step * (0.62 + rand(s + 3) * 0.25), Math.max(0.3, edge))]);
+        }
       }
     }
     if (hedge.pos.length) group.add(new THREE.Mesh(hedge.geometry(), this.mats.hedge));
@@ -443,6 +449,7 @@ export class Scenery {
     const height = (p: any[]) => (p[2] || 7) * (0.8 + rand(p[0] * 3 + p[1]) * 0.2);
     place(get("tree").filter((p) => !EVERGREEN.has(p[3])), shapes.tree, mats.bark, height);
     place(get("tree").filter((p) => EVERGREEN.has(p[3])), shapes.conifer, mats.needle, height);
+    place(get("tree").filter((p) => EVERGREEN.has(p[3])), shapes.stem, mats.bark, height);
     place(get("lamp"), shapes.pole, mats.metal);
     place(get("lamp"), shapes.head, mats.bulb);
     if (this.mode === "night") {

@@ -19,7 +19,7 @@ registerHooks({
   },
 });
 (globalThis as any).__TEST_TOOLS__ = !process.env.RELEASE; // needed to move the player about
-const errors: string[] = [], dom = new JSDOM(readFileSync("template/game/client/index.html", "utf8").replace(/<script.*<\/script>/, ""), { url: `${server || "http://localhost"}/${process.env.REGION ? `?region=${process.env.REGION}` : ""}`, pretendToBeVisual: true });
+const errors: string[] = [], dom = new JSDOM(readFileSync("template/game/client/index.html", "utf8").replace(/<script.*<\/script>/, ""), { url: `${server || "http://localhost"}/${process.env.REGION ? `?region=${process.env.REGION}` : process.env.INVITED ? "?room=abcd23" : ""}`, pretendToBeVisual: true });
 const w = dom.window as any, G = globalThis as any;
 const ctx = new Proxy({}, { get: (_, k) => (String(k).endsWith("Gradient") ? () => ({ addColorStop() {} }) : k === "getImageData" ? (x: number, y: number, a: number, b: number) => ({ data: new Uint8ClampedArray(a * b * 4).fill(255) }) : () => {}), set: () => true });
 w.HTMLCanvasElement.prototype.getContext = () => ctx;
@@ -49,6 +49,9 @@ let finished = false;
 process.on("exit", () => { if (!finished) { console.log("FAIL the test stopped early\n" + errors.join("\n")); process.exitCode = 1; } });
 process.on("unhandledRejection", (e: any) => { errors.push(e?.stack ?? String(e)); });
 w.addEventListener("error", (e: any) => { errors.push(e.error?.stack ?? e.message); });
+
+// An unfinished game from before must not get in the way of an invitation.
+if (process.env.INVITED) w.localStorage.setItem("firework-busters.session", JSON.stringify({ region: "meerhoven", mode: "night", x: 0, y: 0, z: 0, yaw: 0, pitch: 0, game: null, room: "oldold", role: "patrol", waypoint: null, saved: Date.now() }));
 
 // Keep a hold on the round, to be able to move the player about.
 const { Sim } = await import("../template/game/shared/sim.ts");
@@ -97,6 +100,13 @@ if (server) {
   if (errors.length) console.log([...new Set(errors)].slice(0, 3).join("\n---\n"));
   finished = true;
   process.exit();
+}
+if (process.env.INVITED) {
+  await new Promise((r) => setTimeout(r, 300));
+  const text = w.document.getElementById("go").textContent, ok = text.includes("Join your friends") && !w.document.getElementById("start").hidden;
+  console.log(`${ok ? "ok  " : "FAIL"} an invitation goes before an old game: ${text}`);
+  finished = true;
+  process.exit(ok ? 0 : 1);
 }
 let now = 1000;
 const run = (seconds: number, each?: () => void) => { for (let t = 0; t < seconds; t += 0.05) { now += 50; each?.(); G.loop(now); } };
@@ -173,7 +183,11 @@ if (G.teleport) {
     check("with fireworks it is red", Boolean([...w.document.querySelectorAll("#tags .foe.loaded:not(.idle)")].find((t: any) => t.textContent.includes(r.name))));
     check("the name tag appears", [...w.document.querySelectorAll("#tags .foe")].some((t: any) => t.textContent.includes(r.name)));
     check(`told what to do: ${$("task").textContent}`, $("task").textContent.includes(r.name));
-    key("keydown", "KeyE"); key("keyup", "KeyE"); run(0.3);
+    // Pressed while the rascal is still three metres away, who then comes within reach.
+    r.pos = { x: me.pos.x + 3, y: me.pos.y }; run(0.2);
+    key("keydown", "KeyE"); key("keyup", "KeyE"); run(0.2);
+    check("a press just too early is remembered", me.catches === 0 && $("act").classList.contains("armed"));
+    r.pos = { x: me.pos.x + 1.9, y: me.pos.y }; run(0.3);
     check(`caught: ${$("trophy").textContent.trim()}`, me.catches === 1 && $("trophy").textContent.includes("Thank you for protecting"));
   }
 }

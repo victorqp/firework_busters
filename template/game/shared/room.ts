@@ -106,7 +106,6 @@ export class Room {
   message(key: string, msg: ToServer) {
     const m = this.members.get(key), sim = this.sim, a = m && sim?.actor(m.id);
     if (this.waiting && m && msg?.t === "start") { if (m === this.members.values().next().value) this.begin(); return; }
-    if (this.waiting && m && msg?.t === "side" && m.quota-- > 0) { if (msg.role === "patrol" || msg.role === "rascal") { m.role = msg.role; this.gathering(); } return; }
     if (!m || !sim || !a || m.quota-- < 0 || typeof msg !== "object" || !msg) return;
     if (msg.t === "m") {
       if (![msg.x, msg.y, msg.z, msg.s, msg.w].every(Number.isFinite) || this.freeze > 0) return;

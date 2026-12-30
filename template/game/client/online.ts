@@ -113,7 +113,6 @@ export class OnlineRound implements Round {
 
   /** Let the round begin, for the one who opened the room. */
   begin() { this.post({ t: "start" }); }
-  side(role: Role) { this.hello.role = role; this.post({ t: "side", role }); }
   /** Leave for good; a bot takes over soon. */
   leave() { this.closed = true; this.post({ t: "bye" }); this.ws?.close(); }
 
@@ -172,7 +171,7 @@ export class OnlineRound implements Round {
   topSpeed(a: Actor) { return a.onBike ? CONFIG.bikeSpeed : a.penalty > 0 ? CONFIG.walkSpeed : a.tired ? CONFIG.tiredSpeed : CONFIG.runSpeed; }
   dealerNear(a: Actor) { return this.state.pickups.some((p) => distance(p, a.pos) < CONFIG.buyRange); }
   spotNear(a: Actor) { return this.state.spots.some((p) => distance(p, a.pos) < CONFIG.igniteRange); }
-  catchable(by: Actor) { return this.state.actors.find((a) => a !== by && a.role === "rascal" && this.sees(by, a) && distance(a.pos, by.pos) <= CONFIG.catchRange + 0.3) ?? null; }
+  catchable(by: Actor) { return this.state.actors.find((a) => a !== by && a.role === "rascal" && this.sees(by, a) && distance(a.pos, by.pos) <= CONFIG.catchReach) ?? null; }
 
   move(_: string, x: number, y: number, z: number, speed: number, yaw: number) {
     Object.assign(this.me, { pos: { x, y }, z, speed, yaw });

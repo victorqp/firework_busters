@@ -46,7 +46,11 @@ export const CONFIG = {
   headStart: 2.2,
   /** From how far a bot that was sent to a rascal shouts out. */
   shoutRange: 24,
+  /** Within reach of a bot, and of a person, who needs time to press a button and sees the other a little later. */
   catchRange: 1,
+  catchReach: 2.2,
+  /** Seconds a press on Catch keeps counting, for whoever presses just before getting close. */
+  catchEarly: 1.5,
   catchReward: 50,
   falseCatchFine: 10,
   escapeRadius: 100,

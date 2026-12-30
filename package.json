@@ -22,7 +22,7 @@
     "start": "TEST_TOOLS=1 npm run build && wrangler dev --ip 0.0.0.0 --port 5173",
     "deploy": "npm run build && wrangler deploy",
     "notices": "node --experimental-transform-types --no-warnings tools/notices.ts",
-    "smoke": "node --experimental-transform-types --no-warnings tools/smoke.ts rascal && node --experimental-transform-types --no-warnings tools/smoke.ts patrol",
+    "smoke": "node --experimental-transform-types --no-warnings tools/smoke.ts rascal && node --experimental-transform-types --no-warnings tools/smoke.ts patrol && INVITED=1 node --experimental-transform-types --no-warnings tools/smoke.ts",
     "balance": "node --experimental-transform-types --no-warnings tools/balance.ts"
   },
   "dependencies": {
