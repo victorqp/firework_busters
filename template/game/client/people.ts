@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { CONFIG } from "../shared/config.ts";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 
 const list = (c: string[]) => c.map((x) => new THREE.Color(x));
@@ -114,7 +115,7 @@ export class People {
 
   add(p: Pose) {
     if (this.count.jacket >= this.max) return;
-    const { seed, phase } = p, moving = Math.min(1, p.speed / 1.2), run = !p.bike && p.speed > 2 ? 1 : 0, tall = 0.93 + chance(seed, 1) * 0.13;
+    const { seed, phase } = p, moving = Math.min(1, p.speed / 1.2), run = !p.bike && p.speed > CONFIG.disguiseMaxSpeed ? 1 : 0, tall = 0.93 + chance(seed, 1) * 0.13;
     const drop = p.crouch ? -0.4 : p.bike ? 0.12 : -Math.abs(Math.sin(phase)) * (run ? 0.05 : 0.02) * moving, lean = p.crouch ? 0.5 : p.bike ? 0.28 : run ? 0.2 : 0.03;
     this.base.makeRotationY(p.heading).scale(new THREE.Vector3(tall, tall, tall)).setPosition(p.x, p.z, -p.y);
     this.body.copy(this.base).multiply(this.t.makeRotationZ(-lean).setPosition(0, 0.9 + drop, 0)).multiply(this.t.makeTranslation(0, -0.9, 0));

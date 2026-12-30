@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { CONFIG } from "../shared/config.ts";
 import type { Actor } from "../shared/sim.ts";
 import type { Round } from "./online.ts";
 import type { Surface } from "../shared/surface.ts";
@@ -30,7 +31,7 @@ export class Crew {
       s.y += (a.pos.y - s.y) * k;
       s.z = this.surface.height(s.x, s.y, Math.max(a.z, s.z)) ?? a.z;
       s.yaw += Math.atan2(Math.sin(a.yaw - s.yaw), Math.cos(a.yaw - s.yaw)) * (1 - Math.exp(-dt * 9));
-      s.phase += a.speed * dt * (a.onBike ? 1.6 : a.speed > 2 ? 2.6 : 4.4);
+      s.phase += a.speed * dt * (a.onBike ? 1.6 : a.speed > CONFIG.disguiseMaxSpeed ? 1.9 : 3.3);
       // A name stays for a second after losing sight, so it does not flicker behind lamp posts.
       s.lost = sim.sees(me, a) ? 0 : s.lost + dt;
       const known = s.lost < 1;

@@ -6,7 +6,7 @@ import { Sim, standings } from "../template/game/shared/sim.ts";
 
 // Try other numbers without editing the game: SET="catchReward=30,carryVisible=10"
 const { CONFIG } = await import("../template/game/shared/config.ts");
-for (const pair of (process.env.SET ?? "").split(",").filter(Boolean)) { const [k, v] = pair.split("="); (CONFIG as any)[k] = Number(v); }
+for (const pair of (process.env.SET ?? "").split(",").filter(Boolean)) { const [k, v] = pair.split("="); const [a, b] = k.split("."); if (b) (CONFIG as any)[a][b] = Number(v); else (CONFIG as any)[k] = Number(v); }
 const world = JSON.parse(gunzipSync(readFileSync("data/regions/meerhoven/world.json.gz")).toString());
 let t = performance.now();
 const map = toGameMap(world), n = Number(process.argv[2] ?? 12), starts = [[400, -720], [621, -618], [-60, 220], [-800, -900], [600, -60], [100, -1300]];

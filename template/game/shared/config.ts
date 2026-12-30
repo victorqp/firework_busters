@@ -19,24 +19,25 @@ export const CONFIG = {
   /** One player per role for every this many square metres of active zone. */
   zoneAreaPerPlayer: 50_000,
   startMoney: 50,
-  walkSpeed: 1.4,
-  runSpeed: 5.5,
+  /** A brisk walk; passers-by keep the same pace, or walking would not be a disguise. */
+  walkSpeed: 2.4,
+  runSpeed: 6.5,
   bikeSpeed: 35 / 3.6,
   /** Seconds of running until out of breath. The patrol lasts longer, otherwise nobody would ever be caught. */
-  stamina: { patrol: 20, rascal: 15 },
+  stamina: { patrol: 38, rascal: 30 },
   /** Seconds of walking until fully rested, and the speed while out of breath. */
-  restSeconds: 18,
-  tiredSpeed: 2.9,
+  restSeconds: 12,
+  tiredSpeed: 4,
   bikePrice: 80,
   /** Above this speed someone on foot counts as running and loses the disguise. */
-  disguiseMaxSpeed: 2,
+  disguiseMaxSpeed: 3.2,
   recognise: { disguised: 12, running: 40, ally: 60 },
   /** From how close one can tell that somebody carries fireworks. Lighting them or running from them is obvious. */
   carryVisible: 9,
   /** Seconds after being caught during which the patrol leaves a rascal alone. */
   graceSeconds: 20,
   catchRange: 1,
-  catchReward: 30,
+  catchReward: 40,
   falseCatchFine: 10,
   escapeRadius: 100,
   /** The round takes place within this distance of its centre. */

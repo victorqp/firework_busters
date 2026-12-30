@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import type { GameMap } from "../shared/sim.ts";
+import { CONFIG } from "../shared/config.ts";
 import { insideRing } from "../shared/places.ts";
 import { Network } from "../shared/roads.ts";
 import { COATS, People, SPORT, type Look } from "./people.ts";
@@ -99,7 +100,7 @@ export class Traffic {
   }
   private readonly paved = new Map<string, [number, number][][][]>();
 
-  private top(kind: Kind, limit: number) { return kind === "foot" ? 1.35 : kind === "bike" ? 4.8 : (Math.min(limit, 50) / 3.6) * 0.8; }
+  private top(kind: Kind, limit: number) { return kind === "foot" ? CONFIG.walkSpeed * 0.95 : kind === "bike" ? 4.8 : (Math.min(limit, 50) / 3.6) * 0.8; }
 
   update(dt: number, me: { x: number; y: number; z: number }) {
     const first = this.refill === 0;
@@ -124,7 +125,7 @@ export class Traffic {
     const net = this.nets[kind];
     let a = net.nodes[m.from], b = net.nodes[m.to], len = Math.hypot(b[0] - a[0], b[1] - a[1]) || 0.01;
     // Slow down for whoever is right ahead: the player for everybody, other vehicles for cars.
-    let goal = m.speed * m.pace * (m.look === "run" ? 2.2 : 1);
+    let goal = m.speed * m.pace * (m.look === "run" ? 2 : 1);
     if (!Number.isNaN(m.heading)) {
       const cx = Math.cos(m.heading), cy = Math.sin(m.heading), reach = kind === "foot" ? 1.2 : 4 + m.now * 0.9, wide = kind === "foot" ? 0.6 : 1.5;
       const ahead = (o: { x: number; y: number; z: number }, extra: number) => {
@@ -157,7 +158,7 @@ export class Traffic {
     m.x += (x - m.x) * Math.min(1, ease * 2);
     m.y += (y - m.y) * Math.min(1, ease * 2);
     m.z = this.map.surface.height(m.x, m.y, m.z) ?? m.z;
-    m.phase += m.now * dt * (kind === "bike" ? 1.6 : m.look === "run" ? 2.9 : 4.4);
+    m.phase += m.now * dt * (kind === "bike" ? 1.6 : m.look === "run" ? 2.1 : 3.3);
   }
 
   private draw() {
