@@ -212,7 +212,7 @@ export class Sim {
     for (const p of patrol) for (const r of rascals) {
       if (p.bot && r.bot) continue;
       const on = p.tracks.includes(r.id);
-      if (on ? guilty(r) && r.grace <= 0 && dist(p.pos, r.pos) <= CONFIG.chaseRange : p.bot ? (p.brain?.goal === "chase" || p.brain?.goal === "shout") && p.brain.target === r.id && dist(p.pos, r.pos) <= CONFIG.recognise.running : p.penalty <= 0 && this.suspects(p, r)) {
+      if (on ? guilty(r) && r.grace <= 0 && dist(p.pos, r.pos) <= CONFIG.chaseRange : !guilty(r) || r.grace > 0 ? false : p.bot ? (p.brain?.goal === "chase" || p.brain?.goal === "shout") && p.brain.target === r.id && dist(p.pos, r.pos) <= CONFIG.recognise.running : p.penalty <= 0 && this.suspects(p, r)) {
         if (on) continue;
         p.tracks.push(r.id);
         r.tracks.push(p.id);

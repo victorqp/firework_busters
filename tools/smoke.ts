@@ -156,6 +156,12 @@ if (G.teleport) {
     go(me.pos.x + 120, me.pos.y);
     run(1);
     check(`reward paid out: €${me.money}`, me.money === 90 && me.earned === 60);
+    await new Promise((r) => setTimeout(r, 100));
+    // Caught with new fireworks: that has to be told in so many words, also right after another message.
+    me.carrying = "medium";
+    const cop = sim.state.actors.find((a: any) => a.role === "patrol");
+    cop.pos = { x: me.pos.x + 0.5, y: me.pos.y }; cop.z = me.z; sim.catch(cop.id); run(0.4);
+    check(`told about being caught: ${$("headline").textContent}`, me.warnings === 1 && $("headline").textContent.includes("You were caught!") && $("headline").textContent.includes("took your fireworks") && $("headline").className === "on bad");
   } else {
     const r = sim.state.actors.find((a: any) => a.role === "rascal");
     r.pos = { x: me.pos.x + 0.6, y: me.pos.y }; run(0.4);
@@ -178,6 +184,7 @@ if (role === "patrol" && G.teleport) {
   G.teleport(sim.state.spots[0].x + 150, sim.state.spots[0].y);
   run(0.3); check("the celebration comes first", $("hud").classList.contains("cinema"));
   run(6);
+  await new Promise((r) => setTimeout(r, 3400)); // it waits for the message before it
   check(`then the order: ${$("headline").textContent}`, $("headline").textContent.includes("catch whoever is running") && $("headline").classList.contains("on"));
   check(`task: ${$("task").textContent} | ${$("goal").textContent}`, $("task").textContent.startsWith("Go to") && !$("goal").hidden);
 }

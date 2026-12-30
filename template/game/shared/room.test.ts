@@ -230,3 +230,16 @@ test("team mates see each other on the map, opponents do not", () => {
   assert.deepEqual(last(b, "s").mates, [["Ann", -390, -390]]);
   assert.ok(!last(c, "s").mates);
 });
+
+test("being caught is the last word: no warning to run comes after it", () => {
+  const { room, sim } = setup(), w = wire();
+  room.join(w, hi("rascal-key", "Ras", "rascal"));
+  calm(sim());
+  const s = sim(), me = s.state.actors.find((a: any) => a.name === "Ras"), cop = s.state.actors.find((a: any) => a.role === "patrol");
+  me.pos = { x: 0, y: 0 }; me.carrying = "small"; cop.pos = { x: 0.5, y: 0 };
+  Object.assign(cop.brain, { goal: "chase", target: me.id, seen: { x: 0, y: 0 }, until: 6, think: 1, cool: 0 });
+  run(room, 3);
+  const told = w.got.filter((m: any) => m.t === "e").map((m: any) => m.e.type);
+  assert.ok(told.includes("caught"));
+  assert.equal(told.at(-1), "caught");
+});
