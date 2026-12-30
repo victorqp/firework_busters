@@ -239,6 +239,7 @@ body:not(.touch) #street { max-width: 160px; font-size: 12.5px; }
 #tags svg { width: 16px; height: 16px; }
 #tags .ally { background: #2a5fd0e6; }
 #tags .foe { background: #c42d2de6; }
+#tags .foe.idle { background: #5a6172e6; }
 #tags i { display: none; }
 #tags .loaded i { display: grid; place-items: center; width: 20px; height: 20px; margin-right: -4px; border-radius: 50%; background: var(--gold); color: var(--gold-ink); }
 #actions { flex-direction: column-reverse; align-items: flex-start !important; }
@@ -424,4 +425,4 @@ body:not(.touch) #center { top: calc(var(--t) + 156px); width: 230px; }
 .who .rascal { background: linear-gradient(90deg, #0000 38%, #ff3b2f 38% 62%, #0000 62%) 0 0 / 100% 45% no-repeat, linear-gradient(#0000 34%, #3a4a3a 34%); }
 .who .passer { background: linear-gradient(#a59c8e 26%, #f07a22 26% 74%, #a59c8e 74%); }
 .who em { justify-self: center; padding: 3px 8px; border-radius: 10px; font-style: normal; font-size: 13px; font-weight: 700; }
-.who .ally { background: #2a5fd0; } .who .foe { background: #c42d2d; }
+.who .ally { background: #2a5fd0; } .who .foe { background: #c42d2d; } .who .idle { background: #5a6172; }

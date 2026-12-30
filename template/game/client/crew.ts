@@ -35,12 +35,12 @@ export class Crew {
       // A name stays for a second after losing sight, so it does not flicker behind lamp posts.
       s.lost = sim.sees(me, a) ? 0 : s.lost + dt;
       const known = s.lost < 1;
-      this.tag(a, s, known, sim.suspects(me, a) || (known && a.role === me.role && Boolean(a.carrying)), me, camera);
+      this.tag(a, s, known, known && (sim.suspects(me, a) || sim.rucksack(a)), me, camera);
       if (Math.hypot(s.x - me.pos.x, s.y - me.pos.y) > 260) continue;
 
       const seed = [...a.id].reduce((h, ch) => (h * 31 + ch.charCodeAt(0)) % 99991, 7);
       this.people.add({ x: s.x, y: s.y, z: s.z, heading: s.yaw + Math.PI / 2, speed: a.speed, phase: s.phase, seed, look: sim.uniform(a) ? "patrol" : "walk", pack: sim.rucksack(a), bike: a.onBike, crouch: a.igniting !== null,
-        coat: sim.uniform(a) ? PATROL : known ? RASCAL : COATS[seed % COATS.length] });
+        coat: sim.uniform(a) ? PATROL : known && (a.role === me.role || sim.suspects(me, a) || sim.rucksack(a)) ? RASCAL : COATS[seed % COATS.length] });
     }
     this.people.end();
   }
@@ -60,6 +60,8 @@ export class Crew {
     const p = new THREE.Vector3(s.x, s.z + 2.05, -s.y).project(camera), seen = p.z < 1 && Math.abs(p.x) < 1.1 && Math.abs(p.y) < 1.1;
     el.classList.toggle("on", seen);
     el.classList.toggle("loaded", loaded);
+    // Red is for danger, or for whoever may be caught right now; a rascal with empty hands is grey.
+    el.classList.toggle("idle", a.role === "rascal" && a.role !== me.role && !loaded);
     if (seen) el.style.transform = `translate(-50%, -100%) translate(${((p.x + 1) / 2) * innerWidth}px, ${((1 - p.y) / 2) * innerHeight}px)`;
   }
 }

@@ -159,10 +159,12 @@ if (G.teleport) {
   } else {
     const r = sim.state.actors.find((a: any) => a.role === "rascal");
     r.pos = { x: me.pos.x + 0.6, y: me.pos.y }; run(0.4);
+    check("and the name is grey", Boolean([...w.document.querySelectorAll("#tags .foe.idle")].find((t: any) => t.textContent.includes(r.name))));
     check(`without proof the button says so: ${$("act").textContent}`, $("act").textContent.includes("No proof") && !$("act").classList.contains("ready"));
     r.carrying = "large";
     r.pos = { x: me.pos.x + 0.6, y: me.pos.y };
     run(0.4);
+    check("with fireworks it is red", Boolean([...w.document.querySelectorAll("#tags .foe.loaded:not(.idle)")].find((t: any) => t.textContent.includes(r.name))));
     check("the name tag appears", [...w.document.querySelectorAll("#tags .foe")].some((t: any) => t.textContent.includes(r.name)));
     check(`told what to do: ${$("task").textContent}`, $("task").textContent.includes(r.name));
     key("keydown", "KeyE"); key("keyup", "KeyE"); run(0.3);
