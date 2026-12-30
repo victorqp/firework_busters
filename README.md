@@ -7,6 +7,10 @@
   A multiplayer chase through a <b>real Dutch neighbourhood</b>, right in your browser.
 </p>
 
+<h3 align="center">
+  👉 <a href="https://firework-busters.nlnewdev.workers.dev/">Play it now</a> 👈
+</h3>
+
 It is New Year's Eve and fireworks are banned. Not everybody got the memo.
 
 | 🧨 You are a rascal | 👮 You are on patrol |
