@@ -138,7 +138,7 @@ function play(world: World, mode: Mode, intro: Intro | null, start: Pt | null, r
   };
   view.addEventListener("pointerdown", () => { if (dive && dive.t > 0.15) land(); });
   const names = Object.values(world.chunks).flatMap((c) => c.props.name ?? []) as [number, number, string][];
-  const traffic = new Traffic(scenery.scene, world, surface, mode);
+  const traffic = new Traffic(scenery.scene, world, gameMapData, mode);
   const party = new Celebration(scenery, sound, () => me, $("banner"));
   const nearestName = (x: number, y: number) => {
     let near = "", d = 80;

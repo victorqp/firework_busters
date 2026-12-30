@@ -12,12 +12,11 @@ const THREE = await import("three");
 const { Scenery } = await import("../template/game/client/scene.ts");
 const { Traffic } = await import("../template/game/client/traffic.ts");
 const { reflected } = await import("../template/game/client/reflection.ts");
-const { Surface } = await import("../template/game/shared/surface.ts");
+const { toGameMap } = await import("../template/game/client/mapdata.ts");
 
 const [out, mode, ...views] = process.argv.slice(2);
 const world = JSON.parse(gunzipSync(readFileSync(`data/regions/${process.env.REGION ?? "meerhoven"}/world.json.gz`)).toString());
 const scenery = new Scenery(world, mode as any), W = 960, H = 560;
-const surface = new Surface(world.decks.map(([, h, ...c]: number[]) => [...c.map((v) => v / 100), h / 100] as any));
 if (process.env.BIKE) {
   const { Bicycle } = await import("../template/game/client/bicycle.ts");
   const bike = new Bicycle(mode === "night"), [x, y, , yaw] = views[0].split(",").map(Number);
@@ -25,13 +24,13 @@ if (process.env.BIKE) {
   bike.update(0.02, x, y, 0, (yaw * Math.PI) / 180, 0, 0);
   scenery.scene.add(bike.group);
 }
-const traffic = new Traffic(scenery.scene, world, surface, mode as any);
+const traffic = new Traffic(scenery.scene, world, toGameMap(world), mode as any);
 const image = Buffer.alloc(W * H * views.length * 3);
 views.forEach((view, n) => {
   const [x, y, h, yaw, pitch] = view.split(",").map(Number);
   const start = world.chunks;
   for (let i = 0; i < 9; i++) scenery.buildNext(x, y);
-  for (let i = 0; i < 90; i++) traffic.update(0.05, { x, y, z: 0 });
+  for (let i = 0; i < 1200; i++) traffic.update(0.05, { x, y, z: 0 });
   scenery.update(x, y);
   const cam = new THREE.PerspectiveCamera(70, W / H, 0.1, 1500);
   cam.rotation.order = "YXZ";
@@ -70,6 +69,7 @@ views.forEach((view, n) => {
         nm.set(nor.getX(id[0]), nor.getY(id[0]), nor.getZ(id[0])).transformDirection(m);
         const light = lit ? 1 : (lights.ambient * (0.75 + 0.25 * nm.y) + lights.sun * Math.max(0, nm.dot(sun))) / Math.PI;
         const c = [mat.color.r * tint.r * (col ? col.getX(id[0]) : 1) * light, mat.color.g * tint.g * (col ? col.getY(id[0]) : 1) * light, mat.color.b * tint.b * (col ? col.getZ(id[0]) : 1) * light];
+        if (mat.emissive && !mat.emissiveMap) { c[0] += mat.emissive.r * mat.emissiveIntensity; c[1] += mat.emissive.g * mat.emissiveIntensity; c[2] += mat.emissive.b * mat.emissiveIntensity; }
         if (mat.envMap && mat.reflectivity) {
           // Mirror the view direction in the triangle, as the graphics card does per pixel.
           const p = new THREE.Vector3(pos.getX(id[0]), pos.getY(id[0]), pos.getZ(id[0])).applyMatrix4(m).sub(cam.position).normalize(), e = reflected(p.reflect(nm).y, mode === "night");

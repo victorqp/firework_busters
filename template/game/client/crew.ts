@@ -21,7 +21,7 @@ export class Crew {
       scene.add(mesh);
       return mesh;
     };
-    this.parts = { coat: make(PEOPLE.coat, m.paint), head: make(PEOPLE.head, m.skin), leg: make(PEOPLE.leg, m.trousers, 2), bike: make(PEOPLE.bike, m.dark) };
+    this.parts = { coat: make(PEOPLE.coat, m.coat), head: make(PEOPLE.head, m.skin), leg: make(PEOPLE.leg, m.trousers, 2), bike: make(PEOPLE.bike, m.dark) };
   }
 
   update(dt: number, sim: Round, me: Actor, camera: THREE.Camera) {
