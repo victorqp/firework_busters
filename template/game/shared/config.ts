@@ -13,37 +13,47 @@ export const CONFIG = {
    * build, because it would be cheating; `npm start` turns it on for solo rounds on your own computer.
    */
   testTools: typeof __TEST_TOOLS__ !== "undefined" && __TEST_TOOLS__,
-  roundSeconds: 15 * 60,
+  roundSeconds: 10 * 60,
   minPerRole: 5,
   maxPerRole: 15,
   /** One player per role for every this many square metres of active zone. */
   zoneAreaPerPlayer: 50_000,
   startMoney: 50,
   /** A brisk walk; passers-by keep the same pace, or walking would not be a disguise. */
-  walkSpeed: 2.4,
-  runSpeed: 6.5,
+  walkSpeed: 2.9,
+  runSpeed: 7.8,
   bikeSpeed: 35 / 3.6,
   /** Seconds of running until out of breath. The patrol lasts longer, otherwise nobody would ever be caught. */
   stamina: { patrol: 38, rascal: 30 },
   /** Seconds of walking until fully rested, and the speed while out of breath. */
   restSeconds: 12,
-  tiredSpeed: 4,
+  tiredSpeed: 4.8,
   bikePrice: 80,
   /** Above this speed someone on foot counts as running and loses the disguise. */
-  disguiseMaxSpeed: 3.2,
+  disguiseMaxSpeed: 3.7,
   recognise: { disguised: 12, running: 40, ally: 60 },
   /** From how close one can tell that somebody carries fireworks. Lighting them or running from them is obvious. */
   carryVisible: 9,
   /** Seconds after being caught during which the patrol leaves a rascal alone. */
   graceSeconds: 20,
+  /** Once a rascal is spotted, both sides see each other on the round map until they are this far apart. */
+  chaseRange: 80,
+  /** A player without a chase for this long gets one: a bot of the other team comes their way. First, then later. */
+  boredom: { patrol: { first: 35, later: 100 }, rascal: { first: 35, later: 240 } },
+  /** How far from a player the bots around them start, and the share of the other team and of their own that does. */
+  nearby: { from: 65, to: 140, foes: 0.45, pals: 0.4 },
   catchRange: 1,
-  catchReward: 40,
+  catchReward: 50,
   falseCatchFine: 10,
   escapeRadius: 100,
   /** The round takes place within this distance of its centre. */
   zoneRadius: 260,
   pickups: 3,
   launchSpots: 3,
+  /** Seconds a dealer stays in one place: between these two. */
+  dealerStays: { least: 150, most: 240 },
+  /** Launch spots are new for every purchase, this far from the buyer. */
+  spotAway: { from: 110, to: 230 },
   buyRange: 5,
   igniteRange: 6,
   /** Chance per second that a passer-by reports somebody lighting fireworks, and how vague the tip is. */

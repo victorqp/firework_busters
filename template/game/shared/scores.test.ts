@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
+import { cleanName, sameName } from "./protocol.ts";
 import { addGame, ranking, validSolo } from "./scores.ts";
 
 test("games and rewards add up per player", () => {
@@ -35,4 +36,9 @@ test("an update cannot wipe the leaderboard", () => {
   assert.ok(config.durable_objects.bindings.some((b: any) => b.name === "BOARD" && b.class_name === "Board"));
   assert.ok(!config.migrations.some((m: any) => m.deleted_classes || m.renamed_classes));
   assert.ok(worker.includes("env.BOARD.idFromName(region)"), "found under the same name");
+});
+
+test("short nicknames are fine, but there has to be a letter or number", () => {
+  assert.deepEqual(["V", "7", " Jo  Ann ", ".", "🎆", "", 5].map(cleanName), ["V", "7", "Jo Ann", null, null, null, null]);
+  assert.equal(sameName("VV"), sameName("vv"));
 });

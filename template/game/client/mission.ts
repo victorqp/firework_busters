@@ -11,7 +11,7 @@ import { endSession } from "./session.ts";
 import type { Sound } from "./sound.ts";
 import { $, buzz, say } from "./ui.ts";
 
-const GOLD = "#e8930c", VIOLET = "#7a3fd1", ORANGE = "#ff6a2a";
+const GOLD = "#e8930c", VIOLET = "#7a3fd1", ORANGE = "#ff6a2a", RED = "#ff2f3c";
 
 /** The round as this player experiences it: orders to the rules, and their results on screen. */
 export class Mission {
@@ -20,11 +20,14 @@ export class Mission {
   /** What to show on the maps; opponents are never told where the other side has to go. */
   markers: Marker[] = [];
   goal: Marker | null = null;
+  /** Those this player is in a chase with, right where they are now. */
+  chase: Marker[] = [];
   private readonly crew: Crew;
   private readonly beacons: { mesh: THREE.Group; kind: "pickup" | "spot"; i: number }[] = [];
   /** Said once the celebration is over; nobody reads during it. */
   private afterwards = "";
   private slow = 0;
+  private dealers = "";
   private shownMoney = NaN;
   private act: "buy" | "light" | "catch" | "" = "";
   private time = 0;
@@ -32,16 +35,14 @@ export class Mission {
   constructor(map: GameMap, scene: THREE.Scene, mode: Mode, private region: string, private place: string, private sound: Sound,
     setup: { role: Role; name: string; centre: Vec; wish: boolean } | { restore: GameState; id?: string } | { round: Round },
     private fireworksAt: (at: Vec, kind: Firework) => void, private nameAt: (x: number, y: number) => string) {
-    this.sim = "round" in setup ? setup.round : "restore" in setup ? new Sim(map, setup) : new Sim(map, { centre: setup.centre, humans: [{ id: "me", name: setup.name, role: setup.role }] });
+    this.sim = "round" in setup ? setup.round : "restore" in setup ? new Sim(map, setup) : new Sim(map, { centre: setup.centre, humans: [{ id: "me", name: setup.name, role: setup.role, wish: setup.wish }] });
     this.me = this.sim.actor("me");
     if (!("round" in setup)) {
       if ("restore" in setup && setup.id) { this.id = setup.id; this.kept = this.me.earned; } else this.id = newRoundId();
       this.keep();
     }
     if ("wish" in setup && setup.wish) {
-      // Start at the chosen address, unless that is next to an opponent or a place of interest.
-      const s = this.sim.state, close = [...s.pickups, ...s.spots, ...s.actors.filter((a) => a.role !== this.me.role).map((a) => a.pos)].some((p) => distance(p, setup.centre) < 60);
-      if (!close) this.me.pos = { ...setup.centre }; else say("Your start address was too close to the action, so you start a little further on");
+      if (distance(this.me.pos, setup.centre) > 5) say("Your start address was too close to the action, so you start a little further on");
     }
     this.crew = new Crew(scene, map.surface, $("tags"), mode === "night");
     this.scene = scene;
@@ -112,6 +113,8 @@ export class Mission {
     this.sim.move("me", where.x, where.y, where.z, speed, yaw);
     for (const e of this.sim.tick(dt)) this.happened(e);
     this.keep();
+    this.chase = this.sim.tracked(this.me).map((a) => ({ ...a.pos, color: RED, label: a.name }));
+    $("hud").classList.toggle("chased", this.chase.length > 0);
     this.crew.update(dt, this.sim, this.me, camera);
     for (const b of this.beacons) {
       const at = this.sim.state[b.kind === "pickup" ? "pickups" : "spots"][b.i];
@@ -129,16 +132,19 @@ export class Mission {
 
   /** What to do now. The patrol also gets told what a launch or tip-off means for them. */
   private orders(): string {
-    const { me, sim } = this;
+    const { me, sim } = this, chase = this.nearestChase();
+    if (chase && me.role === "rascal") return me.pending ? `${chase.label} is after you! ${nextStep(me)}` : `${chase.label} is after you! Get ${CONFIG.chaseRange} m away`;
     if (me.role !== "patrol" || me.penalty > 0) return nextStep(me);
     const near = sim.state.actors.filter((a) => a !== me && sim.suspects(me, a)).sort((a, b) => distance(a.pos, me.pos) - distance(b.pos, me.pos))[0];
     if (near) return me.onBike ? `There is ${near.name}! Get off your bike to catch them` : `That is ${near.name}, a rascal! Get right up to them and press Catch`;
+    if (chase) return `${chase.label} is ${Math.round(distance(chase, me.pos))} m away. Follow the red dot on the map`;
     const alert = this.alert();
     if (!alert) return nextStep(me);
     const far = distance(alert.at, me.pos) > 40, street = this.nameAt(alert.at.x, alert.at.y);
     if (alert.kind === "launch") return far ? `Go to ${street} now! Whoever lit the fireworks is getting away. Follow the arrow` : `They are close, running or trying to blend in. Look for a red name`;
     return far ? `Go to ${street}! Somebody is lighting fireworks there. Follow the arrow` : "It should be around here. Look for somebody kneeling down";
   }
+  private nearestChase() { return this.chase.length ? this.chase.reduce((a, b) => (distance(a, this.me.pos) <= distance(b, this.me.pos) ? a : b)) : null; }
   private alert() { const { alerts } = this.sim.state; return alerts.length ? alerts[alerts.length - 1] : null; }
 
   private refresh() {
@@ -167,14 +173,19 @@ export class Mission {
     this.markers = s.alerts.filter((a) => a.kind === "report" && me.role === "patrol").map((a) => ({ ...a.at, color: ORANGE, label: "Tip-off" }));
     this.goal = null;
     $("center").classList.toggle("urgent", me.role === "patrol" && s.alerts.length > 0);
+    // Say so when a dealer has moved on.
+    const now = JSON.stringify(s.pickups), moved = this.dealers && now !== this.dealers ? s.pickups.find((p) => !this.dealers.includes(JSON.stringify(p))) : null;
+    if (moved && me.role === "rascal" && !me.carrying && !me.pending) say(`A dealer moved to ${this.nameAt(moved.x, moved.y)}`);
+    this.dealers = s.pickups.length ? now : "";
     if (me.role === "rascal" && !me.pending) {
       const places = me.carrying ? s.spots : s.pickups, color = me.carrying ? VIOLET : GOLD, label = me.carrying ? "Launch spot" : "Dealer";
       this.markers.push(...places.map((p) => ({ ...p, color, label })));
       if (places.length) this.goal = { ...nearest(places, me.pos), color, label };
     }
     if (me.role === "patrol") {
-      const alert = this.alert();
-      if (alert) this.goal = { ...alert.at, color: ORANGE, label: alert.kind === "launch" ? "Fireworks" : "Tip-off" };
+      const alert = this.alert(), chase = this.nearestChase();
+      if (chase) this.goal = chase;
+      else if (alert) this.goal = { ...alert.at, color: ORANGE, label: alert.kind === "launch" ? "Fireworks" : "Tip-off" };
     }
   }
 
@@ -247,15 +258,24 @@ export class Mission {
         navigator.vibrate?.([60, 40, 60]);
         const lost = e.confiscated === "reward" ? "Your reward is gone" : "Your fireworks are gone";
         say(e.penalised ? `Fifth warning! Half your money is gone and you clean up litter for ${CONFIG.penaltySeconds} s` : `${name(e.by)} caught you. ${lost}. Warning ${this.me.warnings} of ${CONFIG.warningsForPenalty}`, 8);
-        $("flash").classList.remove("on");
-        void $("flash").offsetWidth;
-        $("flash").classList.add("on");
+        this.flash("on");
       } else say(`${name(e.by)} caught ${name(e.id)}`, 3);
+    } else if (e.type === "spotted") {
+      this.sound.alarm();
+      buzz(80);
+      this.flash("alarm");
+      say(mine(e.id) ? `${name(e.by)} has spotted you! Run` : `You found ${name(e.id)}, a rascal with fireworks! Catch them`, 5);
     } else if (e.type === "wrong" && mine(e.by)) say(`${name(e.id)} has nothing on them. That mistake costs €${CONFIG.falseCatchFine}`);
     else if (e.type === "report" && this.me.role === "patrol") say(`Tip-off: somebody is lighting fireworks near ${this.nameAt(e.at.x, e.at.y)}. Go and stop them!`, 8);
     else if (e.type === "over") this.finish();
   }
 
+  private flash(how: "on" | "alarm") {
+    const el = $("flash");
+    el.className = "";
+    void el.offsetWidth; // start the animation again
+    el.className = how;
+  }
   private pop(icon: string, text: string, amount: string) {
     const el = $("trophy");
     el.querySelector("use")!.setAttribute("href", `#${icon}`);

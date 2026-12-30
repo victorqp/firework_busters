@@ -1,7 +1,7 @@
 /// <reference types="@cloudflare/workers-types" />
 import { DurableObject } from "cloudflare:workers";
 import { CONFIG } from "../shared/config.ts";
-import { cleanName, type ToClient, type ToServer } from "../shared/protocol.ts";
+import { cleanName, sameName, type ToClient, type ToServer } from "../shared/protocol.ts";
 import { Room, type Result, type Wire } from "../shared/room.ts";
 import { unpackRules, type RulesFile } from "../shared/rulesfile.ts";
 import { ranking, SOLO_MONEY_PER_HOUR, SOLO_PER_HOUR, validSolo, type SoloRound } from "../shared/scores.ts";
@@ -17,6 +17,7 @@ export default {
     if (url.pathname === "/api/find") return Response.json({ room: await env.LOBBY.get(env.LOBBY.idFromName(region)).find() });
     if (url.pathname === "/api/scores") return Response.json(await env.BOARD.get(env.BOARD.idFromName(region)).top(req.headers.get("x-player") ?? ""));
     if (url.pathname === "/api/solo") return solo(req, env, region);
+    if (url.pathname === "/api/name") return claim(req, env, region);
     if (url.pathname === "/api/play") {
       const room = (url.searchParams.get("room") ?? "").toLowerCase();
       if (!CODE.test(room)) return new Response("Bad room code", { status: 400 });
@@ -28,10 +29,25 @@ export default {
   },
 } satisfies ExportedHandler<Env>;
 
+/** Reserve a nickname for a player. 409 when somebody else has it. */
+async function claim(req: Request, env: Env, region: string): Promise<Response> {
+  if (req.method !== "POST") return new Response("Use POST", { status: 405 });
+  if (!(await known(env, region))) return new Response("Unknown region", { status: 400 });
+  const text = await req.text();
+  let ask: { key?: unknown; name?: unknown } | null = null;
+  if (text.length < 300) try { ask = JSON.parse(text); } catch { /* refused below */ }
+  const name = cleanName(ask?.name), key = ask?.key;
+  if (!name || typeof key !== "string" || !/^[\w-]{8,64}$/.test(key)) return new Response("Not a valid name", { status: 400 });
+  const answer = await env.BOARD.get(env.BOARD.idFromName(region)).claim(key, name, req.headers.get("cf-connecting-ip") ?? "");
+  return answer === "busy" ? new Response("Too many names", { status: 429 }) : answer === "taken" ? new Response("Taken", { status: 409 }) : Response.json({ ok: true });
+}
+/** Whether a region exists: the server answers with a page when there is no such file. */
+const known = async (env: Env, region: string) => Boolean((await env.ASSETS.fetch(new Request(`https://assets/${region}/rules.json`, { method: "HEAD" }))).headers.get("content-type")?.includes("json"));
+
 /** Take in the winnings of a solo round. 4xx other than 429 means: do not send this one again. */
 async function solo(req: Request, env: Env, region: string): Promise<Response> {
   if (req.method !== "POST") return new Response("Use POST", { status: 405 });
-  if (!(await env.ASSETS.fetch(new Request(`https://assets/${region}/rules.json`, { method: "HEAD" }))).headers.get("content-type")?.includes("json")) return new Response("Unknown region", { status: 400 });
+  if (!(await known(env, region))) return new Response("Unknown region", { status: 400 });
   const text = await req.text();
   let round: unknown = null;
   if (text.length < 500) try { round = JSON.parse(text); } catch { /* refused below */ }
@@ -123,16 +139,48 @@ export class Board extends DurableObject<Env> {
     // The money of each recent round, to add only what is new when a round is reported again.
     ctx.storage.sql.exec("CREATE TABLE IF NOT EXISTS rounds (id TEXT PRIMARY KEY, key TEXT NOT NULL, solo INTEGER NOT NULL, money INTEGER NOT NULL, at INTEGER NOT NULL)");
     ctx.storage.sql.exec("CREATE INDEX IF NOT EXISTS rounds_key ON rounds (key, at)");
+    // Who has which nickname. Players from before this table keep theirs; the one with most money comes first.
+    ctx.storage.sql.exec("CREATE TABLE IF NOT EXISTS names (name TEXT PRIMARY KEY, key TEXT NOT NULL)");
+    if (!ctx.storage.sql.exec("SELECT 1 FROM names LIMIT 1").toArray().length)
+      for (const r of ctx.storage.sql.exec<{ key: string; name: string }>("SELECT key, name FROM (SELECT * FROM scores UNION ALL SELECT * FROM solo) ORDER BY money DESC").toArray())
+        ctx.storage.sql.exec("INSERT OR IGNORE INTO names VALUES (?, ?)", sameName(r.name), r.key);
   }
   /** Rounds per address in the last hour. Only in memory: addresses are never stored. */
   private senders = new Map<string, number[]>();
+  /** Nicknames asked for per address in the last hour, so nobody can take them all. */
+  private askers = new Map<string, number[]>();
+
+  /** Give a player a nickname, unless somebody else has it. Their earlier one becomes free. */
+  claim(key: string, name: string, address = ""): "ok" | "taken" | "busy" {
+    const sql = this.ctx.storage.sql, id = sameName(name), owner = sql.exec<{ key: string }>("SELECT key FROM names WHERE name = ?", id).toArray()[0]?.key;
+    if (owner === key) return "ok";
+    if (owner) return "taken";
+    if (address) {
+      const hour = Date.now() - 3600_000;
+      for (const [a, times] of this.askers) { const recent = times.filter((t) => t > hour); if (recent.length) this.askers.set(a, recent); else this.askers.delete(a); }
+      const asked = this.askers.get(address) ?? [];
+      if (asked.length >= 100) return "busy";
+      this.askers.set(address, [...asked, Date.now()]);
+    }
+    sql.exec("DELETE FROM names WHERE key = ?", key);
+    sql.exec("INSERT INTO names VALUES (?, ?)", id, key);
+    return "ok";
+  }
+  /** The name to show for a player who may not have reserved theirs, such as after playing offline. */
+  private nameFor(key: string, name: string): string {
+    const had = this.ctx.storage.sql.exec<{ name: string }>("SELECT name FROM (SELECT * FROM scores UNION ALL SELECT * FROM solo) WHERE key = ? LIMIT 1", key).toArray()[0]?.name;
+    if (had && sameName(had) === sameName(name)) return name; // two of the same from before names were reserved
+    for (let i = 1; i < 100; i++) { const n = i === 1 ? name : `${name.slice(0, 13)} ${i}`; if (this.claim(key, n) === "ok") return n; }
+    return had ?? name;
+  }
   record(results: Result[], table: "scores" | "solo" = "scores") {
     const sql = this.ctx.storage.sql;
     for (const r of results) {
-      const name = cleanName(r.name), money = Math.max(0, Math.round(r.money));
-      if (!name) continue;
+      const wanted = cleanName(r.name), money = Math.max(0, Math.round(r.money));
+      if (!wanted) continue;
       const old = sql.exec<{ key: string; money: number }>("SELECT key, money FROM rounds WHERE id = ?", r.id).toArray()[0];
       if (old && (old.key !== r.key || money <= old.money)) continue;
+      const name = this.nameFor(r.key, wanted);
       sql.exec("INSERT INTO rounds VALUES (?1, ?2, ?3, ?4, ?5) ON CONFLICT(id) DO UPDATE SET money = ?4", r.id, r.key, Number(table === "solo"), money, Date.now());
       // The latest nickname counts for both tables.
       sql.exec(`UPDATE ${table === "solo" ? "scores" : "solo"} SET name = ?2 WHERE key = ?1`, r.key, name);

@@ -96,6 +96,7 @@ check("a nickname is required", !$("start").hidden);
 $("nickname").value = "Tester";
 w.document.querySelector(`input[name=role][value=${role}]`).checked = true;
 $("card").requestSubmit(w.document.querySelector("#card button[value=solo]"));
+await new Promise((r) => setTimeout(r, 60)); // the nickname is looked up first
 check("the game starts", $("start").hidden && !$("hud").hidden);
 run(1);
 check("ten players", sim.state.actors.length === 10 && sim.actor("me").role === role);

@@ -9,7 +9,9 @@ export class BigMap {
   markers: Marker[] = [];
   /** Places of the current round. */
   round: () => Marker[] = () => [];
-  /** What the player tapped: one of the places of the round, which has a label, or a pin of their own. */
+  /** People in a chase with the player, moving. */
+  chase: () => Marker[] = () => [];
+  /** The place of the round the player tapped; without a label the spot to dive to, in test builds only. */
   waypoint: { x: number; y: number; label?: string } | null = null;
   onClose: () => void = () => {};
   /** Set to offer a dive to the chosen spot; gets the spot and the part of the map that is on screen. */
@@ -76,7 +78,7 @@ export class BigMap {
     this.cy = this.map.height / 2;
   }
 
-  /** Choose the place that was tapped, or drop a pin; tapping the same again clears it. */
+  /** Choose the place that was tapped; tapping the same again clears it. */
   private tap(px: number, py: number) {
     const at: [number, number] = [(px - innerWidth / 2) / this.scale + this.cx, (py - innerHeight / 2) / this.scale + this.cy];
     if (this.waypoint) {
@@ -85,6 +87,7 @@ export class BigMap {
     }
     const away = (m: Marker) => { const p = this.map.at(m.x, m.y); return Math.hypot(p[0] - at[0], p[1] - at[1]) * this.scale; };
     const place = this.round().filter((m) => away(m) < 26).sort((a, b) => away(a) - away(b))[0];
+    if (!place && !this.onDive) return;
     const [x, y] = this.map.from(...at);
     this.waypoint = place ? { x: place.x, y: place.y, label: place.label } : { x, y };
     this.offer();
@@ -107,11 +110,10 @@ export class BigMap {
   /** Everything to point at, on this map and on the small one. */
   targets(): Marker[] {
     const all = [...this.markers, ...this.round()];
-    return this.waypoint && !this.waypoint.label ? [...all, this.pin(this.waypoint)] : all;
+    return this.waypoint && !this.waypoint.label ? [...all, { ...this.waypoint, color: "#1f7fe0", label: "Dive here" }] : all;
   }
-  private pin(at: { x: number; y: number }): Marker { return { x: at.x, y: at.y, color: "#1f7fe0", label: "My pin" }; }
 
-  /** Where the arrow points: the chosen place, else what the round asks for, and only without either the player's own pin. */
+  /** Where the arrow points: the chosen place, or else what the round asks for. */
   target(goal: Marker | null): Marker | null {
     const w = this.waypoint;
     if (w?.label) {
@@ -119,7 +121,7 @@ export class BigMap {
       if (place) return place;
       this.waypoint = null; // gone, or of an earlier step
     }
-    return goal ?? (this.waypoint ? this.pin(this.waypoint) : null);
+    return goal;
   }
 
   private fit() {
@@ -191,7 +193,7 @@ export class BigMap {
       c.restore();
       text(l.name, [x, y - 17], "700 13px Fredoka, system-ui, sans-serif", "#0d5c54");
     }
-    for (const m of this.targets()) {
+    for (const m of [...this.targets(), ...this.chase()]) {
       const [x, y] = to(this.map.at(m.x, m.y));
       c.beginPath(); c.arc(x, y, 9, 0, Math.PI * 2);
       c.fillStyle = m.color; c.fill();

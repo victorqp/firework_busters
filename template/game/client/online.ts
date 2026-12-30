@@ -4,7 +4,7 @@ import { distance, newPlayer, priceFor, type Role, type Vec } from "../shared/ru
 import type { Actor, GameEvent, GameState, Sim } from "../shared/sim.ts";
 
 /** What a round offers to the screen, whether it runs in this browser or on a server. */
-export type Round = Pick<Sim, "state" | "actor" | "nameOf" | "board" | "sees" | "suspects" | "topSpeed" | "dealerNear" | "spotNear" | "catchable" | "move" | "buy" | "hold" | "bike" | "catch" | "tick">;
+export type Round = Pick<Sim, "state" | "actor" | "nameOf" | "board" | "sees" | "suspects" | "topSpeed" | "dealerNear" | "spotNear" | "catchable" | "tracked" | "move" | "buy" | "hold" | "bike" | "catch" | "tick">;
 
 const KEY = "firework-busters.player";
 /** Identifies this browser to the server, to get back into a round and to keep one line on the leaderboard. */
@@ -17,6 +17,13 @@ export function playerKey(): string {
   }
   return key;
 }
+/** Reserve a nickname. False only when somebody else has it; without a connection one can play on. */
+export async function claimName(region: string, name: string): Promise<boolean> {
+  try {
+    const res = await fetch(`./api/name?region=${region}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ key: playerKey(), name }), signal: AbortSignal.timeout?.(4000) });
+    return res.status !== 409;
+  } catch { return true; }
+}
 export const newRoomCode = () => [...crypto.getRandomValues(new Uint8Array(6))].map((b) => "abcdefghjkmnpqrstuvwxyz23456789"[b % 31]).join("");
 export async function findRoom(region: string): Promise<string> {
   const res = await fetch(`./api/find?region=${region}`);
@@ -24,11 +31,11 @@ export async function findRoom(region: string): Promise<string> {
   return (await res.json()).room;
 }
 
-const blank = (id: string, role: Role): Actor => ({ ...newPlayer(id, role, { x: 0, y: 0 }), name: "", bot: false, z: 0, yaw: 0, stamina: 1, tired: false, earned: 0, catches: 0, launches: 0, hold: false, grace: 0, brain: null });
+const blank = (id: string, role: Role): Actor => ({ ...newPlayer(id, role, { x: 0, y: 0 }), name: "", bot: false, z: 0, yaw: 0, stamina: 1, tired: false, earned: 0, catches: 0, launches: 0, hold: false, grace: 0, brain: null, tracks: [], bored: 0, patience: 0 });
 
 /** A round that runs on the server. Only holds what the server chose to tell this player. */
 export class OnlineRound implements Round {
-  state: GameState = { left: CONFIG.roundSeconds, zone: { x: 0, y: 0 }, actors: [], pickups: [], spots: [], alerts: [], over: false };
+  state: GameState = { left: CONFIG.roundSeconds, zone: { x: 0, y: 0 }, actors: [], pickups: [], spots: [], stays: [], used: [], alerts: [], over: false };
   readonly me: Actor;
   humans = 1;
   rows: Row[] = [];
@@ -38,6 +45,7 @@ export class OnlineRound implements Round {
   onParty: (at: Vec, kind: Firework, view: "full" | "inset") => void = () => {};
   onOver: (rows: Row[], next: number) => void = () => {};
   onTrouble: (text: string, final: boolean) => void = () => {};
+  private chase: Actor[] = [];
   private events: GameEvent[] = [];
   private known = new Map<string, { seen: boolean; loaded: boolean }>();
   private ws: WebSocket | null = null;
@@ -99,6 +107,7 @@ export class OnlineRound implements Round {
     } else if (m.t === "s") {
       s.left = m.left;
       Object.assign(this.me, m.me);
+      this.chase = (m.chase ?? []).map(([name, x, y]) => ({ ...blank(name, this.me.role === "patrol" ? "rascal" : "patrol"), name, pos: { x, y } }));
       const here = new Set<string>();
       for (const [n, x, y, z, yaw, speed, flags, name] of m.seen) {
         const id = `#${n}`, seen = Boolean(flags & FLAG.known);
@@ -122,6 +131,7 @@ export class OnlineRound implements Round {
     }
   }
 
+  tracked() { return this.chase; }
   actor(id: string) { return this.state.actors.find((a) => a.id === id)!; }
   nameOf(id: string) { return id === "me" ? "You" : id || "Somebody"; }
   board() {

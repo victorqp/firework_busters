@@ -73,6 +73,8 @@ export class Sound {
 
   coin() { if (this.ctx) { const t = this.ctx.currentTime; this.tone(t, 0.12, 0.12, 988, 988, "square"); this.tone(t + 0.09, 0.4, 0.12, 1319, 1319, "square"); } }
   fanfare() { if (this.ctx) [523, 523, 523, 784].forEach((f, i) => this.tone(this.ctx!.currentTime + i * 0.13, i === 3 ? 0.7 : 0.14, 0.12, f, f, "triangle")); }
+  /** Two quick rising calls: a chase begins. */
+  alarm() { if (this.ctx) [0, 0.26].forEach((d) => this.tone(this.ctx!.currentTime + d, 0.2, 0.14, 520, 1040, "square")); }
   busted() { if (this.ctx) [392, 330, 262].forEach((f, i) => this.tone(this.ctx!.currentTime + i * 0.2, 0.32, 0.13, f, f * 0.94, "sawtooth")); }
 
   /** Short run of bells for the celebration. */

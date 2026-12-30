@@ -10,7 +10,7 @@ import { Bicycle } from "./bicycle.ts";
 import { Celebration } from "./celebration.ts";
 import { toGameMap } from "./mapdata.ts";
 import { Mission } from "./mission.ts";
-import { OnlineRound, findRoom, newRoomCode } from "./online.ts";
+import { OnlineRound, claimName, findRoom, newRoomCode } from "./online.ts";
 import type { Role } from "../shared/rules.ts";
 import { MapImage } from "./mapimage.ts";
 import { Controls } from "./controls.ts";
@@ -187,6 +187,7 @@ function play(world: World, mode: Mode, intro: Intro | null, start: Pt | null, r
     for (let i = 0; i < 6; i++) scenery.buildNext(me.x, me.y);
   }
   big.round = () => mission.markers;
+  big.chase = () => mission.chase;
   $("bike").onclick = () => mission.bike();
   $("purse").onclick = () => { $("company").textContent = online ? (online.humans > 1 ? `${online.humans} people in this room, the others are bots` : "You are the first person here. The others are bots") : "Solo round with bots"; mission.openLive(); };
   const showBike = () => {
@@ -247,7 +248,7 @@ function play(world: World, mode: Mode, intro: Intro | null, start: Pt | null, r
   const sense = $<HTMLInputElement>("sense");
   sense.value = String(settings.look);
   sense.oninput = () => { saveSettings({ look: Number(sense.value) }); controls.sensitivity = settings.look; };
-  big.waypoint = resume?.waypoint ?? null;
+  big.waypoint = resume?.waypoint?.label ? resume.waypoint : null;
   let leaving = false;
   keepSession(() => ({ region, mode, x: me.x, y: me.y, z: me.z, yaw: controls.yaw, pitch: controls.pitch, game: online ? null : mission.sim.state, room: online?.room ?? null, role: mission.me.role, round: mission.id || undefined, waypoint: big.waypoint }), () => leaving || (!online && mission.sim.state.over));
   $("leave").onclick = () => { $("confirm").hidden = false; };
@@ -353,6 +354,14 @@ function play(world: World, mode: Mode, intro: Intro | null, start: Pt | null, r
       mini.fillStyle = t.color; mini.strokeStyle = "#fff"; mini.stroke(); mini.fill();
       mini.restore();
     }
+    // Whoever is in a chase with the player beats like a heart.
+    for (const t of mission.chase) {
+      const spot = onRadar(t.x - me.x, t.y - me.y, controls.yaw, 0.6, 76), beat = 0.5 + 0.5 * Math.sin(performance.now() / 110);
+      mini.beginPath(); mini.arc(90 + spot.x, 90 + spot.y, 10 + beat * 7, 0, Math.PI * 2);
+      mini.fillStyle = `${t.color}55`; mini.fill();
+      mini.beginPath(); mini.arc(90 + spot.x, 90 + spot.y, 8, 0, Math.PI * 2);
+      mini.fillStyle = t.color; mini.strokeStyle = "#fff"; mini.stroke(); mini.fill();
+    }
     const north = onRadar(0, 1e4, controls.yaw, 0.6, 78);
     mini.fillStyle = "#16204a"; mini.beginPath(); mini.arc(90 + north.x, 90 + north.y, 9, 0, Math.PI * 2); mini.fill();
     mini.font = "700 13px Fredoka, sans-serif"; mini.textAlign = "center"; mini.textBaseline = "middle"; mini.fillStyle = "#ffd24f";
@@ -364,7 +373,7 @@ function play(world: World, mode: Mode, intro: Intro | null, start: Pt | null, r
       goalArrow.style.transform = `rotate(${onRadar(east, up, controls.yaw, 1, 1).angle}rad)`;
       goal.style.setProperty("--mark", shown.color);
     }
-    if (big.waypoint && Math.hypot(big.waypoint.x - me.x, big.waypoint.y - me.y) < 10) { if (!big.waypoint.label) { say("You have reached your pin"); buzz(40); } big.waypoint = null; }
+    if (big.waypoint && Math.hypot(big.waypoint.x - me.x, big.waypoint.y - me.y) < 10) big.waypoint = null;
     big.draw();
     if (party.view !== "full") traffic.update(dt, me);
     scenery.reflect(dt, renderer);
@@ -384,17 +393,18 @@ Promise.all([loadWorld(`./${region}/world.json.gz`, (part) => $("fuse").style.se
   $("region").textContent = world.name;
   for (const el of document.querySelectorAll(".place")) el.textContent = world.name;
   const saved = loadSession(region);
-  if (saved?.game) return play(world, saved.mode, null, null, saved.role, saved);
+  if (saved?.game) return play(world, "night", null, null, saved.role, saved);
   if (saved?.room) {
     $("region").textContent = "Back to your game…";
     return OnlineRound.connect(region, saved.room, { name: settings.name, role: saved.role, wish: null })
-      .then((round) => play(world, saved.mode, null, null, round.me.role, saved, round), () => { endSession(); location.reload(); });
+      .then((round) => play(world, "night", null, null, round.me.role, saved, round), () => { endSession(); location.reload(); });
   }
   const intro = new Intro(renderer, new Scenery(world, "night"), spawn(world, null), $("start"));
   let start: Pt | null = null;
   addressBox($<HTMLInputElement>("address"), $("matches"), world, (at) => { start = at; intro.flyTo(spawn(world, at)); });
   const nickname = $<HTMLInputElement>("nickname");
   nickname.value = settings.name;
+  nickname.oninput = () => { nickname.closest(".field")!.classList.remove("wrong"); notice(""); };
   $("help").onclick = () => { $("guide").hidden = false; };
   const card = $<HTMLFormElement>("card"), notice = (text: string, bad = false) => { $("notice").textContent = text; $("notice").hidden = !text; $("notice").classList.toggle("bad", bad); };
   // Somebody shared this room.
@@ -402,21 +412,20 @@ Promise.all([loadWorld(`./${region}/world.json.gz`, (part) => $("fuse").style.se
   if (room) { $("go").querySelector("span")!.textContent = "Join your friends"; $("friends").hidden = true; }
   card.onsubmit = async (e) => {
     e.preventDefault();
-    const name = cleanName(nickname.value);
-    if (!name) {
-      // Everybody needs a name before the first game.
-      const field = nickname.closest<HTMLElement>(".field")!;
-      field.classList.remove("wrong");
-      void field.offsetWidth;
-      field.classList.add("wrong");
-      nickname.placeholder = "Pick a nickname (2 letters or more)";
-      nickname.focus();
-      return;
-    }
+    if (card.classList.contains("busy")) return;
+    const name = cleanName(nickname.value), field = nickname.closest<HTMLElement>(".field")!;
+    const again = (why: string) => { field.classList.remove("wrong"); void field.offsetWidth; field.classList.add("wrong"); notice(why, true); nickname.focus(); };
+    const form = new FormData(card), mode: Mode = "night", role = form.get("role") as Role, how = (e.submitter as HTMLButtonElement | null)?.value ?? "online";
+    // Everybody needs a name before the first game.
+    if (!name) return again("Pick a nickname first. Letters and numbers work best.");
+    immerse(); // has to happen right after the tap
+    card.classList.add("busy");
+    const free = await claimName(region, name);
+    card.classList.remove("busy");
+    if (!free) return again(`Somebody is already called ${name}. Please pick another nickname.`);
+    notice("");
     saveSettings({ name });
     (document.activeElement as HTMLElement | null)?.blur();
-    const form = new FormData(card), mode = form.get("mode") as Mode, role = form.get("role") as Role, how = (e.submitter as HTMLButtonElement | null)?.value ?? "online";
-    immerse();
     if (how === "solo") return play(world, mode, intro, start, role);
     card.classList.add("busy");
     notice(how === "friends" ? "Opening a room for you and your friends…" : "Looking for players…");

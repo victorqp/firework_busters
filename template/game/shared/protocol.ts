@@ -19,7 +19,7 @@ export interface Row { name: string; role: Role; earned: number; money: number; 
 
 export type ToClient =
   | { t: "round"; role: Role; name: string; room: string; at: [number, number, number]; left: number; humans: number }
-  | { t: "s"; left: number; me: OwnState; seen: Seen[] }
+  | { t: "s"; left: number; me: OwnState; seen: Seen[]; /** Opponents in a chase with this player, wherever they are. */ chase?: [string, number, number][] }
   | { t: "places"; pickups: Vec[]; spots: Vec[]; alerts: { at: Vec; left: number; kind: "launch" | "report" }[] }
   | { t: "rows"; rows: Row[]; humans: number }
   | { t: "e"; e: RoomEvent }
@@ -32,11 +32,14 @@ export type ToClient =
 export type RoomEvent =
   | { type: "launched"; id: string; at: Vec; kind: Firework } | { type: "escaped"; id: string; amount: number }
   | { type: "caught"; by: string; id: string; confiscated: "firework" | "reward"; penalised: boolean }
-  | { type: "wrong"; by: string; id: string } | { type: "report"; at: Vec } | { type: "over" };
+  | { type: "wrong"; by: string; id: string } | { type: "spotted"; by: string; id: string } | { type: "report"; at: Vec } | { type: "over" };
 
-/** Letters, digits, spaces and a few marks; two to sixteen characters. Null when it cannot be used. */
+/** Nicknames that look the same count as the same. */
+export const sameName = (name: string) => name.normalize("NFKC").toLowerCase();
+
+/** Letters, digits, spaces and a few marks; at most sixteen characters. Null when it cannot be used. */
 export function cleanName(text: unknown): string | null {
   if (typeof text !== "string") return null;
   const name = text.normalize("NFC").replace(/[^\p{L}\p{N} ._-]/gu, "").replace(/\s+/g, " ").trim().slice(0, 16).trim();
-  return name.length >= 2 ? name : null;
+  return /[\p{L}\p{N}]/u.test(name) ? name : null;
 }

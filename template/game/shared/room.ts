@@ -146,7 +146,7 @@ export class Room {
     const name = (id: string) => sim.nameOf(id);
     for (const m of this.members.values()) {
       if (e.type === "report" && m.role !== "patrol") continue;
-      if (e.type === "wrong" && e.by !== m.id && e.id !== m.id) continue;
+      if ((e.type === "wrong" || e.type === "spotted") && e.by !== m.id && e.id !== m.id) continue;
       if (e.type === "escaped" && e.id !== m.id) continue;
       const who = (id: string) => (id === m.id ? "me" : name(id));
       // Launches are known to everybody, but not by whom.
@@ -181,7 +181,8 @@ export class Room {
       if (known) row.push(a.name);
       seen.push(row);
     }
-    m.wire!.send({ t: "s", left: round1(s.left), me: own(me), seen });
+    const chase = sim.tracked(me).map((a): [string, number, number] => [a.name, round1(a.pos.x), round1(a.pos.y)]);
+    m.wire!.send({ t: "s", left: round1(s.left), me: own(me), seen, ...(chase.length ? { chase } : {}) });
     const rascal = m.role === "rascal", places = { pickups: rascal ? s.pickups : [], spots: rascal ? s.spots : [], alerts: s.alerts.filter((a) => a.kind === "launch" || !rascal) };
     const now = JSON.stringify([places.pickups, places.spots, places.alerts.map((a) => a.at)]);
     if (now !== m.places) { m.places = now; m.wire!.send({ t: "places", ...places }); }

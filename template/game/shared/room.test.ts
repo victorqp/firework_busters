@@ -138,3 +138,41 @@ test("winnings are passed on right away, so leaving early keeps them", () => {
   assert.deepEqual(done.map((r) => r.money), [0, 40, 80]);
   assert.equal(new Set(done.map((r) => r.id)).size, 1, "one round");
 });
+
+test("a chase warns only the two in it, and shows them each other out of sight", () => {
+  const { room, sim } = setup(), p = wire(), r = wire(), other = wire();
+  room.join(p, hi("patrol-key", "Pat", "patrol")); room.join(r, hi("rascal-key", "Ras", "rascal")); room.join(other, hi("bystander-key", "By", "rascal"));
+  calm(sim());
+  const at = (n: string) => sim().state.actors.find((a: any) => a.name === n);
+  at("By").pos = { x: -390, y: -390 };
+  at("Pat").pos = { x: 0, y: 0 }; at("Ras").pos = { x: 5, y: 0 }; at("Ras").carrying = "small";
+  run(room, 0.3);
+  const spotted = (w: any) => w.got.filter((m: any) => m.t === "e" && m.e.type === "spotted").map((m: any) => [m.e.by, m.e.id]);
+  assert.deepEqual([spotted(p), spotted(r), spotted(other)], [[["me", "Ras"]], [["Pat", "me"]], []]);
+  at("Ras").pos = { x: 45, y: 0 }; // behind the wall
+  run(room, 0.3);
+  assert.equal(last(p, "s").chase?.[0][0], "Ras");
+  assert.equal(last(r, "s").chase?.[0][0], "Pat");
+  assert.ok(!last(other, "s").chase);
+  at("Ras").pos = { x: 100, y: 0 };
+  run(room, 0.3);
+  assert.ok(!last(p, "s").chase && !last(r, "s").chase, "over at a distance");
+});
+
+test("dealers stay a while and then move, launch spots are new for every purchase", () => {
+  const { room, sim } = setup(), w = wire();
+  room.join(w, hi("rascal-key", "Ras", "rascal"));
+  calm(sim());
+  const s = sim().state, me = s.actors.find((a: any) => a.name === "Ras"), first = JSON.stringify(s.pickups);
+  me.pos = { x: 395, y: -395 };
+  run(room, 100);
+  assert.equal(JSON.stringify(s.pickups), first);
+  run(room, 160);
+  assert.notEqual(JSON.stringify(s.pickups), first);
+  me.pos = { ...s.pickups[0] }; me.money = 500;
+  const before = JSON.stringify(s.spots);
+  room.message("rascal-key", { t: "buy", kind: "small" });
+  assert.equal(me.carrying, "small");
+  assert.notEqual(JSON.stringify(s.spots), before);
+  assert.ok(s.spots.some((p: any) => Math.hypot(p.x - me.pos.x, p.y - me.pos.y) < CONFIG.spotAway.to));
+});

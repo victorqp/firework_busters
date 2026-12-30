@@ -67,7 +67,7 @@
 
 <div id="banner" hidden></div>
 
-<div id="bigmap" hidden><canvas></canvas><p>Tap a marker, or drop your own pin</p>
+<div id="bigmap" hidden><canvas></canvas><p>Tap a marker to go there</p>
   <button class="chunky gold" hidden><svg viewBox="0 0 24 24"><use href="#i-arrow"/></svg>Dive in</button>
   <button class="round" aria-label="Close the map"><svg viewBox="0 0 24 24"><use href="#i-close"/></svg></button></div>
 
@@ -99,10 +99,6 @@
     <fieldset id="roles" aria-label="Your role">
       <label class="mode rascal"><input type="radio" name="role" value="rascal" checked><span><svg viewBox="0 0 24 24"><use href="#i-rocket"/></svg><b>Rascal</b><small>Light and run</small></span></label>
       <label class="mode patrol"><input type="radio" name="role" value="patrol"><span><svg viewBox="0 0 24 24"><use href="#i-badge"/></svg><b>Patrol</b><small>Spot and catch</small></span></label>
-    </fieldset>
-    <fieldset id="modes" aria-label="Time of day">
-      <label class="mode day"><input type="radio" name="mode" value="day"><span><svg viewBox="0 0 24 24"><use href="#i-sun"/></svg><b>Day</b><small>10:00</small></span></label>
-      <label class="mode night"><input type="radio" name="mode" value="night" checked><span><svg viewBox="0 0 24 24"><use href="#i-moon"/></svg><b>Night</b><small>22:00</small></span></label>
     </fieldset>
     <p id="notice" role="status" hidden></p>
     <button id="go" class="chunky gold" value="online"><svg viewBox="0 0 24 24"><use href="#i-play"/></svg><span>Play online</span></button>
@@ -143,7 +139,7 @@
     <div class="patrol"><b>Patrol</b><p>Find rascals who carry, light or run from fireworks. Get right up to them and press Catch.</p></div>
   </div>
   <h3>Good to know</h3>
-  <ul><li>Runners are recognised from 40 m, walkers only from 12 m. Then their name appears.</li><li>Running tires you out. Rascals get tired sooner.</li><li>Everybody sees where fireworks go off.</li><li>Five warnings cost a rascal half their money and a minute of litter duty.</li><li>Catching somebody innocent costs the patrol €10.</li><li>A bike costs €80. You cannot light or catch from it.</li><li>A round takes 15 minutes. The clock at the top right shows how much is left. The team that earns most wins.</li></ul>
+  <ul><li>Runners are recognised from 40 m, walkers only from 12 m. Then their name appears.</li><li>Running tires you out. Rascals get tired sooner.</li><li>Once a rascal is found out, both sides see each other as a red dot on the map until they are 80 m apart.</li><li>Dealers move now and then, and every purchase brings new launch spots.</li><li>Everybody sees where fireworks go off.</li><li>Five warnings cost a rascal half their money and a minute of litter duty.</li><li>Catching somebody innocent costs the patrol €10.</li><li>A bike costs €80. You cannot light or catch from it.</li><li>A round takes 10 minutes. The clock at the top right shows how much is left. The team that earns most wins.</li></ul>
   <button class="chunky gold" data-close>Got it</button>
 </section></div>
 
