@@ -70,7 +70,7 @@ if (server) {
   q("place-random").click();
   await wait(4);
   say(`in the online game, notice "${q("notice").textContent}"`, q("start").hidden && !q("hud").hidden);
-  say(`money ${q("money").textContent}, clock ${q("clock").textContent}, task: ${q("task").textContent}`, q("money").textContent === "€50" && /^1[45]:/.test(q("clock").textContent));
+  say(`money ${q("money").textContent}, clock ${q("clock").textContent}, task: ${q("task").textContent}`, q("money").textContent === "€50" && /^(9|10):/.test(q("clock").textContent));
   const before = q("clock").textContent;
   w.dispatchEvent(new w.KeyboardEvent("keydown", { code: "KeyW" }));
   await wait(3);
