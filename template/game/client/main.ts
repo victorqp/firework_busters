@@ -225,7 +225,7 @@ function play(world: World, mode: Mode, intro: Intro | null, start: Pt | null, r
   $("rules").onclick = () => { guide.hidden = false; };
   $("ranking").onclick = $("all-time").onclick = () => { void openBoard(region); };
   $("invite").onclick = async () => {
-    if (!online) return say("Play online to invite others");
+    if (!online) return say("You are playing solo. Choose Friends on the start screen to play together");
     const link = new URL(location.pathname, location.href);
     link.searchParams.set("room", online.room);
     if (region !== CONFIG.defaultRegion) link.searchParams.set("region", region);
@@ -387,7 +387,13 @@ function play(world: World, mode: Mode, intro: Intro | null, start: Pt | null, r
 
 // The font is painted onto signs, so it has to be there first; do not wait long for it.
 const font = Promise.race([Promise.resolve(document.fonts?.load?.("600 40px Fredoka")).catch(() => {}), new Promise((r) => setTimeout(r, 1500))]);
-Promise.all([loadWorld(`./${region}/world.json.gz`, (part) => $("fuse").style.setProperty("--part", part.toFixed(3))), font]).then(([world]) => {
+/** The bar glides to `part` in `seconds`. The browser moves it by itself, also while the program is busy unpacking. */
+const fuse = (part: number, seconds: number) => { $("fuse").style.setProperty("--part", part.toFixed(3)); $("fuse").style.setProperty("--glide", `${seconds}s`); };
+fuse(0.12, 2.5);
+Promise.all([loadWorld(region, (part) => { if (part < 1) fuse(0.12 + part * 0.6, 0.7); else fuse(0.95, 2.2); }), font]).then(async ([world]) => {
+  // Building the streets takes a moment too; the bar fills up meanwhile.
+  fuse(1, 1.2);
+  await new Promise((r) => setTimeout(r, 60));
   loaded = world;
   clearInterval(tips);
   $("region").textContent = world.name;
@@ -408,7 +414,7 @@ Promise.all([loadWorld(`./${region}/world.json.gz`, (part) => $("fuse").style.se
   const card = $<HTMLFormElement>("card"), notice = (text: string, bad = false) => { $("notice").textContent = text; $("notice").hidden = !text; $("notice").classList.toggle("bad", bad); };
   // Somebody shared this room.
   const invited = new URLSearchParams(location.search).get("room")?.toLowerCase() ?? "", room = /^(pub-)?[a-z0-9]{4,8}$/.test(invited) ? invited : "";
-  if (room) { $("go").querySelector("span")!.textContent = "Join your friends"; $("friends").hidden = true; }
+  if (room) { $("go").querySelector("span")!.replaceChildren("Join your friends"); $("friends").hidden = true; }
   card.onsubmit = async (e) => {
     e.preventDefault();
     if (card.classList.contains("busy")) return;

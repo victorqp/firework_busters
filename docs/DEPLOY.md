@@ -35,7 +35,7 @@ If the names differ, the build fails. Change `name` in `wrangler.jsonc` if you w
 
 ## 4. Check it
 
-Open the address on two devices and choose **Play online** on both. You should end up in the
+Open the address on two devices and choose **Play** on both. You should end up in the
 same room.
 
 ## What is free

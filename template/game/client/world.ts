@@ -21,31 +21,37 @@ export interface World {
   ways: [string, number, number, number[]][]; chunks: Record<string, Chunk>;
 }
 
+/** Filled in while building, see vite.config.ts. */
+declare const __MAP_SIZES__: Record<string, [packed: number, unpacked: number]>;
+
 /** Download and unpack a world. `progress` hears how much is in, from 0 to 1. */
-export async function loadWorld(url: string, progress: (part: number) => void = () => {}): Promise<World> {
-  const res = await fetch(url);
+export async function loadWorld(region: string, progress: (part: number) => void = () => {}): Promise<World> {
+  const res = await fetch(`./${region}/world.json.gz`);
   if (!res.ok) throw new Error(`Map download failed (${res.status})`);
-  const data = await collect(res, progress);
-  // Let the full bar be seen before unpacking keeps the browser busy.
+  const data = await collect(res, typeof __MAP_SIZES__ === "undefined" ? undefined : __MAP_SIZES__[region], progress);
+  progress(1);
+  // Let the bar set off on its last stretch before unpacking keeps the browser busy.
   await new Promise((r) => setTimeout(r, 60));
-  const head = new Uint8Array(data, 0, 2);
   // Some servers already undo the gzip encoding on the way.
-  if (head[0] !== 0x1f || head[1] !== 0x8b) return JSON.parse(new TextDecoder().decode(data));
+  if (!zipped(new Uint8Array(data, 0, 2))) return JSON.parse(new TextDecoder().decode(data));
   return new Response(new Blob([data]).stream().pipeThrough(new DecompressionStream("gzip"))).json();
 }
+const zipped = (head: Uint8Array) => head[0] === 0x1f && head[1] === 0x8b;
 
-async function collect(res: Response, progress: (part: number) => void): Promise<ArrayBuffer> {
+async function collect(res: Response, sizes: [number, number] = [2.5e6, 9e6], progress: (part: number) => void): Promise<ArrayBuffer> {
   // Asking for a reader claims the body, so only do that when it is going to be used.
   if (!res.body?.getReader) return res.arrayBuffer();
-  const reader = res.body.getReader(), size = Number(res.headers.get("content-length")), parts: Uint8Array[] = [];
-  // With gzip undone on the way, about five times the announced size arrives. Without a size, guess.
-  const total = !size ? 6e6 : res.headers.get("content-encoding") ? size * 5 : size;
-  let got = 0;
-  for (let r = await reader.read(); !r.done; r = await reader.read()) { parts.push(r.value); got += r.value.length; progress(Math.min(0.97, got / total)); }
+  const reader = res.body.getReader(), parts: Uint8Array[] = [];
+  let got = 0, total = 0;
+  for (let r = await reader.read(); !r.done; r = await reader.read()) {
+    parts.push(r.value);
+    total ||= sizes[zipped(r.value) ? 0 : 1];
+    got += r.value.length;
+    progress(Math.min(1, got / total));
+  }
   const all = new Uint8Array(got);
   let at = 0;
   for (const p of parts) { all.set(p, at); at += p.length; }
-  progress(1);
   return all.buffer;
 }
 

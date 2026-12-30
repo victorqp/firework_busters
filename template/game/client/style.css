@@ -335,9 +335,13 @@ body:not(.touch) #speed { bottom: calc(var(--b) + 20px); }
 @keyframes run { from { transform: translateX(-190px); } to { transform: translateX(100vw); } }
 @keyframes stride { from { transform: rotate(38deg); } to { transform: rotate(-38deg); } }
 @keyframes spark { 50% { transform: scale(1.5) rotate(40deg); } }
-#fuse { --part: .03; position: relative; width: min(280px, 70vw); height: 8px; margin: 22px auto 0; border-radius: 4px; background: repeating-linear-gradient(115deg, #8d9ac4 0 6px, #5f6c98 6px 12px); }
-#fuse i { position: absolute; inset: 0 auto 0 0; width: calc(var(--part) * 100%); border-radius: 4px; background: #10183a; transition: width .25s; }
-#fuse b { position: absolute; top: 50%; left: calc(var(--part) * 100%); width: 26px; height: 26px; margin: -13px; border-radius: 50%; background: radial-gradient(#fff 12%, #ffd24f 30%, #ff7a1a99 48%, #0000 68%); transition: left .25s; animation: spark .3s steps(2) infinite; }
+#fuse { --part: .03; --glide: .7s; position: relative; width: min(280px, 70vw); height: 8px; margin: 22px auto 0; border-radius: 4px; background: repeating-linear-gradient(115deg, #8d9ac4 0 6px, #5f6c98 6px 12px); }
+/* Only transforms move, because the browser keeps those going while the map is being unpacked. */
+#fuse i { position: absolute; inset: 0; overflow: hidden; border-radius: 4px; }
+#fuse i::before { content: ""; position: absolute; inset: 0; background: #10183a; }
+#fuse i::before, #fuse b { transform: translateX(calc((var(--part) - 1) * 100%)); transition: transform var(--glide) cubic-bezier(.25, .6, .35, 1); will-change: transform; }
+#fuse b { position: absolute; inset: 0; }
+#fuse b::before { content: ""; position: absolute; top: 50%; left: 100%; width: 26px; height: 26px; margin: -13px; border-radius: 50%; background: radial-gradient(#fff 12%, #ffd24f 30%, #ff7a1a99 48%, #0000 68%); animation: spark .5s ease-in-out infinite alternate; }
 #tip { min-height: 2.8em; margin: 14px auto 0; max-width: 300px; font-size: 15px; color: #dfe6ff; }
 @media (orientation: landscape) and (max-height: 520px) { #start:not(.playing) #logo { margin-bottom: 30vh; } }
 #author a { color: var(--gold); }
@@ -388,3 +392,6 @@ body:not(.touch) #center { top: calc(var(--t) + 156px); width: 230px; }
 #place .pair .chunky { min-height: 56px; font-size: 18px; padding-inline: 8px; }
 #place .pair .chunky:disabled { filter: saturate(.25) brightness(.8); }
 @media (orientation: landscape) and (max-height: 520px) { #place header { left: 12px; transform: none; width: 300px; } #place #where { top: var(--t); left: auto; right: 12px; transform: none; width: min(320px, 45%); } #place #place-note { bottom: calc(var(--b) + 62px); } #place .pair .chunky { min-height: 46px; } }
+/* The three ways to play, each with a line that says with whom. */
+#card .chunky span { display: grid; line-height: 1.1; text-align: left; }
+#card .chunky small { font-size: 12.5px; font-weight: 500; opacity: .85; }
