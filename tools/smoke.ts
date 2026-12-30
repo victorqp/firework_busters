@@ -73,7 +73,7 @@ if (server) {
   w.dispatchEvent(new w.KeyboardEvent("keyup", { code: "KeyW" }));
   say(`the clock moves (${before} to ${q("clock").textContent})`, before !== q("clock").textContent);
   q("purse").click();
-  say(`standings: ${q("company").textContent}`, q("live-players").children.length === 10);
+  say(`standings: ${q("company").textContent}`, q("live-players").children.length === 1);
   w.document.querySelector("#live [data-close]").click();
   const saved = JSON.parse(w.localStorage.getItem("firework-busters.session"));
   say(`can come back to room ${saved.room}`, Boolean(saved.room) && saved.game === null);
@@ -151,7 +151,7 @@ if (role === "patrol" && G.teleport) {
   check(`task: ${$("task").textContent} | ${$("goal").textContent}`, $("task").textContent.startsWith("Go to") && !$("goal").hidden);
 }
 $("purse").click(); run(0.1);
-check(`standings open, purse shows ${$("money").textContent}`, !$("live").hidden && $("live-players").children.length === 10 && $("money").textContent === `€${me.money}`);
+check(`standings open, purse shows ${$("money").textContent}`, !$("live").hidden && $("live-players").children.length === 1 && $("money").textContent === `€${me.money}`);
 w.document.querySelector("#live [data-close]").click();
 $("pause").click();
 check("the menu opens and stops the clock", !$("menu").hidden && (() => { const l = sim.state.left; run(1); return sim.state.left === l; })());
@@ -160,7 +160,7 @@ w.document.querySelector("#board [data-close]").click(); $("resume").click();
 check("back in the game", $("menu").hidden);
 key("keydown", "KeyM"); run(0.3); check("the map opens", !$("bigmap").hidden); key("keydown", "KeyM");
 sim.state.left = 0.1; run(0.5);
-check(`results: ${$("verdict").textContent} ${$("totals").textContent}`, !$("results").hidden && $("players").children.length === 10);
+check(`results: ${$("verdict").textContent} ${$("totals").textContent}`, !$("results").hidden && $("players").children.length === 1);
 check("the game counts on the leaderboard", JSON.parse(w.localStorage.getItem("firework-busters.scores"))[0].games === 1);
 check(`no errors in ${G.frames} frames`, errors.length === 0);
 if (errors.length) console.log([...new Set(errors)].slice(0, 3).join("\n---\n"));

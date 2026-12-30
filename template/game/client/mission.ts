@@ -197,11 +197,11 @@ export class Mission {
   /** Show the exact amount at once, for when the game stands still. */
   settle() { if (this.shownMoney !== this.me.money) { this.shownMoney = this.me.money; this.purse(); } }
 
-  /** What everybody earned so far and has left. Never where they are. */
+  /** What the people earned so far and have left, without computer players. Never where they are. */
   openLive() {
     const r = this.sim.board();
     this.totals($("live-totals"), r);
-    $("live-players").replaceChildren(...r.players.map((p, i) => {
+    $("live-players").replaceChildren(...r.players.filter((p) => !p.bot).map((p, i) => {
       const tr = document.createElement("tr");
       if (p.id === "me") tr.className = "me";
       for (const text of [String(i + 1), p.name, `€${p.earned}`, `€${p.money}`]) tr.append(Object.assign(document.createElement("td"), { textContent: text }));
@@ -267,7 +267,7 @@ export class Mission {
     this.results();
   }
 
-  /** Final standings; online the next round starts by itself after `next` seconds. */
+  /** Final standings of the people; team totals count computer players too. Online the next round starts by itself after `next` seconds. */
   results(next = 0) {
     const r = this.sim.board();
     $("verdict").textContent = r.winner === null ? "It's a draw" : r.winner === this.me.role ? "Your team wins!" : r.winner === "patrol" ? "The patrol wins" : "The rascals win";
@@ -283,7 +283,7 @@ export class Mission {
       show();
     }
     this.totals($("totals"), r);
-    $("players").replaceChildren(...r.players.map((p, i) => {
+    $("players").replaceChildren(...r.players.filter((p) => !p.bot).map((p, i) => {
       const tr = document.createElement("tr");
       if (p.id === "me") tr.className = "me";
       for (const text of [String(i + 1), p.name, p.role === "patrol" ? "Patrol" : "Rascal", `€${p.earned}`]) tr.append(Object.assign(document.createElement("td"), { textContent: text }));

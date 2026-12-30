@@ -125,7 +125,7 @@ export class OnlineRound implements Round {
   actor(id: string) { return this.state.actors.find((a) => a.id === id)!; }
   nameOf(id: string) { return id === "me" ? "You" : id || "Somebody"; }
   board() {
-    const players = this.rows.map((r, i) => ({ ...blank(r.me ? "me" : `row${i}`, r.role), name: r.name, earned: r.earned, money: r.money }));
+    const players = this.rows.map((r, i) => ({ ...blank(r.me ? "me" : `row${i}`, r.role), name: r.name, bot: r.bot, earned: r.earned, money: r.money }));
     const total = (role: Role) => players.filter((p) => p.role === role).reduce((sum, p) => sum + p.earned, 0), patrol = total("patrol"), rascal = total("rascal");
     return { players, patrol, rascal, winner: patrol === rascal ? null : patrol > rascal ? ("patrol" as const) : ("rascal" as const) };
   }
