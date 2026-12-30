@@ -60,7 +60,11 @@ export function closeTop(): boolean {
 }
 for (const b of document.querySelectorAll<HTMLElement>("[data-open]")) b.onclick = () => { $(b.dataset.open!).hidden = false; };
 for (const b of document.querySelectorAll<HTMLElement>("[data-close]")) b.onclick = () => { closeTop(); };
-for (const s of document.querySelectorAll<HTMLElement>(".sheet")) s.addEventListener("click", (e) => { if (e.target === s) closeTop(); });
+// A tap beside a sheet closes it, but only when the finger also went down there. Otherwise the end of the
+// very tap that opened the sheet would close it again.
+let pressed: EventTarget | null = null;
+addEventListener("pointerdown", (e) => { pressed = e.target; }, true);
+for (const s of document.querySelectorAll<HTMLElement>(".sheet")) s.addEventListener("click", (e) => { if (e.target === s && pressed === s) closeTop(); });
 
 /**
  * Let the phone's back button go one step back inside the game instead of leaving the page.

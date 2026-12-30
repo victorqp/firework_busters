@@ -110,8 +110,14 @@ if (G.teleport) {
     go(sim.state.pickups[0].x, sim.state.pickups[0].y);
     run(0.5);
     check("the dealer offers to sell", !$("act").hidden && $("act").textContent.includes("Buy"));
+    // A tap as phones send it: the click at the end can land on the sheet that has just appeared.
+    const touchAt = (el: any, type: string) => el.dispatchEvent(new w.MouseEvent(type, { bubbles: true, cancelable: true }));
+    touchAt($("act"), "pointerdown"); touchAt($("act"), "pointerup"); touchAt($("act"), "click"); touchAt($("shop"), "click");
+    check("the shop opens with a short tap and stays open", !$("shop").hidden);
+    touchAt($("shop"), "pointerdown"); touchAt($("shop"), "click");
+    check("a tap beside it closes it", $("shop").hidden);
     key("keydown", "KeyE"); key("keyup", "KeyE");
-    check("the shop opens", !$("shop").hidden);
+    check("the shop opens with the keyboard", !$("shop").hidden);
     $("shop").querySelector("[data-kind=small]").click();
     check("fireworks bought", me.carrying === "small" && me.money === 30);
     go(sim.state.spots[0].x, sim.state.spots[0].y);

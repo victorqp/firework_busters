@@ -65,7 +65,12 @@ export class Mission {
       if (this.act === "light") { this.sim.hold("me", true); buzz(20); }
       if (this.act === "catch") this.sim.catch("me");
     }, up = () => this.sim.hold("me", false);
-    button.addEventListener("pointerdown", (e) => { button.setPointerCapture(e.pointerId); down(); });
+    button.addEventListener("pointerdown", (e) => {
+      if (this.act === "buy") return; // opens a sheet, which has to wait for the end of the tap
+      button.setPointerCapture(e.pointerId);
+      down();
+    });
+    button.addEventListener("click", () => { if (this.act === "buy") this.openShop(); });
     for (const end of ["pointerup", "pointercancel", "lostpointercapture"]) button.addEventListener(end, up);
     button.addEventListener("contextmenu", (e) => e.preventDefault());
     addEventListener("keydown", (e) => { if ((e.code === "KeyE" || e.code === "Space") && !e.repeat && !document.querySelector(".sheet:not([hidden])")) { e.preventDefault(); down(); } });
