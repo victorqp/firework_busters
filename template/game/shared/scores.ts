@@ -17,3 +17,15 @@ export function ranking(scores: Score[]): (Score & { place: number })[] {
     return { ...s, place };
   });
 }
+
+/** A round finished in the browser, on its way to the public solo ranking. */
+export interface SoloRound { id: string; key: string; name: string; money: number }
+/**
+ * More than anybody can win in one round. Solo rounds run in the browser, so the server has to take the player's
+ * word for the amount; this and the number of rounds per hour keep made-up scores within what is possible.
+ */
+export const SOLO_MOST = 5000, SOLO_PER_HOUR = 5;
+export function validSolo(r: unknown): r is SoloRound {
+  const v = r as SoloRound, code = (s: unknown) => typeof s === "string" && /^[\w-]{8,64}$/.test(s);
+  return Boolean(v) && typeof v === "object" && code(v.id) && code(v.key) && typeof v.name === "string" && Number.isInteger(v.money) && v.money >= 0 && v.money <= SOLO_MOST;
+}

@@ -18,7 +18,7 @@ import { Scenery, type Mode } from "./scene.ts";
 import { endSession, keepSession, loadSession, type Session } from "./session.ts";
 import { Sound } from "./sound.ts";
 import { Traffic } from "./traffic.ts";
-import { openBoard } from "./board.ts";
+import { openBoard, sendScores } from "./board.ts";
 import { $, buzz, catchBack, choice, cleanName, closeTop, immerse, sheetOpen, isTouch, saveSettings, say, settings, type Quality } from "./ui.ts";
 import { loadWorld, points, type World } from "./world.ts";
 
@@ -73,6 +73,7 @@ function play(world: World, mode: Mode, intro: Intro | null, start: Pt | null, r
   const sound = new Sound();
   sound.mute(!settings.sound);
   sound.unlock();
+  void sendScores(); // solo rounds that were finished without a connection
   // After resuming there was no tap yet, and browsers keep sound off until there is one.
   addEventListener("pointerdown", () => sound.unlock());
   $("start").hidden = true;
@@ -165,7 +166,7 @@ function play(world: World, mode: Mode, intro: Intro | null, start: Pt | null, r
   let riding = false, eye = me.z;
   const bicycle = new Bicycle(mode === "night");
   scenery.scene.add(bicycle.group);
-  const mission = new Mission(gameMapData, scenery.scene, mode, world.shortName, sound,
+  const mission = new Mission(gameMapData, scenery.scene, mode, region, world.shortName, sound,
     online ? { round: online } : resume?.game ? { restore: resume.game } : { role, name: settings.name, centre: { x: me.x, y: me.y }, wish: Boolean(start) }, (at, kind) => { if (!online) fireworksAt(at, kind); }, nearestName);
   if (online) {
     online.onParty = (at, kind, view) => fireworksAt(at, kind, view);
@@ -221,7 +222,7 @@ function play(world: World, mode: Mode, intro: Intro | null, start: Pt | null, r
   $("pause").onclick = () => pause(true);
   $("resume").onclick = () => closeTop();
   $("rules").onclick = () => { guide.hidden = false; };
-  $("ranking").onclick = $("all-time").onclick = () => { void openBoard(region); };
+  $("ranking").onclick = $("all-time").onclick = () => { void openBoard(region, online ? "online" : "solo"); };
   $("invite").onclick = async () => {
     if (!online) return say("Play online to invite others");
     const link = new URL(location.pathname, location.href);

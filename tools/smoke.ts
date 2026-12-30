@@ -41,7 +41,8 @@ if (server) {
 }
 G.Path2D = class { moveTo() {} lineTo() {} closePath() {} };
 const real = globalThis.fetch;
-G.fetch = async (u: string, o?: any) => server ? real(new URL(u, server), o) : (String(u).includes("/api/") ? new Response("[]", { status: 404 }) : String(u).includes("world.json") ? new Response(world) : new Response(JSON.stringify({ response: { docs: [] } })));
+const posted: any[] = [];
+G.fetch = async (u: string, o?: any) => server ? real(new URL(u, server), o) : (String(u).includes("/api/solo") ? (posted.push([u, JSON.parse(o.body)]), Response.json({ ok: true })) : String(u).includes("/api/") ? new Response("[]", { status: 404 }) : String(u).includes("world.json") ? new Response(world) : new Response(JSON.stringify({ response: { docs: [] } })));
 process.on("uncaughtException", (e) => { errors.push(e.stack ?? String(e)); });
 let finished = false;
 process.on("exit", () => { if (!finished) { console.log("FAIL the test stopped early\n" + errors.join("\n")); process.exitCode = 1; } });
@@ -168,6 +169,9 @@ key("keydown", "KeyM"); run(0.3); check("the map opens", !$("bigmap").hidden); k
 sim.state.left = 0.1; run(0.5);
 check(`results: ${$("verdict").textContent} ${$("totals").textContent}`, !$("results").hidden && $("players").children.length === 1);
 check("the game counts on the leaderboard", JSON.parse(w.localStorage.getItem("firework-busters.scores"))[0].games === 1);
+await new Promise((r) => setTimeout(r, 50));
+check(`the round goes to the public solo ranking: ${JSON.stringify(posted.at(-1)?.[1])}`, posted.length === 1 && posted[0][0].includes("region=") && posted[0][1].name === "Tester" && posted[0][1].money === me.earned);
+check("nothing is left to send", w.localStorage.getItem("firework-busters.unsent") === "[]");
 check(`no errors in ${G.frames} frames`, errors.length === 0);
 if (errors.length) console.log([...new Set(errors)].slice(0, 3).join("\n---\n"));
 finished = true;

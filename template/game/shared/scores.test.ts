@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { addGame, ranking } from "./scores.ts";
+import { addGame, ranking, validSolo } from "./scores.ts";
 
 test("games and rewards add up per player", () => {
   let s = addGame([], "Anna", 120);
@@ -12,4 +12,11 @@ test("games and rewards add up per player", () => {
 test("ties share a place and fewer games ranks higher", () => {
   const s = [{ name: "C", games: 2, money: 50 }, { name: "A", games: 1, money: 50 }, { name: "B", games: 1, money: 50 }];
   assert.deepEqual(ranking(s).map((r) => [r.name, r.place]), [["A", 1], ["B", 1], ["C", 3]]);
+});
+
+test("solo rounds are checked before they count", () => {
+  const good = { id: "abcdefgh1", key: "abcdefgh2", name: "Ann", money: 120 };
+  assert.ok(validSolo(good));
+  for (const wrong of [{ money: 1.5 }, { money: -1 }, { money: 5001 }, { money: "9" }, { key: "x" }, { id: "'; drop" }, { name: 3 }]) assert.ok(!validSolo({ ...good, ...wrong }));
+  assert.ok(!validSolo(null) && !validSolo("text"));
 });

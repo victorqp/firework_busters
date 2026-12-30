@@ -52,6 +52,20 @@ check("a second window replaces the first", back.closed && !other.closed);
 const bad = await fetch(`${base}/api/play?room=../../x`);
 check("bad room codes are refused", bad.status === 400);
 check("the leaderboard answers", Array.isArray(await (await fetch(`${base}/api/scores`)).json()));
+const solo = (r: unknown, region = "meerhoven") => fetch(`${base}/api/solo?region=${region}`, { method: "POST", body: JSON.stringify(r) }).then((x) => x.status);
+const round = { id: `round-${id}-1`, key: `solo-${id}-key`, name: "Solo Test", money: 120 };
+check("impossible solo scores are refused", (await solo({ ...round, money: 9e6 })) === 400 && (await solo({ ...round, money: -5 })) === 400 && (await solo({ ...round, name: "<>" })) === 400 && (await solo(null)) === 400);
+check("solo rounds of an unknown region are refused", (await solo(round, "nowhere")) === 400);
+if (/127\.0\.0\.1|localhost/.test(base)) { // leaves a line on the leaderboard, so not on the real one
+  check("a solo round is taken, also when it is sent twice", (await solo(round)) === 200 && (await solo(round)) === 200);
+  const list = await (await fetch(`${base}/api/scores?region=meerhoven&kind=solo`, { headers: { "x-player": round.key } })).json(), mine = list.find((s: any) => s.me);
+  check(`it counts once: ${JSON.stringify(mine)}`, mine?.games === 1 && mine.money === 120);
+  const more: number[] = [];
+  for (let i = 2; i < 8; i++) more.push(await solo({ ...round, id: `round-${id}-${i}` }));
+  check(`too many rounds in an hour are held back: ${more}`, more.join() === "200,200,200,200,429,429");
+  const online = await (await fetch(`${base}/api/scores?region=meerhoven`)).json();
+  check("solo and online stay apart", !online.some((s: any) => s.name === "Solo Test"));
+}
 for (const p of [other, bob]) { p.post({ t: "bye" }); p.ws.close(); }
 await sleep(300);
 process.exit();

@@ -29,7 +29,7 @@ export class Mission {
   private act: "buy" | "light" | "catch" | "" = "";
   private time = 0;
 
-  constructor(map: GameMap, scene: THREE.Scene, mode: Mode, private place: string, private sound: Sound,
+  constructor(map: GameMap, scene: THREE.Scene, mode: Mode, private region: string, private place: string, private sound: Sound,
     setup: { role: Role; name: string; centre: Vec; wish: boolean } | { restore: GameState } | { round: Round },
     private fireworksAt: (at: Vec, kind: Firework) => void, private nameAt: (x: number, y: number) => string) {
     this.sim = "round" in setup ? setup.round : "restore" in setup ? new Sim(map, setup) : new Sim(map, { centre: setup.centre, humans: [{ id: "me", name: setup.name, role: setup.role }] });
@@ -262,7 +262,7 @@ export class Mission {
   }
 
   private finish() {
-    finishGame(this.me.earned);
+    finishGame(this.region, this.me.earned);
     endSession(); // nothing left to come back to
     this.results();
   }

@@ -4,6 +4,7 @@ import { CONFIG } from "../shared/config.ts";
 import { cleanName, type ToClient, type ToServer } from "../shared/protocol.ts";
 import { Room, type Result, type Wire } from "../shared/room.ts";
 import { unpackRules, type RulesFile } from "../shared/rulesfile.ts";
+import { SOLO_PER_HOUR, validSolo, type SoloRound } from "../shared/scores.ts";
 
 interface Env { ASSETS: Fetcher; ROOMS: DurableObjectNamespace<GameRoom>; LOBBY: DurableObjectNamespace<Lobby>; BOARD: DurableObjectNamespace<Board> }
 
@@ -14,7 +15,8 @@ export default {
     const url = new URL(req.url), region = url.searchParams.get("region") ?? CONFIG.defaultRegion;
     if (!REGION.test(region)) return new Response("Unknown region", { status: 400 });
     if (url.pathname === "/api/find") return Response.json({ room: await env.LOBBY.get(env.LOBBY.idFromName(region)).find() });
-    if (url.pathname === "/api/scores") return Response.json(await env.BOARD.get(env.BOARD.idFromName(region)).top(req.headers.get("x-player") ?? ""));
+    if (url.pathname === "/api/scores") return Response.json(await env.BOARD.get(env.BOARD.idFromName(region)).top(req.headers.get("x-player") ?? "", url.searchParams.get("kind") === "solo"));
+    if (url.pathname === "/api/solo") return solo(req, env, region);
     if (url.pathname === "/api/play") {
       const room = (url.searchParams.get("room") ?? "").toLowerCase();
       if (!CODE.test(room)) return new Response("Bad room code", { status: 400 });
@@ -25,6 +27,18 @@ export default {
     return env.ASSETS.fetch(req);
   },
 } satisfies ExportedHandler<Env>;
+
+/** Take in a finished solo round. 4xx other than 429 means: do not send this one again. */
+async function solo(req: Request, env: Env, region: string): Promise<Response> {
+  if (req.method !== "POST") return new Response("Use POST", { status: 405 });
+  if (!(await env.ASSETS.fetch(new Request(`https://assets/${region}/rules.json`, { method: "HEAD" }))).headers.get("content-type")?.includes("json")) return new Response("Unknown region", { status: 400 });
+  const text = await req.text();
+  let round: unknown = null;
+  if (text.length < 500) try { round = JSON.parse(text); } catch { /* refused below */ }
+  if (!validSolo(round) || !cleanName(round.name)) return new Response("Not a valid round", { status: 400 });
+  const taken = await env.BOARD.get(env.BOARD.idFromName(region)).solo(round, req.headers.get("cf-connecting-ip") ?? "");
+  return taken ? Response.json({ ok: true }) : new Response("Too many rounds", { status: 429 });
+}
 
 /** One room of players. Lives as long as somebody is in it. */
 export class GameRoom extends DurableObject<Env> {
@@ -105,16 +119,34 @@ export class Board extends DurableObject<Env> {
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
     ctx.storage.sql.exec("CREATE TABLE IF NOT EXISTS scores (key TEXT PRIMARY KEY, name TEXT NOT NULL, games INTEGER NOT NULL, money INTEGER NOT NULL)");
+    ctx.storage.sql.exec("CREATE TABLE IF NOT EXISTS solo (key TEXT PRIMARY KEY, name TEXT NOT NULL, games INTEGER NOT NULL, money INTEGER NOT NULL)");
+    ctx.storage.sql.exec("CREATE TABLE IF NOT EXISTS solo_rounds (id TEXT PRIMARY KEY, key TEXT NOT NULL, at INTEGER NOT NULL)");
   }
-  record(results: Result[]) {
+  /** Rounds per address in the last hour. Only in memory: addresses are never stored. */
+  private senders = new Map<string, number[]>();
+  record(results: Result[], table: "scores" | "solo" = "scores") {
     for (const r of results) {
       const name = cleanName(r.name);
-      if (name) this.ctx.storage.sql.exec("INSERT INTO scores VALUES (?1, ?2, 1, ?3) ON CONFLICT(key) DO UPDATE SET name = ?2, games = games + 1, money = money + ?3", r.key, name, Math.max(0, Math.round(r.money)));
+      if (name) this.ctx.storage.sql.exec(`INSERT INTO ${table} VALUES (?1, ?2, 1, ?3) ON CONFLICT(key) DO UPDATE SET name = ?2, games = games + 1, money = money + ?3`, r.key, name, Math.max(0, Math.round(r.money)));
     }
   }
+  /** Add a solo round, once even if it is sent again. False when this player or address sent too many. */
+  solo(r: SoloRound, address: string): boolean {
+    const sql = this.ctx.storage.sql, now = Date.now(), hour = now - 3600_000;
+    sql.exec("DELETE FROM solo_rounds WHERE at < ?", now - 30 * 86400_000);
+    if (sql.exec("SELECT 1 FROM solo_rounds WHERE id = ?", r.id).toArray().length) return true;
+    if (sql.exec<{ n: number }>("SELECT COUNT(*) AS n FROM solo_rounds WHERE key = ? AND at > ?", r.key, hour).one().n >= SOLO_PER_HOUR) return false;
+    for (const [a, times] of this.senders) { const recent = times.filter((t) => t > hour); if (recent.length) this.senders.set(a, recent); else this.senders.delete(a); }
+    const sent = this.senders.get(address) ?? [];
+    if (sent.length >= 40) return false;
+    this.senders.set(address, [...sent, now]);
+    sql.exec("INSERT INTO solo_rounds VALUES (?, ?, ?)", r.id, r.key, now);
+    this.record([r], "solo");
+    return true;
+  }
   /** The best hundred. Keys identify players and are never sent out; the asker only learns which row is theirs. */
-  top(key: string) {
-    return this.ctx.storage.sql.exec<{ key: string; name: string; games: number; money: number }>("SELECT * FROM scores ORDER BY money DESC, games ASC LIMIT 100").toArray()
+  top(key: string, solo = false) {
+    return this.ctx.storage.sql.exec<{ key: string; name: string; games: number; money: number }>(`SELECT * FROM ${solo ? "solo" : "scores"} ORDER BY money DESC, games ASC LIMIT 100`).toArray()
       .map((r) => ({ name: r.name, games: r.games, money: r.money, me: Boolean(key) && r.key === key }));
   }
 }
