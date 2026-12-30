@@ -160,14 +160,14 @@ export class Mission {
   /** Point out what changed without an event of its own. */
   private changes() {
     const { me, was } = this, fuse = me.igniting !== null, chaser = this.nearestChase()?.label ?? "", { left } = this.sim.state;
-    if (was.fuse && !fuse && me.carrying && !chaser) headline("The fuse went out", "Stand still at the launch spot and keep holding the button", "bad", 3.5);
+    if (was.fuse && !fuse && me.carrying && !chaser) headline("The fuse went out", "Stand still at the launch spot and keep holding the button", "bad");
     if (me.tired && !was.tired) say("Out of breath! Walk for a moment and you can run again", 4);
     if (was.chased && !chaser && me.penalty <= 0) {
       if (me.role === "patrol") say(`${was.chased} is out of sight. Keep looking`, 4);
-      else if (me.pending) headline("You shook them off!", `Get ${CONFIG.escapeRadius} m away from the fireworks to get your money`, "good", 3.5);
-      else if (me.carrying) headline("You shook them off!", "Now take your fireworks to a launch spot", "good", 3.5);
+      else if (me.pending) headline("You shook them off!", `Get ${CONFIG.escapeRadius} m away from the fireworks to get your money`, "good");
+      else if (me.carrying) headline("You shook them off!", "Now take your fireworks to a launch spot", "good");
     }
-    if (left <= 60 && was.left > 60 && was.left < Infinity) headline("One minute left!", me.role === "rascal" ? "Only money you get away with counts" : "Every catch still counts", "info", 3.5);
+    if (left <= 60 && was.left > 60 && was.left < Infinity) headline("One minute left!", me.role === "rascal" ? "Only money you get away with counts" : "Every catch still counts", "info");
     this.was = { fuse, tired: me.tired, chased: chaser, left };
   }
 
@@ -275,7 +275,7 @@ export class Mission {
       this.sound.coin();
       buzz(40);
       this.pop("i-rocket", "You got away!", `+€${e.amount}`);
-      say("The money is yours. Go to a dealer for the next fireworks", 6);
+      setTimeout(() => headline("The money is yours", "Go to a dealer for the next fireworks: follow the arrow", "good"), 2600);
     } else if (e.type === "caught") {
       if (mine(e.by)) {
         this.sound.fanfare();
@@ -328,6 +328,12 @@ export class Mission {
   private finish() {
     endSession(); // nothing left to come back to
     this.results();
+  }
+
+  /** Who the player is and what comes first. */
+  brief() {
+    if (this.me.role === "rascal") headline("You are a rascal", "Buy fireworks from a dealer: follow the arrow. Stay away from yellow vests", "info", 7);
+    else headline("You are on patrol", "Find rascals: look for a rocket sticking out of a rucksack, then get close and press Catch", "info", 7);
   }
 
   /** Final standings of the people; team totals count computer players too. Online the next round starts by itself after `next` seconds. */

@@ -49,7 +49,7 @@ export function say(text: string, seconds = 5) {
 
 let big = 0;
 /** What just happened, in large letters, and what to do now. For moments nobody should miss. */
-export function headline(title: string, next: string, tone: "good" | "bad" | "info" = "info", seconds = 4) {
+export function headline(title: string, next: string, tone: "good" | "bad" | "info" = "info", seconds = 5) {
   const el = $("headline");
   el.querySelector("b")!.textContent = title;
   el.querySelector("span")!.textContent = next;

@@ -408,14 +408,17 @@ body:not(.touch) #center { top: calc(var(--t) + 156px); width: 230px; }
 #keep .field { margin: 14px 0 6px; }
 #pin-note { min-height: 1.4em; }
 #own-name { min-height: 30px; font-size: 13px; }
-/* What just happened and what to do now. High up, so that the street ahead stays in view. */
-#headline { position: absolute; top: 20%; left: 50%; width: max-content; max-width: min(440px, calc(100% - 32px)); padding: 10px 20px 12px; border-radius: 20px; background: #131c3af0; box-shadow: 0 0 0 2.5px var(--tone, #8fb2ff), 0 12px 34px #000a; text-align: center; opacity: 0; transform: translate(-50%, -14px) scale(.92); transition: opacity .2s, transform .28s cubic-bezier(.2, 1.4, .4, 1); pointer-events: none; }
-#headline.on { opacity: 1; transform: translate(-50%, 0); }
+/* What just happened and what to do now: large in the middle first, then up and out of the way of the street. */
+#headline { position: absolute; top: 15%; left: 50%; width: max-content; max-width: min(460px, calc(100% - 28px)); padding: 12px 22px 14px; border-radius: 22px; background: #131c3af5; box-shadow: 0 0 0 3px var(--tone, #8fb2ff), 0 16px 44px #000c; text-align: center; opacity: 0; transform: translate(-50%, 0); transition: opacity .25s; pointer-events: none; z-index: 3; }
+#headline.on { opacity: 1; animation: headline 2.6s cubic-bezier(.3, 0, .2, 1) backwards; }
+@keyframes headline { 0% { opacity: 0; transform: translate(-50%, 22vh) scale(.6); } 9% { opacity: 1; transform: translate(-50%, 22vh) scale(1.22); } 14%, 76% { transform: translate(-50%, 22vh) scale(1.12); } 100% { transform: translate(-50%, 0); } }
 #headline.bad { --tone: #ff4b3e; } #headline.good { --tone: var(--gold); }
-#headline b { display: block; font-size: 25px; line-height: 1.15; color: var(--tone, #fff); }
-#headline span { display: block; margin-top: 3px; font-size: 16px; line-height: 1.3; font-weight: 600; }
+#headline b { display: block; font-size: 27px; line-height: 1.15; color: var(--tone, #fff); }
+#headline span { display: block; margin-top: 4px; font-size: 17px; line-height: 1.3; font-weight: 600; }
+@media (prefers-reduced-motion: reduce) { #headline.on { animation: none; } }
+@media (max-width: 420px) { #headline { max-width: calc(88% - 20px); } }
 #hud.cinema #headline { display: none; }
-@media (orientation: landscape) and (max-height: 520px) { #headline { top: 12%; } #headline b { font-size: 21px; } #headline span { font-size: 14px; } }
+@media (orientation: landscape) and (max-height: 520px) { #headline { top: 10%; } #headline b { font-size: 21px; } #headline span { font-size: 14px; } }
 /* Who is who, in the rules. */
 .who { list-style: none; padding: 0; display: grid; gap: 9px; }
 .who li { display: grid; grid-template-columns: 58px 1fr; align-items: center; gap: 10px; margin: 0; }

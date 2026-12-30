@@ -190,7 +190,7 @@ function play(world: World, mode: Mode, intro: Intro | null, start: Pt | null, r
     online.onNewRound = () => {
       $("results").hidden = true;
       mission.teamUp();
-      say(mission.me.role === "rascal" ? "A new round! You are a rascal" : "A new round! You are on patrol");
+      mission.brief();
     };
     online.onOver = (_, next) => { document.exitPointerLock?.(); mission.results(next); };
     online.onTrouble = (text, final) => { say(text, final ? 60 : 6); if (final) { endSession(); setTimeout(() => location.reload(), 4000); } };
@@ -278,6 +278,7 @@ function play(world: World, mode: Mode, intro: Intro | null, start: Pt | null, r
   });
   const goal = $("goal"), goalText = goal.querySelector("span")!, goalArrow = goal.querySelector("svg")!, speed = $("speed"), speedText = speed.querySelector("span")!;
   let moved = 0, last = performance.now(), slow = 0, frames = 0, since = 0, zone = "";
+  if (!resume) mission.brief();
   if (!resume) say(isTouch ? `Welcome, ${settings.name}! A little push on the stick walks, a full push runs` : `Welcome, ${settings.name}! Walk with W A S D, hold Shift to run`, 7);
 
   renderer.setAnimationLoop((now) => {
