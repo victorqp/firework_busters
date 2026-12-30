@@ -355,7 +355,17 @@ body:not(.touch) #center { top: calc(var(--t) + 156px); width: 230px; }
 .urgent #goal { box-shadow: 0 0 0 2px var(--hot); animation: ready 1s ease-in-out infinite; transform-origin: left; }
 .urgent #task { background: #a8301ccc; }
 
-/* The way to the leaderboard, in plain sight on the opening screen */
-#top { position: absolute; top: var(--t); right: var(--r); display: flex; align-items: center; gap: 7px; height: 44px; padding: 0 16px 0 11px; border-radius: 22px; font-weight: 700; color: var(--gold-ink); background: linear-gradient(#ffe08a, var(--gold)); box-shadow: inset 0 2px #fff8; transition: opacity .5s, transform .1s; }
-#top:active { transform: scale(.95); }
-#start:not(.menu) #top { opacity: 0; pointer-events: none; visibility: hidden; }
+/* Three links side by side under the big buttons */
+.links { display: grid; grid-template-columns: 1.35fr 1fr 1fr; gap: 2px; }
+#card .links .quiet { min-height: 36px; margin: 0; gap: 5px; font-size: 13.5px; white-space: nowrap; }
+#card .links svg { width: 1.2em; height: 1.2em; }
+.mode small { white-space: nowrap; }
+#roles small { font-size: 11.5px; }
+#go { margin-bottom: 3px; }
+/* On screens that are too low everything stays reachable by scrolling. */
+#start.menu { overflow-y: auto; touch-action: pan-y; justify-content: safe center; align-items: safe center; }
+@media (max-height: 640px) and (orientation: portrait) {
+  #logo h1 { font-size: 42px; } #region { margin-top: 8px; font-size: 14px; }
+  .field { height: 40px; } .mode span { height: 48px; } #go { min-height: 48px; font-size: 21px; }
+  #card { gap: 7px; padding: 12px; } #start { gap: 7px; padding-top: 10px; }
+}

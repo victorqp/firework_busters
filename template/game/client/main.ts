@@ -395,7 +395,6 @@ Promise.all([loadWorld(`./${region}/world.json.gz`, (part) => $("fuse").style.se
   const nickname = $<HTMLInputElement>("nickname");
   nickname.value = settings.name;
   $("help").onclick = () => { $("guide").hidden = false; };
-  $("top").onclick = () => { void openBoard(region); };
   const card = $<HTMLFormElement>("card"), notice = (text: string, bad = false) => { $("notice").textContent = text; $("notice").hidden = !text; $("notice").classList.toggle("bad", bad); };
   // Somebody shared this room.
   const invited = new URLSearchParams(location.search).get("room")?.toLowerCase() ?? "", room = /^(pub-)?[a-z0-9]{4,8}$/.test(invited) ? invited : "";

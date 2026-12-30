@@ -77,7 +77,7 @@ if (server) {
   w.document.querySelector("#live [data-close]").click();
   const saved = JSON.parse(w.localStorage.getItem("firework-busters.session"));
   say(`can come back to room ${saved.room}`, Boolean(saved.room) && saved.game === null);
-  q("top").click(); await wait(0.6);
+  q("ranking").click(); await wait(0.6);
   say(`leaderboard: ${q("scores-note").textContent}`, q("scores-note").textContent.startsWith("Everybody"));
   say("no errors", errors.length === 0);
   if (errors.length) console.log([...new Set(errors)].slice(0, 3).join("\n---\n"));
