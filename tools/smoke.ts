@@ -107,6 +107,10 @@ const go = (x: number, y: number) => { const s = JSON.parse(JSON.stringify(sim.s
 if (G.teleport) {
   for (const a of sim.state.actors) if (a.brain) { a.brain.think = 1e9; a.brain.path = []; a.pos = { x: 5000, y: 5000 }; }
   if (role === "rascal") {
+    const tapMap = (x: number, y: number) => { key("keydown", "KeyM"); run(0.2); for (const t of ["pointerdown", "pointerup"]) $("bigmap").querySelector("canvas").dispatchEvent(new w.MouseEvent(t, { bubbles: true, clientX: x, clientY: y })); key("keydown", "KeyM"); run(0.2); };
+    check(`first the arrow points to a dealer: ${$("goal").textContent}`, $("goal").textContent.includes("Dealer"));
+    tapMap(5, 5);
+    check(`a tap on the map does not change that: ${$("goal").textContent}`, $("goal").textContent.includes("Dealer"));
     go(sim.state.pickups[0].x, sim.state.pickups[0].y);
     run(0.5);
     check("the dealer offers to sell", !$("act").hidden && $("act").textContent.includes("Buy"));
@@ -120,6 +124,8 @@ if (G.teleport) {
     check("the shop opens with the keyboard", !$("shop").hidden);
     $("shop").querySelector("[data-kind=small]").click();
     check("fireworks bought", me.carrying === "small" && me.money === 30);
+    run(0.3);
+    check(`then to a launch spot: ${$("goal").textContent}`, $("goal").textContent.includes("Launch spot"));
     go(sim.state.spots[0].x, sim.state.spots[0].y);
     run(0.5);
     key("keydown", "KeyE"); run(9); key("keyup", "KeyE");

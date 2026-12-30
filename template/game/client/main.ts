@@ -341,7 +341,7 @@ function play(world: World, mode: Mode, intro: Intro | null, start: Pt | null, r
     mini.fillStyle = beam; mini.beginPath(); mini.moveTo(90, 90); mini.arc(90, 90, 62, -Math.PI / 2 - 0.55, -Math.PI / 2 + 0.55); mini.fill();
     mini.lineWidth = 3; mini.lineJoin = "round"; mini.strokeStyle = "#fff"; mini.fillStyle = "#1f3fae";
     mini.beginPath(); mini.moveTo(90, 78); mini.lineTo(99, 100); mini.lineTo(90, 95); mini.lineTo(81, 100); mini.closePath(); mini.stroke(); mini.fill();
-    const targets = big.targets(), shown = big.waypoint ? targets[targets.length - 1] : mission.goal;
+    const targets = big.targets(), shown = big.target(mission.goal);
     for (const t of targets) {
       const spot = onRadar(t.x - me.x, t.y - me.y, controls.yaw, 0.6, 76);
       mini.save();
@@ -363,7 +363,7 @@ function play(world: World, mode: Mode, intro: Intro | null, start: Pt | null, r
       goalArrow.style.transform = `rotate(${onRadar(east, up, controls.yaw, 1, 1).angle}rad)`;
       goal.style.setProperty("--mark", shown.color);
     }
-    if (big.waypoint && Math.hypot(big.waypoint.x - me.x, big.waypoint.y - me.y) < 10) { big.waypoint = null; say("You have arrived"); buzz(40); }
+    if (big.waypoint && Math.hypot(big.waypoint.x - me.x, big.waypoint.y - me.y) < 10) { if (!big.waypoint.label) { say("You have reached your pin"); buzz(40); } big.waypoint = null; }
     big.draw();
     if (party.view !== "full") traffic.update(dt, me);
     scenery.reflect(dt, renderer);

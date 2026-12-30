@@ -5,7 +5,7 @@ import type { Mode } from "./scene.ts";
 /** Everything needed to pick a game up again after the browser dropped the page. */
 export interface Session {
   region: string; mode: Mode; x: number; y: number; z: number; yaw: number; pitch: number; /** A round in this browser, or the room of one on the server. */ game: GameState | null; room: string | null; role: Role;
-  waypoint: { x: number; y: number } | null; saved: number;
+  waypoint: { x: number; y: number; label?: string } | null; saved: number;
 }
 
 const KEY = "firework-busters.session", KEEP = 30 * 60 * 1000;
