@@ -20,6 +20,34 @@ A region is one JSON file in `regions/`. `template/pipeline/make.py` does everyt
 A round takes place within 260 m of a starting point, so smaller areas than that feel cramped.
 Large areas work too: Meerhoven is 5 km² and 2.5 MB.
 
+## The check
+
+`make.py` ends with a check of the new map. You can run it at any time:
+
+```sh
+npm run check                 # all maps
+npm run check -- my-street    # one map
+```
+
+It walks every path and plays dozens of rounds by itself, and complains about, among other things:
+
+- trees, bushes, lamps or fences in the way, things in the water or inside buildings, blocked paths
+- parked cars on top of each other or in a wall
+- dealers and launch spots outside the area or out of reach, or the same spot twice
+- rounds without a chase, being caught without a fair warning, a team that always loses
+- missing heights, a map or game that got too large
+
+A few faults are allowed, because the data has some. The numbers in brackets are metres from the
+middle of the region. If only a street or two is wrong, a slightly different `area` often helps.
+
+When Cloudflare builds the game, the tests and this check run as well. If something fails, the new
+version does not go online and the old one stays. `npm run ready` does the same on your computer.
+
+## Several regions
+
+Every map in `data/regions` appears in the list on the start screen; `defaultRegion` in `config.ts`
+comes first. Nicknames, PINs and the leaderboard are shared by all of them.
+
 ## Real wall colours
 
 With a free [Mapillary](https://www.mapillary.com/dashboard/developers) token, the pipeline

@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
+import { CONFIG } from "./config.ts";
 import { cleanName, sameName } from "./protocol.ts";
 import { addGame, ranking, validSolo } from "./scores.ts";
 
@@ -35,7 +36,7 @@ test("an update cannot wipe the leaderboard", () => {
   assert.equal(config.name, "firework-busters");
   assert.ok(config.durable_objects.bindings.some((b: any) => b.name === "BOARD" && b.class_name === "Board"));
   assert.ok(!config.migrations.some((m: any) => m.deleted_classes || m.renamed_classes));
-  assert.ok(worker.includes("env.BOARD.idFromName(region)"), "found under the same name");
+  assert.ok(!/BOARD\.idFromName\((?!CONFIG\.leaderboard\))/.test(worker) && CONFIG.leaderboard === "meerhoven", "found under the same name");
 });
 
 test("short nicknames are fine, but there has to be a letter or number", () => {

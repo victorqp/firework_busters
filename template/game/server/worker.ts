@@ -15,7 +15,7 @@ export default {
     const url = new URL(req.url), region = url.searchParams.get("region") ?? CONFIG.defaultRegion;
     if (!REGION.test(region)) return new Response("Unknown region", { status: 400 });
     if (url.pathname === "/api/find") return Response.json({ room: await env.LOBBY.get(env.LOBBY.idFromName(region)).find() });
-    if (url.pathname === "/api/scores") return Response.json(await env.BOARD.get(env.BOARD.idFromName(region)).top(req.headers.get("x-player") ?? ""));
+    if (url.pathname === "/api/scores") return Response.json(await env.BOARD.get(env.BOARD.idFromName(CONFIG.leaderboard)).top(req.headers.get("x-player") ?? ""));
     if (url.pathname === "/api/solo") return solo(req, env, region);
     if (url.pathname === "/api/name") return claim(req, env, region);
     if (url.pathname === "/api/pin") return pin(req, env, region);
@@ -39,7 +39,7 @@ async function claim(req: Request, env: Env, region: string): Promise<Response> 
   if (text.length < 300) try { ask = JSON.parse(text); } catch { /* refused below */ }
   const name = cleanName(ask?.name), key = ask?.key;
   if (!name || typeof key !== "string" || !/^[\w-]{8,64}$/.test(key)) return new Response("Not a valid name", { status: 400 });
-  const board = env.BOARD.get(env.BOARD.idFromName(region)), answer = await board.claim(key, name, req.headers.get("cf-connecting-ip") ?? "");
+  const board = env.BOARD.get(env.BOARD.idFromName(CONFIG.leaderboard)), answer = await board.claim(key, name, req.headers.get("cf-connecting-ip") ?? "");
   if (answer === "taken" && typeof ask?.pin === "string") {
     const own = await board.unlock(name, ask.pin);
     return own === "wait" ? new Response("Too many tries", { status: 429 }) : own ? Response.json({ ok: true, key: own }) : new Response("Wrong PIN", { status: 403 });
@@ -56,7 +56,7 @@ async function pin(req: Request, env: Env, region: string): Promise<Response> {
   if (text.length < 300) try { ask = JSON.parse(text); } catch { /* refused below */ }
   const name = cleanName(ask?.name), key = ask?.key;
   if (!name || typeof key !== "string" || !/^[\w-]{8,64}$/.test(key) || typeof ask?.pin !== "string" || !/^\d{4}$/.test(ask.pin)) return new Response("Not a valid PIN", { status: 400 });
-  return (await env.BOARD.get(env.BOARD.idFromName(region)).lock(key, name, ask.pin)) ? Response.json({ ok: true }) : new Response("Not your name", { status: 409 });
+  return (await env.BOARD.get(env.BOARD.idFromName(CONFIG.leaderboard)).lock(key, name, ask.pin)) ? Response.json({ ok: true }) : new Response("Not your name", { status: 409 });
 }
 /** Whether a region exists: the server answers with a page when there is no such file. */
 const known = async (env: Env, region: string) => Boolean((await env.ASSETS.fetch(new Request(`https://assets/${region}/rules.json`, { method: "HEAD" }))).headers.get("content-type")?.includes("json"));
@@ -69,7 +69,7 @@ async function solo(req: Request, env: Env, region: string): Promise<Response> {
   let round: unknown = null;
   if (text.length < 500) try { round = JSON.parse(text); } catch { /* refused below */ }
   if (!validSolo(round) || !cleanName(round.name)) return new Response("Not a valid round", { status: 400 });
-  const taken = await env.BOARD.get(env.BOARD.idFromName(region)).solo(round, req.headers.get("cf-connecting-ip") ?? "");
+  const taken = await env.BOARD.get(env.BOARD.idFromName(CONFIG.leaderboard)).solo(round, req.headers.get("cf-connecting-ip") ?? "");
   return taken ? Response.json({ ok: true }) : new Response("Too many rounds", { status: 429 });
 }
 
@@ -82,7 +82,7 @@ export class GameRoom extends DurableObject<Env> {
     return (this.room ??= (async () => {
       const res = await this.env.ASSETS.fetch(new Request(`https://assets/${region}/rules.json`));
       if (!res.ok) throw new Error(`No rules for ${region}`);
-      const { map, centres } = unpackRules((await res.json()) as RulesFile), board = this.env.BOARD.get(this.env.BOARD.idFromName(region));
+      const { map, centres } = unpackRules((await res.json()) as RulesFile), board = this.env.BOARD.get(this.env.BOARD.idFromName(CONFIG.leaderboard));
       return new Room(code, map, centres, (r) => this.ctx.waitUntil(board.record(r)));
     })().catch((err) => { this.room = null; throw err; }));
   }
@@ -154,7 +154,7 @@ async function scramble(pin: string, salt: string): Promise<string> {
   return [...new Uint8Array(bits)].map((b) => b.toString(16).padStart(2, "0")).join("");
 }
 
-/** Leaderboard shared by everybody in a region. */
+/** Nicknames and leaderboard, shared by everybody in all regions. */
 export class Board extends DurableObject<Env> {
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);

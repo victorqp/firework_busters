@@ -8,6 +8,8 @@ export const CONFIG = {
   sourceUrl: "https://github.com/victorqp/firework_busters",
   /** Region that opens without ?region= in the address: the id of a file in regions/. */
   defaultRegion: "meerhoven",
+  /** Under this name the server keeps nicknames, PINs and the leaderboard, for all regions together. Changing it starts an empty one. */
+  leaderboard: "meerhoven",
   /**
    * Diving from the map to any spot and the fireworks preview, to look at the model. Off in every normal
    * build, because it would be cheating; `npm start` turns it on for solo rounds on your own computer.

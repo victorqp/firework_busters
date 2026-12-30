@@ -21,7 +21,7 @@ import { Sound } from "./sound.ts";
 import { Traffic } from "./traffic.ts";
 import { openBoard, sendScores } from "./board.ts";
 import { $, buzz, catchBack, choice, cleanName, closeTop, immerse, sheetOpen, isTouch, saveSettings, say, settings, type Quality } from "./ui.ts";
-import { loadWorld, points, type World } from "./world.ts";
+import { MAPS, loadWorld, points, type World } from "./world.ts";
 
 const region = new URLSearchParams(location.search).get("region") ?? CONFIG.defaultRegion;
 document.title = CONFIG.title;
@@ -69,6 +69,11 @@ function spawn(world: World, wanted: Pt | null) {
   return snapToWay(target, world.ways.filter((w) => w[0] === "foot" || w[0] === "car").map((w) => points(w[3])));
 }
 
+const TYPED = "firework-busters.typed";
+/** The nickname somebody was typing before choosing another neighbourhood. */
+const typed = () => { try { return sessionStorage.getItem(TYPED); } catch { return null; } };
+/** The start screen of a region. */
+const home = (id: string) => location.pathname + (id === CONFIG.defaultRegion ? "" : `?region=${id}`);
 const OFFLINE = "Online play is not available right now. You can still play solo.";
 /** Send the link to a room. Returns what to tell the player, or nothing when the phone took over. */
 async function share(room: string): Promise<string> {
@@ -259,7 +264,7 @@ function play(world: World, mode: Mode, intro: Intro | null, start: Pt | null, r
   let leaving = false;
   keepSession(() => ({ region, mode, x: me.x, y: me.y, z: me.z, yaw: controls.yaw, pitch: controls.pitch, game: online ? null : mission.sim.state, room: online?.room ?? null, role: mission.me.role, round: mission.id || undefined, waypoint: big.waypoint }), () => leaving || (!online && mission.sim.state.over));
   $("leave").onclick = () => { $("confirm").hidden = false; };
-  $("really").onclick = () => { leaving = true; endSession(); online?.leave(); location.href = location.pathname; };
+  $("really").onclick = () => { leaving = true; endSession(); online?.leave(); location.href = home(region); };
   // Until the missions exist, this button previews the effect 60 m ahead: small, medium, large in turn.
   let preview = 0;
   $("preview").hidden = !CONFIG.testTools || Boolean(online);
@@ -421,6 +426,7 @@ Promise.all([loadWorld(region, (part) => { if (part < 1) fuse(0.12 + part * 0.6,
   clearInterval(tips);
   $("region").textContent = world.name;
   for (const el of document.querySelectorAll(".place")) el.textContent = world.name;
+  for (const el of document.querySelectorAll<HTMLElement>("[data-city]")) el.hidden = el.dataset.city !== world.city;
   // Somebody shared this room. That goes before a game this browser still remembers.
   const invited = new URLSearchParams(location.search).get("room")?.toLowerCase() ?? "", room = /^(pub-)?[a-z0-9]{4,8}$/.test(invited) ? invited : "";
   const last = loadSession(region), saved = room && last?.room !== room ? null : last;
@@ -433,7 +439,15 @@ Promise.all([loadWorld(region, (part) => { if (part < 1) fuse(0.12 + part * 0.6,
   const intro = new Intro(renderer, new Scenery(world, "night"), spawn(world, null), $("start"));
   let start: Pt | null = null, places: PlacePage | null = null;
   const nickname = $<HTMLInputElement>("nickname");
-  nickname.value = settings.name;
+  nickname.value = typed() ?? settings.name;
+  // Another neighbourhood is another map, so the page opens anew with it. Friends are already somewhere.
+  const areas = $<HTMLSelectElement>("areas"), all = Object.entries(MAPS).sort(([a, x], [b, y]) => Number(b === CONFIG.defaultRegion) - Number(a === CONFIG.defaultRegion) || x[2].localeCompare(y[2]));
+  areas.replaceChildren(...all.map(([id, [, , name]]) => Object.assign(document.createElement("option"), { value: id, textContent: name, selected: id === region })));
+  $("area").hidden = all.length < 2 || Boolean(room);
+  areas.onchange = () => {
+    try { sessionStorage.setItem(TYPED, nickname.value); } catch { /* type it again */ }
+    location.href = home(areas.value);
+  };
   $("own-name").hidden = !settings.name;
   $("own-name").onclick = () => { $("pin-name").textContent = settings.name; $("pin-note").textContent = ""; $("keep").hidden = false; $("new-pin").focus(); };
   $<HTMLFormElement>("pin-form").onsubmit = async (e) => {

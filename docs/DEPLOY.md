@@ -38,6 +38,9 @@ If the names differ, the build fails. Change `name` in `wrangler.jsonc` if you w
 Open the address on two devices and choose **Play** on both. You should end up in the
 same room.
 
+Every push is tested first, including every map. That takes a few minutes. When something is wrong the
+build stops and the version that is online stays there; the build log says what to fix.
+
 ## What is free
 
 At the time of writing the free plan includes unlimited page and map downloads, 100,000 requests

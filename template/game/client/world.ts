@@ -9,7 +9,7 @@ export interface Building { id: string; y: number; f: number; o: [number, number
 export interface Style { wall: string; material: Material; base: string | null; baseMaterial: Material | null; frame: string; door: string }
 export interface Chunk { ground: Record<string, number[][][]>; buildings: Building[]; props: Record<string, any[][]>; /** Heights of slopes, see shared/relief.ts. */ relief?: number[] }
 export interface World {
-  id: string; name: string; shortName: string; origin: [number, number]; /** Longitude and latitude of the origin. */ center: [number, number]; chunkSize: number; groundOrder: string[];
+  id: string; name: string; shortName: string; /** City whose own data was used as well, for the credits. */ city?: string; origin: [number, number]; /** Longitude and latitude of the origin. */ center: [number, number]; chunkSize: number; groundOrder: string[];
   outline: number[][]; neighbourhoods: { name: string; rings: number[][] }[];
   /** Street names used by addresses and corner signs. */
   names: string[];
@@ -22,13 +22,14 @@ export interface World {
 }
 
 /** Filled in while building, see vite.config.ts. */
-declare const __MAP_SIZES__: Record<string, [packed: number, unpacked: number]>;
+declare const __MAPS__: Record<string, [packed: number, unpacked: number, name: string]>;
+export const MAPS = typeof __MAPS__ === "undefined" ? {} : __MAPS__;
 
 /** Download and unpack a world. `progress` hears how much is in, from 0 to 1. */
 export async function loadWorld(region: string, progress: (part: number) => void = () => {}): Promise<World> {
   const res = await fetch(`./${region}/world.json.gz`);
   if (!res.ok) throw new Error(`Map download failed (${res.status})`);
-  const data = await collect(res, typeof __MAP_SIZES__ === "undefined" ? undefined : __MAP_SIZES__[region], progress);
+  const data = await collect(res, MAPS[region], progress);
   progress(1);
   // Let the bar set off on its last stretch before unpacking keeps the browser busy.
   await new Promise((r) => setTimeout(r, 60));
@@ -38,14 +39,14 @@ export async function loadWorld(region: string, progress: (part: number) => void
 }
 const zipped = (head: Uint8Array) => head[0] === 0x1f && head[1] === 0x8b;
 
-async function collect(res: Response, sizes: [number, number] = [2.5e6, 9e6], progress: (part: number) => void): Promise<ArrayBuffer> {
+async function collect(res: Response, sizes: [number, number, string] = [2.5e6, 9e6, ""], progress: (part: number) => void): Promise<ArrayBuffer> {
   // Asking for a reader claims the body, so only do that when it is going to be used.
   if (!res.body?.getReader) return res.arrayBuffer();
   const reader = res.body.getReader(), parts: Uint8Array[] = [];
   let got = 0, total = 0;
   for (let r = await reader.read(); !r.done; r = await reader.read()) {
     parts.push(r.value);
-    total ||= sizes[zipped(r.value) ? 0 : 1];
+    total ||= zipped(r.value) ? sizes[0] : sizes[1];
     got += r.value.length;
     progress(Math.min(1, got / total));
   }

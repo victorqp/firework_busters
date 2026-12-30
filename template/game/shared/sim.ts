@@ -291,6 +291,7 @@ export class Sim {
     if (!this.dealerNear(a) || !rules.buyFirework(a, kind)) return false;
     // Somewhere else every time, or it would be running up and down between two places.
     if (!a.bot && !this.state.actors.some((o) => o !== a && !o.bot && o.carrying)) {
+      this.state.used = [...this.state.used, ...this.state.spots].slice(-8);
       this.state.spots = [];
       for (let i = 0; i < CONFIG.launchSpots; i++) this.state.spots.push(this.newSpot(a.pos));
     }
@@ -364,7 +365,7 @@ export class Sim {
       a.launches++;
       a.hold = false;
       const { spots } = this.state, used = spots.findIndex((p) => dist(p, a.pos) < CONFIG.igniteRange);
-      this.state.used = [...this.state.used, { ...a.pos }].slice(-5);
+      this.state.used = [...this.state.used, { ...a.pos }].slice(-8);
       if (used >= 0) { spots.splice(used, 1); spots.push(this.newSpot()); }
       this.alert({ ...a.pos }, "launch");
       this.events.push({ type: "launched", id: a.id, at: { ...a.pos }, kind });

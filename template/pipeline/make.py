@@ -2,12 +2,13 @@
 
 Usage: python template/pipeline/make.py regions/<region>.json
 
-Downloads the open data, builds the world file and samples roof colours. When a
+Downloads the open data, builds the world file, samples roof colours and checks the result. When a
 Mapillary token is available, wall colours are taken from street photos as well.
 Every step keeps what it already has, so it can be stopped and started again.
 """
 import json
 import os
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -40,6 +41,12 @@ def main():
         print("\nNo MAPILLARY_TOKEN: wall colours are guessed from the age of the buildings.")
     step("roofs", region)
     step("build", region)
+    print("\n== check", flush=True)
+    npm = shutil.which("npm")
+    if not npm:
+        print("Node.js was not found. Run `npm run check -- %s` before you put this online." % json.loads(Path(region).read_text())["id"])
+    elif subprocess.run([npm, "run", "--silent", "check", "--", json.loads(Path(region).read_text())["id"]], cwd=ROOT).returncode:
+        raise SystemExit("The map was made, but the check above found something to fix before it goes online.")
     print("\nDone. Run `npm run build` to put the region into the game.")
 
 

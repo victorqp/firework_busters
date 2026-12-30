@@ -27,7 +27,7 @@ w.Element.prototype.setPointerCapture = () => {};
 w.Element.prototype.hasPointerCapture = () => true;
 w.matchMedia = (q: string) => ({ matches: q.includes("coarse") && touch, addEventListener() {} });
 const world = readFileSync(`data/regions/${process.env.REGION ?? "meerhoven"}/world.json.gz`);
-for (const k of ["window", "document", "localStorage", "history", "location", "Event", "HTMLElement", "Element", "getComputedStyle", "FormData", "innerWidth", "innerHeight", "matchMedia"]) Object.defineProperty(G, k, { value: k === "window" ? w : typeof w[k] === "function" && !w[k].prototype ? w[k].bind(w) : w[k], configurable: true, writable: true });
+for (const k of ["window", "document", "localStorage", "sessionStorage", "history", "location", "Event", "HTMLElement", "Element", "getComputedStyle", "FormData", "innerWidth", "innerHeight", "matchMedia"]) Object.defineProperty(G, k, { value: k === "window" ? w : typeof w[k] === "function" && !w[k].prototype ? w[k].bind(w) : w[k], configurable: true, writable: true });
 for (const k of ["addEventListener", "removeEventListener", "dispatchEvent"]) G[k] = w[k].bind(w);
 Object.defineProperty(G, "navigator", { value: { vibrate() {} }, configurable: true });
 G.devicePixelRatio = 2;

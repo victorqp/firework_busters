@@ -100,7 +100,9 @@ Then make it, and go and wreck the peace in your own street:
 npm start
 ```
 
-Open <http://localhost:5173/?region=my-street>, or set `defaultRegion` in
+The first command also checks the result: blocked paths, unreachable places, unfair rounds and more.
+
+Choose your neighbourhood on the start screen, or set `defaultRegion` in
 [`config.ts`](template/game/shared/config.ts). A radius of 300 to 600 m plays well. See
 [docs/REGIONS.md](docs/REGIONS.md) for other kinds of areas, landmarks and real wall colours.
 

@@ -775,7 +775,7 @@ class Builder:
         self.parking()
         print("kept clear:", dict(self.moved))
         world = {
-            "id": self.cfg["id"], "name": self.cfg["name"], "shortName": self.cfg.get("shortName", self.cfg["name"]),
+            "id": self.cfg["id"], "name": self.cfg["name"], "shortName": self.cfg.get("shortName", self.cfg["name"]), "city": self.cfg.get("cityAdapter", ""),
             "origin": self.origin, "center": self.to_rd.transform(*self.origin, direction="INVERSE"), "chunkSize": CHUNK, "groundOrder": GROUND,
             "outline": [self.flat(p.exterior.simplify(1).coords) for p in polygons(self.area)],
             "neighbourhoods": [{"name": n["name"], "rings": [self.flat(p.exterior.simplify(2).coords)
