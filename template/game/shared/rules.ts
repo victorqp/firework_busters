@@ -39,7 +39,7 @@ export function recognises(viewer: Player, target: Player, lineOfSight: boolean)
   if (!lineOfSight) return false;
   const { ally, running, disguised } = CONFIG.recognise;
   const range = viewer.role === target.role ? ally
-    : target.speed > CONFIG.disguiseMaxSpeed ? running : disguised;
+    : target.role === "patrol" || target.speed > CONFIG.disguiseMaxSpeed ? running : disguised; // the patrol wears a uniform
   return distance(viewer.pos, target.pos) <= range;
 }
 

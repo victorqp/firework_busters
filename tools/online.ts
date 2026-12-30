@@ -37,7 +37,7 @@ ann.post({ t: "m", x: x + 200, y, z, s: 5, w: 0 });
 await sleep(200);
 check("teleporting is refused", Boolean(ann.last("put")));
 const strangers = [...ann.got, ...bob.got].filter((m) => m.t === "s").flatMap((m: any) => m.seen).filter((s: any) => !(s[6] & FLAG.known));
-check(`${strangers.length} glimpses of strangers, none with a name or team`, strangers.every((s: any) => s.length === 7 && !(s[6] & FLAG.patrol)));
+check(`${strangers.length} glimpses of strangers, none with a name`, strangers.every((s: any) => s.length === 7));
 const left = ann.last("s")!.left;
 await sleep(2000);
 const gone = left - ann.last("s")!.left;

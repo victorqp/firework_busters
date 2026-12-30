@@ -41,6 +41,13 @@ const PARTS = {
   hat: join(dye(new THREE.SphereGeometry(1, 14, 8, 0, Math.PI * 2, 0, Math.PI * 0.52).scale(0.107, 0.125, 0.097).rotateZ(0.14).translate(0, 1.672, 0)), dye(new THREE.TorusGeometry(0.098, 0.017, 6, 16).rotateX(Math.PI / 2).scale(1.05, 1, 0.94).rotateZ(0.14).translate(0.002, 1.68, 0), "#d8d8d8"), dye(ball(0.03, 0.03, 0.03, -0.018, 1.805, 0, 8), "#f4f4f4")),
   vest: dye(turned([[0.186, 0.93], [0.174, 1.03], [0.182, 1.16], [0.203, 1.29], [0.196, 1.375], [0.13, 1.435]], 0.79)),
   bands: join(...[1.0, 1.2].map((y) => dye(new THREE.CylinderGeometry(y > 1.1 ? 0.2 : 0.186, y > 1.1 ? 0.196 : 0.186, 0.045, 16, 1, true).scale(0.81, 1, 1.01).translate(0, y, 0)))),
+  safety: dye(turned([[0.186, 0.93], [0.174, 1.03], [0.182, 1.16], [0.203, 1.29], [0.196, 1.375], [0.13, 1.435]], 0.79)),
+  // Peaked cap with a badge, a chequered band and a blue light on the shoulder.
+  cap: join(dye(new THREE.CylinderGeometry(0.128, 0.104, 0.055, 16).scale(1.05, 1, 0.95).rotateZ(-0.08).translate(0, 1.79, 0)), dye(new THREE.CylinderGeometry(0.104, 0.106, 0.05, 16).scale(1.03, 1, 0.94).translate(0, 1.742, 0), "#f4f4f4"), dye(new THREE.CylinderGeometry(0.075, 0.075, 0.012, 14, 1, false, 0, Math.PI).scale(1.1, 1, 1.15).rotateZ(-0.25).translate(0.085, 1.712, 0), "#20242c"), dye(ball(0.012, 0.02, 0.018, 0.118, 1.775, 0, 8), "#ffe08a")),
+  checks: join(...Array.from({ length: 16 }, (_, i) => { const a = (i / 16) * Math.PI * 2; return dye(new THREE.BoxGeometry(0.01, 0.05, 0.04).translate(0.207, 0, 0).rotateY(a).scale(0.81, 1, 1.01).translate(0, i % 2 ? 1.075 : 1.125, 0)); })),
+  light: dye(ball(0.034, 0.036, 0.034, 0, 1.475, 0.15, 8)),
+  rucksack: join(dye(ball(0.105, 0.2, 0.135, -0.2, 1.2, 0, 12)), dye(ball(0.06, 0.09, 0.1, -0.29, 1.12, 0, 10), "#d0d0d0"), ...[1, -1].map((s) => dye(new THREE.TorusGeometry(0.15, 0.014, 5, 12, Math.PI).rotateY(Math.PI).scale(1.05, 1.2, 1).translate(-0.02, 1.24, s * 0.105), "#b0b0b0"))),
+  rocket: join(dye(new THREE.CylinderGeometry(0.036, 0.036, 0.24, 10).rotateZ(0.12).translate(-0.225, 1.52, 0.03), "#ff3b2f"), dye(new THREE.ConeGeometry(0.05, 0.11, 10).rotateZ(0.12).translate(-0.246, 1.69, 0.03), "#ffd24f"), dye(new THREE.CylinderGeometry(0.03, 0.03, 0.2, 9).rotateZ(-0.05).translate(-0.215, 1.46, -0.055), "#3f8cff"), dye(new THREE.ConeGeometry(0.042, 0.09, 9).rotateZ(-0.05).translate(-0.208, 1.6, -0.055), "#ffffff")),
   torch: dye(ball(0.018, 0.018, 0.024, 0.11, 1.715, 0, 8)),
   bike: join(...[0.52, -0.52].flatMap((x) => [dye(new THREE.TorusGeometry(0.33, 0.02, 5, 22).translate(x, 0.35, 0)), ...[0, 1, 2, 3].map((i) => dye(new THREE.CylinderGeometry(0.003, 0.003, 0.64, 3).rotateZ((i * Math.PI) / 4).translate(x, 0.35, 0), "#c8ccd0"))]),
     ...([[-0.52, 0.35, -0.12, 0.34], [-0.12, 0.34, 0.4, 0.78], [-0.12, 0.34, -0.26, 0.86], [-0.26, 0.76, 0.38, 0.86], [-0.52, 0.35, -0.26, 0.76], [0.52, 0.35, 0.36, 1.02]] as const).map(([ax, ay, bx, by]) => dye(new THREE.CylinderGeometry(0.016, 0.016, Math.hypot(bx - ax, by - ay), 6).rotateZ(Math.atan2(by - ay, bx - ax) - Math.PI / 2).translate((ax + bx) / 2, (ay + by) / 2, 0), "#e8e8e8")),
@@ -56,11 +63,12 @@ const PARTS = {
 type Part = keyof typeof PARTS;
 const TWICE: Part[] = ["upper", "fore", "thigh", "shin"];
 
-export type Look = "walk" | "run" | "dog" | "vest";
+export type Look = "walk" | "run" | "dog" | "vest" | "patrol";
 export interface Pose {
   x: number; y: number; z: number; /** Direction they face, 0 is east. */ heading: number;
-  speed: number; phase: number; /** Number that decides about hair, skin and clothes. */ seed: number; coat: THREE.Color; look: Look; bike: boolean; crouch: boolean;
+  speed: number; phase: number; /** Number that decides about hair, skin and clothes. */ seed: number; coat: THREE.Color; look: Look; bike: boolean; crouch: boolean; /** Carries fireworks in a rucksack. */ pack?: boolean;
 }
+const PACK = new THREE.Color("#3a4a3a");
 const pick = (from: THREE.Color[], seed: number, k: number) => from[Math.floor(Math.abs(Math.sin(seed * 12.9898 + k * 78.233) * 43758.5453) % 1 * from.length)];
 const chance = (seed: number, k: number) => Math.abs(Math.sin(seed * 39.346 + k * 11.135) * 24634.6345) % 1;
 
@@ -80,6 +88,8 @@ export class People {
     const special: Partial<Record<Part, THREE.Material>> = {
       vest: new THREE.MeshLambertMaterial({ color: "#e4ee2e", side: THREE.DoubleSide, ...(night ? { emissive: "#6a7010" } : {}) }),
       bands: new THREE.MeshLambertMaterial({ color: "#dfe4e8", side: THREE.DoubleSide, ...(night ? { emissive: "#9aa2a8" } : {}) }),
+      safety: new THREE.MeshLambertMaterial({ color: "#f07a22", side: THREE.DoubleSide, ...(night ? { emissive: "#6a2c08" } : {}) }),
+      checks: glow("#2456d8"), light: glow("#3f7dff"), rocket: new THREE.MeshLambertMaterial({ vertexColors: true, ...(night ? { emissive: "#5a4038" } : {}) }),
       torch: glow(night ? "#ffffff" : "#777d84"), collar: glow(night ? "#5dff7a" : "#b3202a"), lead: new THREE.MeshLambertMaterial({ color: "#3a3230" }),
     };
     for (const part of Object.keys(PARTS) as Part[]) {
@@ -121,10 +131,17 @@ export class People {
     this.body.copy(this.base).multiply(this.t.makeRotationZ(-lean).setPosition(0, 0.9 + drop, 0)).multiply(this.t.makeTranslation(0, -0.9, 0));
     this.put("jacket", this.body, p.coat);
     this.put("head", this.body, pick(SKINS, seed, 2));
-    const top = p.look === "run" ? 0.9 : chance(seed, 3);
-    if (top < 0.42) this.put("hat", this.body, pick(HATS, seed, 4)); else this.put(chance(seed, 5) < 0.45 ? "long" : "hair", this.body, pick(HAIR, seed, 6));
-    if (p.look === "vest") this.put("vest", this.body);
-    if (p.look === "vest" || p.look === "run") this.put("bands", this.body);
+    const top = p.look === "run" ? 0.9 : chance(seed, 3), patrol = p.look === "patrol";
+    if (patrol) { this.put("cap", this.body, p.coat); this.put(chance(seed, 5) < 0.45 ? "long" : "hair", this.body, pick(HAIR, seed, 6)); }
+    else if (top < 0.42) this.put("hat", this.body, pick(HATS, seed, 4)); else this.put(chance(seed, 5) < 0.45 ? "long" : "hair", this.body, pick(HAIR, seed, 6));
+    if (patrol) {
+      this.put("vest", this.body);
+      this.put("checks", this.body);
+      if (Math.sin(performance.now() / 160 + seed) > 0) this.put("light", this.body); // blinks
+    }
+    if (p.pack) { this.put("rucksack", this.body, PACK); this.put("rocket", this.body); }
+    if (p.look === "vest") this.put("safety", this.body);
+    if (p.look === "vest" || patrol || p.look === "run") this.put("bands", this.body);
     if (p.look === "run") this.put("torch", this.body);
     const trousers = pick(TROUSERS, seed, 7);
     for (const s of [1, -1]) {

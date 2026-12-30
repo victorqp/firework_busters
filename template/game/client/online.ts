@@ -4,7 +4,7 @@ import { distance, newPlayer, priceFor, type Role, type Vec } from "../shared/ru
 import type { Actor, GameEvent, GameState, Sim } from "../shared/sim.ts";
 
 /** What a round offers to the screen, whether it runs in this browser or on a server. */
-export type Round = Pick<Sim, "state" | "actor" | "nameOf" | "board" | "sees" | "suspects" | "topSpeed" | "dealerNear" | "spotNear" | "catchable" | "tracked" | "mates" | "move" | "buy" | "hold" | "bike" | "catch" | "tick">;
+export type Round = Pick<Sim, "state" | "actor" | "nameOf" | "board" | "sees" | "suspects" | "topSpeed" | "dealerNear" | "spotNear" | "catchable" | "tracked" | "mates" | "uniform" | "rucksack" | "move" | "buy" | "hold" | "bike" | "catch" | "tick">;
 
 export interface Waiting { name: string; role: Role; me: boolean }
 
@@ -63,7 +63,7 @@ export class OnlineRound implements Round {
   private chase: Actor[] = [];
   private team: { name: string; x: number; y: number }[] = [];
   private events: GameEvent[] = [];
-  private known = new Map<string, { seen: boolean; loaded: boolean }>();
+  private known = new Map<string, { seen: boolean; loaded: boolean; uniform: boolean; pack: boolean }>();
   private ws: WebSocket | null = null;
   private wait = 0;
   private sent = "";
@@ -141,7 +141,7 @@ export class OnlineRound implements Round {
         if (!a) s.actors.push((a = blank(id, this.me.role)));
         Object.assign(a, { pos: { x, y }, z, yaw, speed, onBike: Boolean(flags & FLAG.bike), igniting: flags & FLAG.crouch ? 1 : null });
         if (seen) { a.name = name ?? a.name; a.role = flags & FLAG.patrol ? "patrol" : "rascal"; }
-        this.known.set(id, { seen, loaded: Boolean(flags & FLAG.loaded) });
+        this.known.set(id, { seen, loaded: Boolean(flags & FLAG.loaded), uniform: Boolean(flags & FLAG.patrol), pack: Boolean(flags & FLAG.pack) });
       }
       s.actors = s.actors.filter((a) => a === this.me || here.has(a.id));
     } else if (m.t === "places") Object.assign(s, { pickups: m.pickups, spots: m.spots, alerts: m.alerts });
@@ -158,6 +158,8 @@ export class OnlineRound implements Round {
 
   tracked() { return this.chase; }
   mates() { return this.team; }
+  uniform(a: Actor) { return Boolean(this.known.get(a.id)?.uniform); }
+  rucksack(a: Actor) { return Boolean(this.known.get(a.id)?.pack); }
   actor(id: string) { return this.state.actors.find((a) => a.id === id)!; }
   nameOf(id: string) { return id === "me" ? "You" : id || "Somebody"; }
   board() {

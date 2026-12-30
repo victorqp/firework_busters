@@ -7,6 +7,8 @@ const STEP = 0.6, HEADROOM = 1.9, CELL = 10;
 /** The ground, level apart from hills and ditches, plus raised paths, so one can be on a bridge or underneath it. */
 export class Surface {
   private cells = new Map<string, DeckSegment[]>();
+  /** Water that stops people, set by whoever knows the map. */
+  wet: (x: number, y: number) => boolean = () => false;
 
   constructor(decks: DeckSegment[], readonly ground: (x: number, y: number) => number = () => 0) {
     for (const d of decks) {
@@ -37,14 +39,19 @@ export class Surface {
   /** Whether a raised path runs over this place. */
   raised(x: number, y: number) { return this.height(x, y, 100)! > this.ground(x, y) + 0.01; }
 
-  /** Move by (dx, dy), sliding along railings: nobody falls off a high deck. */
-  move(p: Mover, dx: number, dy: number): void {
+  /** Move by (dx, dy), sliding along railings and banks: nobody falls off a high deck or walks on water. True when water was in the way. */
+  move(p: Mover, dx: number, dy: number): boolean {
+    // Whoever is in the water for whatever reason can always get out.
+    const swim = this.wet(p.x, p.y);
+    let bank = false;
     for (const [mx, my] of [[dx, dy], [dx, 0], [0, dy]]) {
       if (!mx && !my) continue;
       const h = this.height(p.x + mx, p.y + my, p.z);
       if (h === null || p.z - h > STEP + 0.1) continue;
+      if (!swim && h <= this.ground(p.x + mx, p.y + my) + 0.3 && this.wet(p.x + mx, p.y + my)) { bank = true; continue; }
       p.x += mx; p.y += my; p.z = h;
-      return;
+      return bank;
     }
+    return bank;
   }
 }

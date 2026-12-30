@@ -42,6 +42,10 @@ export const CONFIG = {
   boredom: { patrol: { first: 35, later: 100 }, rascal: { first: 35, later: 240 } },
   /** How far from a player the bots around them start, and the share of the other team and of their own that does. */
   nearby: { from: 65, to: 140, foes: 0.45, pals: 0.4 },
+  /** Seconds between being found out by a bot and the bot starting to run, so that there is a chance to get away. */
+  headStart: 2.2,
+  /** From how far a bot that was sent to a rascal shouts out. */
+  shoutRange: 24,
   catchRange: 1,
   catchReward: 50,
   falseCatchFine: 10,

@@ -17,7 +17,7 @@ export function toRules(world: World): RulesFile {
     for (const [rings] of props.wall ?? []) ring((rings as unknown as number[][])[0]);
     for (const [kind, , rings] of props.shrub ?? []) if ((kind as unknown as string) === "hedge") ring((rings as unknown as number[][])[0]);
   }
-  const water = Object.values(world.chunks).flatMap((c) => (c.ground.water ?? []).map((rings) => rings[0]));
+  const water = Object.values(world.chunks).flatMap((c) => c.ground.water ?? []);
   // Rounds start in the middle of the homes of a neighbourhood.
   const homes = Object.values(world.chunks).flatMap((c) => c.buildings).filter((b) => b.n).map((b) => [b.o[0] / 100, b.o[1] / 100] as Pt);
   const centres = world.neighbourhoods.map((n) => homes.filter((h) => insideRing(h, points(n.rings[0])))).filter((h) => h.length > 150)

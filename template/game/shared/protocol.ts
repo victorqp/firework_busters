@@ -18,7 +18,7 @@ export interface OwnState {
 }
 /** Somebody in view: number, x, y, z, yaw, speed, flags, and a name once recognised. */
 export type Seen = [number, number, number, number, number, number, number, string?];
-export const FLAG = { bike: 1, crouch: 2, known: 4, loaded: 8, patrol: 16 } as const;
+export const FLAG = { bike: 1, crouch: 2, known: 4, loaded: 8, patrol: 16, pack: 32 } as const;
 export interface Row { name: string; role: Role; earned: number; money: number; me: boolean; bot: boolean }
 
 export type ToClient =

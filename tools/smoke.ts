@@ -158,6 +158,8 @@ if (G.teleport) {
     check(`reward paid out: €${me.money}`, me.money === 90 && me.earned === 60);
   } else {
     const r = sim.state.actors.find((a: any) => a.role === "rascal");
+    r.pos = { x: me.pos.x + 0.6, y: me.pos.y }; run(0.4);
+    check(`without proof the button says so: ${$("act").textContent}`, $("act").textContent.includes("No proof") && !$("act").classList.contains("ready"));
     r.carrying = "large";
     r.pos = { x: me.pos.x + 0.6, y: me.pos.y };
     run(0.4);
@@ -174,7 +176,7 @@ if (role === "patrol" && G.teleport) {
   G.teleport(sim.state.spots[0].x + 150, sim.state.spots[0].y);
   run(0.3); check("the celebration comes first", $("hud").classList.contains("cinema"));
   run(6);
-  check(`then the order: ${$("hint").textContent}`, $("hint").textContent.includes("catch who lit them") && $("hint").classList.contains("on"));
+  check(`then the order: ${$("headline").textContent}`, $("headline").textContent.includes("catch whoever is running") && $("headline").classList.contains("on"));
   check(`task: ${$("task").textContent} | ${$("goal").textContent}`, $("task").textContent.startsWith("Go to") && !$("goal").hidden);
 }
 $("purse").click(); run(0.1);

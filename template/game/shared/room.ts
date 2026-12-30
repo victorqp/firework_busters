@@ -201,10 +201,11 @@ export class Room {
     for (const a of s.actors) {
       const d = Math.hypot(a.pos.x - me.pos.x, a.pos.y - me.pos.y);
       if (a === me || d > 180 || (d > 12 && !sim.inView(me, a))) continue;
+      // Uniforms and rucksacks are there for all to see; who a passer-by is, is not.
       // Numbers are dealt out per viewer, so they say nothing about who somebody is.
       if (!m.alias.has(a.id)) m.alias.set(a.id, m.alias.size + 1);
       const known = sim.sees(me, a), loaded = sim.suspects(me, a) || (known && a.role === me.role && Boolean(a.carrying));
-      const flags = (a.onBike ? FLAG.bike : 0) | (a.igniting !== null ? FLAG.crouch : 0) | (known ? FLAG.known : 0) | (loaded ? FLAG.loaded : 0) | (known && a.role === "patrol" ? FLAG.patrol : 0);
+      const flags = (a.onBike ? FLAG.bike : 0) | (a.igniting !== null ? FLAG.crouch : 0) | (known ? FLAG.known : 0) | (loaded ? FLAG.loaded : 0) | (a.role === "patrol" ? FLAG.patrol : 0) | (a.carrying ? FLAG.pack : 0);
       const row: Seen = [m.alias.get(a.id)!, round2(a.pos.x), round2(a.pos.y), round1(a.z), round2(a.yaw % (Math.PI * 2)), round1(a.speed), flags];
       if (known) row.push(a.name);
       seen.push(row);

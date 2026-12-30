@@ -28,7 +28,7 @@ document.title = CONFIG.title;
 if (isTouch) document.body.classList.add("touch");
 // The title is in the page itself, to be there before the program is; this only matters when it was renamed.
 if ($("start").querySelector("h1")!.textContent !== CONFIG.title.replaceAll(" ", "")) $("start").querySelector("h1")!.replaceChildren(...CONFIG.title.split(" ").map((word) => Object.assign(document.createElement("span"), { textContent: word })));
-const TIPS = ["Walk to blend in. Running gives you away.", "Everybody sees where fireworks go off.", "Rascals tire sooner than the patrol.", "A bike is fast, but you cannot light or catch from it.", "The more festive the house, the easier to find it again."];
+const TIPS = ["Walk to blend in. Running gives you away.", "A rocket sticking out of a rucksack? That is a rascal.", "Yellow vest, cap and blue light: that is the patrol.", "Everybody sees where fireworks go off.", "Rascals tire sooner than the patrol.", "A bike is fast, but you cannot light or catch from it.", "The more festive the house, the easier to find it again."];
 let tip = Math.floor(Math.random() * TIPS.length);
 const nextTip = () => { $("tip").textContent = TIPS[tip++ % TIPS.length]; };
 if (/^https:\/\/github\.com\/[\w.-]+(\/[\w.-]+)?$/.test(CONFIG.sourceUrl)) {
@@ -179,7 +179,7 @@ function play(world: World, mode: Mode, intro: Intro | null, start: Pt | null, r
   };
   // Phones may take the graphics memory back while the game is in the background.
   view.addEventListener("webglcontextlost", (e) => { e.preventDefault(); location.reload(); });
-  let riding = false, eye = me.z;
+  let riding = false, eye = me.z, shore = -1e9;
   const bicycle = new Bicycle(mode === "night");
   scenery.scene.add(bicycle.group);
   const mission = new Mission(gameMapData, scenery.scene, mode, region, world.shortName, sound,
@@ -296,7 +296,8 @@ function play(world: World, mode: Mode, intro: Intro | null, start: Pt | null, r
     // Small steps, so a runner cannot pass through a wall on a slow device.
     const steps = Math.max(1, Math.ceil((input.speed * dt) / 0.2));
     for (let i = 0; i < steps; i++) {
-      surface.move(me, ((input.x * cos - input.y * sin) * input.speed * dt) / steps, ((input.x * sin + input.y * cos) * input.speed * dt) / steps);
+      const bank = surface.move(me, ((input.x * cos - input.y * sin) * input.speed * dt) / steps, ((input.x * sin + input.y * cos) * input.speed * dt) / steps);
+      if (bank && now - shore > 6000) { shore = now; say("You cannot walk through water. Look for a bridge", 4); }
       if (me.z - surface.ground(me.x, me.y) < 1.5) scenery.obstacles.resolve(me, 0.35);
     }
     moved += input.speed * dt;

@@ -9,7 +9,7 @@ import { Crew } from "./crew.ts";
 import type { Mode } from "./scene.ts";
 import { endSession } from "./session.ts";
 import type { Sound } from "./sound.ts";
-import { $, buzz, say } from "./ui.ts";
+import { $, buzz, say, headline } from "./ui.ts";
 
 const GOLD = "#e8930c", VIOLET = "#7a3fd1", ORANGE = "#ff6a2a", RED = "#ff2f3c", BLUE = "#1f7fe0";
 
@@ -27,7 +27,7 @@ export class Mission {
   private readonly crew: Crew;
   private readonly beacons: { mesh: THREE.Group; kind: "pickup" | "spot"; i: number }[] = [];
   /** Said once the celebration is over; nobody reads during it. */
-  private afterwards = "";
+  private afterwards: [title: string, next: string] | null = null;
   private slow = 0;
   private dealers = "";
   private shownMoney = NaN;
@@ -88,7 +88,7 @@ export class Mission {
       $("shop").hidden = true;
       $("shop").dispatchEvent(new Event("closed"));
       this.sound.coin();
-      say("Now take them to a launch spot. Don't run past the patrol!");
+      headline("Fireworks bought", "Take them to a launch spot: follow the arrow. Walk when you see patrol", "good");
     };
   }
 
@@ -111,7 +111,7 @@ export class Mission {
 
   update(dt: number, where: { x: number; y: number; z: number }, speed: number, yaw: number, camera: THREE.Camera) {
     this.time += dt;
-    if (this.afterwards) { say(this.afterwards, 9); buzz(40); this.afterwards = ""; }
+    if (this.afterwards) { headline(...this.afterwards, "info", 6); buzz(40); this.afterwards = null; }
     this.sim.move("me", where.x, where.y, where.z, speed, yaw);
     for (const e of this.sim.tick(dt)) this.happened(e);
     this.keep();
@@ -136,10 +136,16 @@ export class Mission {
   /** What to do now. The patrol also gets told what a launch or tip-off means for them. */
   private orders(): string {
     const { me, sim } = this, chase = this.nearestChase();
+    if (me.role === "rascal" && !chase && me.penalty <= 0 && !me.pending) {
+      if (me.carrying && sim.spotNear(me)) return me.onBike ? "You are there. Get off your bike" : me.igniting !== null ? "Keep holding, and stand still!" : `You are there. Stand still and hold the button for ${CONFIG.fireworks[me.carrying].igniteSeconds} s`;
+      if (!me.carrying && sim.dealerNear(me)) return "This is the dealer. Press Buy";
+    }
     if (chase && me.role === "rascal") return me.pending ? `${chase.label} is after you! ${nextStep(me)}` : `${chase.label} is after you! Get ${CONFIG.chaseRange} m away`;
     if (me.role !== "patrol" || me.penalty > 0) return nextStep(me);
+    const by = sim.catchable(me), reached = by && sim.sees(me, by) && !sim.rucksack(by) && !sim.suspects(me, by) ? by : null;
     const near = sim.state.actors.filter((a) => a !== me && sim.suspects(me, a)).sort((a, b) => distance(a.pos, me.pos) - distance(b.pos, me.pos))[0];
     if (near) return me.onBike ? `There is ${near.name}! Get off your bike to catch them` : `That is ${near.name}, a rascal! Get right up to them and press Catch`;
+    if (reached) return `${reached.name} is a rascal but has no fireworks now. Wait for proof, a mistake costs €${CONFIG.falseCatchFine}`;
     if (chase) return `${chase.label} is ${Math.round(distance(chase, me.pos))} m away. Follow the red dot on the map`;
     const alert = this.alert();
     if (!alert) return nextStep(me);
@@ -149,6 +155,21 @@ export class Mission {
   }
   private nearestChase() { return this.chase.length ? this.chase.reduce((a, b) => (distance(a, this.me.pos) <= distance(b, this.me.pos) ? a : b)) : null; }
   private alert() { const { alerts } = this.sim.state; return alerts.length ? alerts[alerts.length - 1] : null; }
+
+  private was = { fuse: false, tired: false, chased: "", left: Infinity };
+  /** Point out what changed without an event of its own. */
+  private changes() {
+    const { me, was } = this, fuse = me.igniting !== null, chaser = this.nearestChase()?.label ?? "", { left } = this.sim.state;
+    if (was.fuse && !fuse && me.carrying && !chaser) headline("The fuse went out", "Stand still at the launch spot and keep holding the button", "bad", 3.5);
+    if (me.tired && !was.tired) say("Out of breath! Walk for a moment and you can run again", 4);
+    if (was.chased && !chaser && me.penalty <= 0) {
+      if (me.role === "patrol") say(`${was.chased} is out of sight. Keep looking`, 4);
+      else if (me.pending) headline("You shook them off!", `Get ${CONFIG.escapeRadius} m away from the fireworks to get your money`, "good", 3.5);
+      else if (me.carrying) headline("You shook them off!", "Now take your fireworks to a launch spot", "good", 3.5);
+    }
+    if (left <= 60 && was.left > 60 && was.left < Infinity) headline("One minute left!", me.role === "rascal" ? "Only money you get away with counts" : "Every catch still counts", "info", 3.5);
+    this.was = { fuse, tired: me.tired, chased: chaser, left };
+  }
 
   private refresh() {
     const { me, sim } = this, s = sim.state, set = (id: string, text: string) => { if ($(id).textContent !== text) $(id).textContent = text; };
@@ -161,13 +182,15 @@ export class Mission {
     $("stamina").style.setProperty("--left", String(me.stamina));
     $("stamina").classList.toggle("tired", me.tired);
 
+    // Whether whoever is in reach has fireworks or has just lit them; null with nobody there.
+    const reach = me.role === "patrol" ? sim.catchable(me) : null, proof = reach ? sim.rucksack(reach) || sim.suspects(me, reach) : null;
     let act: Mission["act"] = "", label = "";
     if (me.penalty > 0) act = "";
-    else if (me.role === "patrol") { act = "catch"; label = me.onBike ? "Get off first" : "Catch"; }
+    else if (me.role === "patrol") { act = "catch"; label = me.onBike ? "Get off first" : proof === false ? "No proof" : "Catch"; }
     else if (!me.carrying && !me.pending && sim.dealerNear(me)) { act = "buy"; label = "Buy"; }
     else if (me.carrying && sim.spotNear(me)) { act = "light"; label = me.onBike ? "Get off first" : me.igniting !== null ? "Keep holding" : "Hold to light"; }
     this.act = act;
-    const button = $("act"), ready = act === "catch" ? !me.onBike && Boolean(sim.catchable(me)) : Boolean(act) && !me.onBike;
+    const button = $("act"), ready = act === "catch" ? !me.onBike && proof === true : Boolean(act) && !me.onBike;
     button.hidden = !act;
     button.classList.toggle("ready", ready);
     button.querySelector("use")!.setAttribute("href", act === "catch" ? "#i-badge" : act === "buy" ? "#i-bag" : "#i-spark");
@@ -176,6 +199,7 @@ export class Mission {
     this.markers = s.alerts.filter((a) => a.kind === "report" && me.role === "patrol").map((a) => ({ ...a.at, color: ORANGE, label: "Tip-off" }));
     this.goal = null;
     $("center").classList.toggle("urgent", me.role === "patrol" && s.alerts.length > 0);
+    this.changes();
     // Say so when a dealer has moved on.
     const now = JSON.stringify(s.pickups), moved = this.dealers && now !== this.dealers ? s.pickups.find((p) => !this.dealers.includes(JSON.stringify(p))) : null;
     if (moved && me.role === "rascal" && !me.carrying && !me.pending) say(`A dealer moved to ${this.nameAt(moved.x, moved.y)}`);
@@ -244,13 +268,14 @@ export class Mission {
     if (e.type === "launched") {
       this.fireworksAt(e.at, e.kind);
       const street = this.nameAt(e.at.x, e.at.y);
-      if (mine(e.id)) this.afterwards = `Lit! Now get ${CONFIG.escapeRadius} m away. Run, or walk to blend in`;
-      else if (this.me.role === "patrol") this.afterwards = `Fireworks at ${street}! Hurry there and catch who lit them before they are ${CONFIG.escapeRadius} m away`;
-      else this.afterwards = `A teammate lit fireworks at ${street}. The patrol is on its way there, so stay clear`;
+      if (mine(e.id)) this.afterwards = ["You did it!", `Now get ${CONFIG.escapeRadius} m away to earn €${CONFIG.fireworks[e.kind].reward}. The patrol is coming`];
+      else if (this.me.role === "patrol") this.afterwards = [`Fireworks at ${street}!`, "Follow the arrow and catch whoever is running away"];
+      else this.afterwards = [`A teammate lit fireworks at ${street}`, "The patrol is on its way there, so stay clear"];
     } else if (e.type === "escaped" && mine(e.id)) {
       this.sound.coin();
       buzz(40);
       this.pop("i-rocket", "You got away!", `+€${e.amount}`);
+      say("The money is yours. Go to a dealer for the next fireworks", 6);
     } else if (e.type === "caught") {
       if (mine(e.by)) {
         this.sound.fanfare();
@@ -260,16 +285,18 @@ export class Mission {
         this.sound.busted();
         navigator.vibrate?.([60, 40, 60]);
         const lost = e.confiscated === "reward" ? "Your reward is gone" : "Your fireworks are gone";
-        say(e.penalised ? `Fifth warning! Half your money is gone and you clean up litter for ${CONFIG.penaltySeconds} s` : `${name(e.by)} caught you. ${lost}. Warning ${this.me.warnings} of ${CONFIG.warningsForPenalty}`, 8);
+        if (e.penalised) headline("Caught for the fifth time!", `Half your money is gone and you clean up litter for ${CONFIG.penaltySeconds} s`, "bad", 7);
+        else headline(`${name(e.by)} caught you!`, `${lost}. Warning ${this.me.warnings} of ${CONFIG.warningsForPenalty}. Go to a dealer for new fireworks`, "bad", 6);
         this.flash("on");
       } else say(`${name(e.by)} caught ${name(e.id)}`, 3);
     } else if (e.type === "spotted") {
       this.sound.alarm();
       buzz(80);
       this.flash("alarm");
-      say(mine(e.id) ? `${name(e.by)} has spotted you! Run` : `You found ${name(e.id)}, a rascal with fireworks! Catch them`, 5);
-    } else if (e.type === "wrong" && mine(e.by)) say(`${name(e.id)} has nothing on them. That mistake costs €${CONFIG.falseCatchFine}`);
-    else if (e.type === "report" && this.me.role === "patrol") say(`Tip-off: somebody is lighting fireworks near ${this.nameAt(e.at.x, e.at.y)}. Go and stop them!`, 8);
+      if (mine(e.id)) headline(`${name(e.by)} has spotted you!`, `Run! Get ${CONFIG.chaseRange} m away${this.me.igniting !== null ? ". You keep your fireworks if you are not caught" : ""}`, "bad");
+      else headline(`Rascal found: ${name(e.id)}`, "Run right up to them and press Catch", "good");
+    } else if (e.type === "wrong" && mine(e.by)) headline("Wrong person", `${name(e.id)} has no fireworks. That mistake costs €${CONFIG.falseCatchFine}`, "bad");
+    else if (e.type === "report" && this.me.role === "patrol") headline("Tip-off!", `Somebody is lighting fireworks near ${this.nameAt(e.at.x, e.at.y)}. Follow the arrow`, "info", 5);
     else if (e.type === "over") this.finish();
   }
 

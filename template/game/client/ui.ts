@@ -47,6 +47,19 @@ export function say(text: string, seconds = 5) {
   timer = window.setTimeout(() => el.classList.remove("on"), seconds * 1000);
 }
 
+let big = 0;
+/** What just happened, in large letters, and what to do now. For moments nobody should miss. */
+export function headline(title: string, next: string, tone: "good" | "bad" | "info" = "info", seconds = 4) {
+  const el = $("headline");
+  el.querySelector("b")!.textContent = title;
+  el.querySelector("span")!.textContent = next;
+  el.className = "";
+  void el.offsetWidth; // start the animation again
+  el.className = `on ${tone}`;
+  clearTimeout(big);
+  big = window.setTimeout(() => el.classList.remove("on"), seconds * 1000);
+}
+
 const sheets = () => [...document.querySelectorAll<HTMLElement>(".sheet:not([hidden])")].sort((a, b) => Number(getComputedStyle(b).zIndex) - Number(getComputedStyle(a).zIndex));
 export const sheetOpen = () => sheets().length > 0;
 /** Close the sheet on top. Returns false when there was none. */

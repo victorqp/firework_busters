@@ -26,6 +26,15 @@ if (process.env.BIKE) {
   bike.update(0.02, x, y, 0, (yaw * Math.PI) / 180, 0, 0);
   scenery.scene.add(bike.group);
 }
+if (process.env.CREW) {
+  // Everybody next to each other, five metres ahead: patrol, rascal with fireworks (front and back), and passers-by.
+  const { People, COATS } = await import("../template/game/client/people.ts"), crowd = new People(scenery.scene, 12, mode === "night"), [x, y, , yaw] = views[0].split(",").map(Number), a = (yaw * Math.PI) / 180;
+  const looks = [["patrol", false, 1], ["patrol", false, 0], ["walk", true, 0.35], ["walk", true, 0], ["walk", false, 1], ["vest", false, 1]] as const;
+  Object.defineProperty(performance, "now", { value: () => 200 });
+  crowd.begin();
+  looks.forEach(([look, pack, front], i) => { const side = (i - 2.5) * 1.15, d = 4.6; crowd.add({ x: x - Math.sin(a) * d + Math.cos(a) * side, y: y + Math.cos(a) * d + Math.sin(a) * side, z: 0, heading: a + Math.PI / 2 + Math.PI * front, speed: 1.2, phase: i * 1.3, seed: i * 17 + 3, coat: look === "patrol" ? new THREE.Color("#22397e") : COATS[i], look, pack, bike: false, crouch: false }); });
+  crowd.end();
+}
 const traffic = new Traffic(scenery.scene, world, toGameMap(world), mode as any);
 /** Pixels of a texture in linear light, with halves for the distance. */
 const pictures = new Map<any, { w: number; h: number; px: Float32Array }[] | null>();

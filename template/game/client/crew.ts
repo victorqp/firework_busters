@@ -5,9 +5,9 @@ import type { Round } from "./online.ts";
 import type { Surface } from "../shared/surface.ts";
 import { COATS, People } from "./people.ts";
 
-const PATROL = new THREE.Color("#e6ea3c"), RASCAL = new THREE.Color("#b3262e"), MAX = 40;
+const PATROL = new THREE.Color("#22397e"), RASCAL = new THREE.Color("#b3262e"), MAX = 40;
 
-/** The other players. Until they are recognised they look like anybody else in the street. */
+/** The other players. The patrol wears a uniform; rascals look like anybody else, but for the rocket in their rucksack. */
 export class Crew {
   private readonly people: People;
   private readonly shown = new Map<string, { x: number; y: number; z: number; yaw: number; phase: number; lost: number }>();
@@ -39,8 +39,8 @@ export class Crew {
       if (Math.hypot(s.x - me.pos.x, s.y - me.pos.y) > 260) continue;
 
       const seed = [...a.id].reduce((h, ch) => (h * 31 + ch.charCodeAt(0)) % 99991, 7);
-      this.people.add({ x: s.x, y: s.y, z: s.z, heading: s.yaw + Math.PI / 2, speed: a.speed, phase: s.phase, seed, look: "walk", bike: a.onBike, crouch: a.igniting !== null,
-        coat: known ? (a.role === "patrol" ? PATROL : RASCAL) : COATS[seed % COATS.length] });
+      this.people.add({ x: s.x, y: s.y, z: s.z, heading: s.yaw + Math.PI / 2, speed: a.speed, phase: s.phase, seed, look: sim.uniform(a) ? "patrol" : "walk", pack: sim.rucksack(a), bike: a.onBike, crouch: a.igniting !== null,
+        coat: sim.uniform(a) ? PATROL : known ? RASCAL : COATS[seed % COATS.length] });
     }
     this.people.end();
   }

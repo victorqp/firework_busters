@@ -407,3 +407,21 @@ body:not(.touch) #center { top: calc(var(--t) + 156px); width: 230px; }
 #keep .field { margin: 14px 0 6px; }
 #pin-note { min-height: 1.4em; }
 #own-name { min-height: 30px; font-size: 13px; }
+/* What just happened and what to do now. High up, so that the street ahead stays in view. */
+#headline { position: absolute; top: 20%; left: 50%; width: max-content; max-width: min(440px, calc(100% - 32px)); padding: 10px 20px 12px; border-radius: 20px; background: #131c3af0; box-shadow: 0 0 0 2.5px var(--tone, #8fb2ff), 0 12px 34px #000a; text-align: center; opacity: 0; transform: translate(-50%, -14px) scale(.92); transition: opacity .2s, transform .28s cubic-bezier(.2, 1.4, .4, 1); pointer-events: none; }
+#headline.on { opacity: 1; transform: translate(-50%, 0); }
+#headline.bad { --tone: #ff4b3e; } #headline.good { --tone: var(--gold); }
+#headline b { display: block; font-size: 25px; line-height: 1.15; color: var(--tone, #fff); }
+#headline span { display: block; margin-top: 3px; font-size: 16px; line-height: 1.3; font-weight: 600; }
+#hud.cinema #headline { display: none; }
+@media (orientation: landscape) and (max-height: 520px) { #headline { top: 12%; } #headline b { font-size: 21px; } #headline span { font-size: 14px; } }
+/* Who is who, in the rules. */
+.who { list-style: none; padding: 0; display: grid; gap: 9px; }
+.who li { display: grid; grid-template-columns: 58px 1fr; align-items: center; gap: 10px; margin: 0; }
+.who b { display: block; }
+.who i { justify-self: center; width: 26px; height: 34px; border-radius: 9px 9px 5px 5px; border: 2px solid #ffffff40; }
+.who .patrol { background: linear-gradient(#22397e 22%, #e4ee2e 22% 55%, #dfe4e8 55% 64%, #e4ee2e 64%); }
+.who .rascal { background: linear-gradient(90deg, #0000 38%, #ff3b2f 38% 62%, #0000 62%) 0 0 / 100% 45% no-repeat, linear-gradient(#0000 34%, #3a4a3a 34%); }
+.who .passer { background: linear-gradient(#a59c8e 26%, #f07a22 26% 74%, #a59c8e 74%); }
+.who em { justify-self: center; padding: 3px 8px; border-radius: 10px; font-style: normal; font-size: 13px; font-weight: 700; }
+.who .ally { background: #2a5fd0; } .who .foe { background: #c42d2d; }
