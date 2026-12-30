@@ -15,6 +15,6 @@ export function toRules(world: World): RulesFile {
   const homes = Object.values(world.chunks).flatMap((c) => c.buildings).filter((b) => b.n).map((b) => [b.o[0] / 100, b.o[1] / 100] as Pt);
   const centres = world.neighbourhoods.map((n) => homes.filter((h) => insideRing(h, points(n.rings[0])))).filter((h) => h.length > 150)
     .map((h) => [Math.round(h.reduce((s, p) => s + p[0], 0) / h.length), Math.round(h.reduce((s, p) => s + p[1], 0) / h.length)] as Pt);
-  return { ways: world.ways.filter((w) => w[0] !== "bus").map(([kind, , , flat]) => [kind, flat]), walls, decks: world.decks.map(([, half, ...c]) => [...c, half]), centres: centres.length ? centres : [[0, 0]] };
+  return { ways: world.ways.filter((w) => w[0] !== "bus").map(([kind, , , flat]) => [kind, flat]), walls, decks: world.decks.map(([, half, ...c]) => [...c, half]), centres: centres.length ? centres : [[0, 0]], area: world.neighbourhoods.flatMap((n) => n.rings) };
 }
 export const toGameMap = (world: World): GameMap => unpackRules(toRules(world)).map;

@@ -1,5 +1,5 @@
 import { CONFIG, type Firework } from "./config.ts";
-import type { Pt } from "./places.ts";
+import { insideRing, type Pt } from "./places.ts";
 import { Network } from "./roads.ts";
 import * as rules from "./rules.ts";
 import type { Player, Role, Vec } from "./rules.ts";
@@ -7,7 +7,7 @@ import { Surface, type DeckSegment } from "./surface.ts";
 import { Walls } from "./walls.ts";
 
 /** Everything about the map that the rules and the bots need. */
-export interface GameMap { nav: Network; open: Set<number>; walls: Walls; surface: Surface }
+export interface GameMap { nav: Network; /** Crossings where dealers, launch spots and players may be placed. */ open: Set<number>; walls: Walls; surface: Surface }
 
 interface Brain {
   goal: "idle" | "shop" | "carry" | "light" | "escape" | "flee" | "patrol" | "chase" | "alert";
@@ -41,12 +41,13 @@ const BOT_NAMES = ["Sven", "Fleur", "Daan", "Noor", "Bram", "Lotte", "Jip", "Saa
 const dist = rules.distance;
 const newBrain = (): Brain => ({ goal: "idle", path: [], think: 0, until: 0, cool: 0, target: null, seen: null, noticed: 0, run: false });
 
-/** Build the map data from a world file; coordinates in metres. */
-export function gameMap(ways: { kind: string; line: Pt[] }[], walls: [number, number, number, number][], decks: DeckSegment[]): GameMap {
+/** Build the map data from a world file; coordinates in metres. Roads run on past `area`, but nothing is placed outside it. */
+export function gameMap(ways: { kind: string; line: Pt[] }[], walls: [number, number, number, number][], decks: DeckSegment[], area: Pt[][] = []): GameMap {
   const nav = new Network(), surface = new Surface(decks), blocks = new Walls();
   for (const w of walls) blocks.add(...w);
   for (const { kind, line } of ways) if (kind !== "bus") nav.add(line, false, 0);
-  return { nav, open: nav.mainland(), walls: blocks, surface };
+  const inside = (n: number) => !area.length || area.some((r) => insideRing(nav.nodes[n], r));
+  return { nav, open: new Set([...nav.mainland()].filter(inside)), walls: blocks, surface };
 }
 
 /** One round: rules, places, timers and bots. Has no idea of screens or networks, so a server can run it too. */

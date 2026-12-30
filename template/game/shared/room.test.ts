@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { CONFIG } from "./config.ts";
 import { FLAG, type ToClient } from "./protocol.ts";
 import { Room, type Wire } from "./room.ts";
-import { gameMap } from "./sim.ts";
+import { gameMap, Sim } from "./sim.ts";
 import type { Pt } from "./places.ts";
 
 // A town of streets 40 m apart, with one long wall in the middle.
@@ -108,4 +108,14 @@ test("nonsense from a client does no harm", () => {
   room.join(w, hi(key, "Ras", "rascal"));
   for (const bad of [null, 5, {}, { t: "m" }, { t: "m", x: "1", y: NaN, z: 0, s: 0, w: 0 }, { t: "buy", kind: "constructor" }, { t: "zzz" }]) room.message(key, bad as any);
   run(room, 1);
+});
+
+test("dealers, launch spots and players are only placed inside the area", () => {
+  // The streets run on 200 m past the area on one side.
+  const small = gameMap(lines.map((line) => ({ kind: "foot", line })), [], [], [[[-400, -400], [200, -400], [200, 400], [-400, 400]]]);
+  for (let i = 0; i < 40; i++) {
+    const sim: any = new Sim(small, { centre: { x: 180, y: 0 }, humans: [] });
+    for (let k = 0; k < 10; k++) { sim.state.spots.shift(); sim.state.spots.push(sim.newSpot()); }
+    for (const p of [...sim.state.pickups, ...sim.state.spots, ...sim.state.actors.map((a: any) => a.pos)]) assert.ok(p.x <= 200, `placed at ${p.x}, ${p.y}`);
+  }
 });
