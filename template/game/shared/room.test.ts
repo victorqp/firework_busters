@@ -176,3 +176,40 @@ test("dealers stay a while and then move, launch spots are new for every purchas
   assert.notEqual(JSON.stringify(s.spots), before);
   assert.ok(s.spots.some((p: any) => Math.hypot(p.x - me.pos.x, p.y - me.pos.y) < CONFIG.spotAway.to));
 });
+
+test("friends gather in a private room until the first of them starts", () => {
+  const { room, sim, done } = setup(), a = wire(), b = wire(), c = wire(), lobby = { lobby: true };
+  room.join(a, { ...hi("host-key-1", "Ann", "rascal"), wish: [200, 200], ...lobby });
+  room.join(b, { ...hi("guest-key-1", "Bob", "patrol"), ...lobby });
+  run(room, 60);
+  assert.deepEqual(last(a, "wait").people, [{ name: "Ann", role: "rascal", me: true }, { name: "Bob", role: "patrol", me: false }]);
+  assert.ok(!sim() && !done.length && !last(a, "round"), "no clock and no score yet");
+  room.message("guest-key-1", { t: "start" });
+  assert.ok(!sim(), "only the host starts");
+  // A phone that is busy sending the link may be away for a while.
+  room.drop("host-key-1", a); run(room, 100);
+  room.join(a, { ...hi("host-key-1", "Ann", "rascal"), ...lobby });
+  assert.equal(last(b, "wait").people[0].name, "Ann");
+  room.message("host-key-1", { t: "start" });
+  assert.equal(last(a, "round").left, CONFIG.roundSeconds);
+  assert.equal(last(b, "round").role, "patrol");
+  assert.deepEqual(done.map((r) => r.name).sort(), ["Ann", "Bob"]);
+  room.join(c, { ...hi("late-key-1", "Cas", "rascal"), ...lobby });
+  assert.ok(last(c, "round") && !last(c, "wait"), "late friends go straight in");
+});
+
+test("when the host leaves the waiting room the next one may start", () => {
+  const { room, sim } = setup(), a = wire(), b = wire();
+  room.join(a, { ...hi("host-key-1", "Ann", "rascal"), lobby: true });
+  room.join(b, { ...hi("guest-key-1", "Bob", "patrol"), lobby: true });
+  room.drop("host-key-1", a, true); run(room, 0.2);
+  assert.deepEqual(last(b, "wait").people.map((p) => p.name), ["Bob"]);
+  room.message("guest-key-1", { t: "start" });
+  assert.ok(sim());
+});
+
+test("public rooms never wait", () => {
+  const room = new Room("pub-abcd", map, [{ x: 0, y: 0 }]), w = wire();
+  room.join(w, { ...hi("somebody-1", "Ann", "rascal"), lobby: true });
+  assert.ok(last(w, "round"));
+});

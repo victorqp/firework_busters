@@ -15,6 +15,7 @@ import type { Role } from "../shared/rules.ts";
 import { mapOf } from "./mapimage.ts";
 import { Controls } from "./controls.ts";
 import { Scenery, type Mode } from "./scene.ts";
+import { gather, keepLobby, loadLobby } from "./lobby.ts";
 import { endSession, keepSession, loadSession, type Session } from "./session.ts";
 import { Sound } from "./sound.ts";
 import { Traffic } from "./traffic.ts";
@@ -66,6 +67,21 @@ function spawn(world: World, wanted: Pt | null) {
     target = [ring.reduce((s, p) => s + p[0], 0) / ring.length, ring.reduce((s, p) => s + p[1], 0) / ring.length];
   }
   return snapToWay(target, world.ways.filter((w) => w[0] === "foot" || w[0] === "car").map((w) => points(w[3])));
+}
+
+const OFFLINE = "Online play is not available right now. You can still play solo.";
+/** Send the link to a room. Returns what to tell the player, or nothing when the phone took over. */
+async function share(room: string): Promise<string> {
+  const link = new URL(location.pathname, location.href);
+  link.searchParams.set("room", room);
+  if (region !== CONFIG.defaultRegion) link.searchParams.set("region", region);
+  try {
+    if (navigator.share) { await navigator.share({ title: CONFIG.title, text: `Join me in ${CONFIG.title}!`, url: link.href }); return ""; }
+    await navigator.clipboard.writeText(link.href);
+    return "Link copied. Send it to your friends";
+  } catch (err) {
+    return err instanceof Error && err.name === "AbortError" ? "" : `Send this link: ${link.href}`;
+  }
 }
 
 function play(world: World, mode: Mode, intro: Intro | null, start: Pt | null, role: Role, resume: Session | null = null, online: OnlineRound | null = null) {
@@ -224,18 +240,9 @@ function play(world: World, mode: Mode, intro: Intro | null, start: Pt | null, r
   $("resume").onclick = () => closeTop();
   $("rules").onclick = () => { guide.hidden = false; };
   $("ranking").onclick = $("all-time").onclick = () => { void openBoard(region); };
-  $("invite").onclick = async () => {
+  $("invite").onclick = () => {
     if (!online) return say("You are playing solo. Choose Friends on the start screen to play together");
-    const link = new URL(location.pathname, location.href);
-    link.searchParams.set("room", online.room);
-    if (region !== CONFIG.defaultRegion) link.searchParams.set("region", region);
-    try {
-      if (navigator.share) await navigator.share({ title: CONFIG.title, text: `Join me in ${CONFIG.title}!`, url: link.href });
-      else { await navigator.clipboard.writeText(link.href); say("Link copied. Send it to your friends"); }
-    } catch (err) {
-      // Closing the share window is fine; without permission to copy, show the link itself.
-      if ((err as Error)?.name !== "AbortError") prompt("Send this link to your friends", link.href);
-    }
+    void share(online.room).then((copied) => { if (copied) say(copied); });
   };
   $("go-map").onclick = () => { menu.hidden = true; big.toggle(true); };
   back = () => {
@@ -440,16 +447,36 @@ Promise.all([loadWorld(region, (part) => { if (part < 1) fuse(0.12 + part * 0.6,
       if (!start) return;
     }
     if (how === "solo") return play(world, mode, intro, start, role);
+    const at = start && spawn(world, start), wish = at && { x: at.x, y: at.y };
+    notice(how === "friends" ? "Opening your room…" : "Looking for players…");
     card.classList.add("busy");
-    notice(how === "friends" ? "Opening a room for you and your friends…" : "Looking for players…");
+    const code = how === "friends" ? newRoomCode() : room || (await findRoom(region).catch(() => ""));
+    if (!code) { card.classList.remove("busy"); return notice(OFFLINE, true); }
+    await enter(code, name, role, wish);
+  };
+  const enter = async (code: string, name: string, role: Role, wish: { x: number; y: number } | null) => {
+    card.classList.add("busy");
+    let current: OnlineRound | null = null;
+    const left = new Promise<never>((_, no) => { $("lobby").addEventListener("closed", () => { current?.leave(); no(new Error("left")); }, { once: true }); });
+    left.catch(() => {});
     try {
-      const code = how === "friends" ? newRoomCode() : room || (await findRoom(region)), at = start && spawn(world, start);
-      const round = await OnlineRound.connect(region, code, { name, role, wish: at && { x: at.x, y: at.y } });
-      play(world, mode, intro, start, round.me.role, null, round);
-      if (how === "friends") say("Your room is open. Use Invite in the menu to share it", 10);
+      const round = await Promise.race([left, OnlineRound.connect(region, code, { name, role, wish }, (r, people) => {
+        current = r;
+        keepLobby({ region, room: code, role, wish });
+        gather(people, () => r.begin(), () => share(code));
+      })]);
+      keepLobby(null);
+      $("lobby").hidden = true;
+      play(world, "night", intro, wish && [wish.x, wish.y], round.me.role, null, round);
     } catch (err) {
+      keepLobby(null);
+      $("lobby").hidden = true;
       card.classList.remove("busy");
-      notice(err instanceof Error && err.message !== "offline" && !(err instanceof TypeError) ? err.message : "Online play is not available right now. You can still play solo.", true);
+      const why = err instanceof Error ? err.message : "";
+      notice(why === "left" ? "" : why && !(err instanceof TypeError) ? why : OFFLINE, true);
     }
   };
+  // The phone may have dropped the page while the link was being sent; the friends are still expected in the same room.
+  const before = loadLobby(region);
+  if (before && settings.name && (!room || room === before.room)) void enter(before.room, settings.name, before.role, before.wish);
 }, (err) => { clearInterval(tips); $("fuse").hidden = true; $("region").textContent = "The map could not be loaded"; $("tip").textContent = `${err.message}. Check your connection and reload the page.`; });

@@ -65,9 +65,19 @@ if (server) {
   await wait(5);
   q("nickname").value = `T${Date.now().toString(36)}`;
   w.document.querySelector(`input[name=role][value=${role}]`).checked = true;
-  q("card").requestSubmit(q("go"));
+  const friends = process.argv[4] === "friends";
+  q("card").requestSubmit(friends ? q("friends") : q("go"));
   await wait(1);
   q("place-random").click();
+  if (friends) {
+    await wait(3);
+    say(`waiting room: ${q("lobby-people").textContent} | ${q("lobby-note").textContent}`, !q("lobby").hidden && q("hud").hidden && !q("lobby-start").hidden && q("lobby-people").children.length === 1);
+    const kept = JSON.parse(w.localStorage.getItem("firework-busters.lobby")), pal = new NodeSocket[0](`${server.replace("http", "ws")}/api/play?region=meerhoven&room=${kept.room}`) as any;
+    pal.onopen = () => pal.send(JSON.stringify({ t: "hi", key: `pal-${Date.now()}-key`, name: "Pal", role: "patrol", wish: null, lobby: true }));
+    await wait(1.5);
+    say(`a friend shows up: ${q("lobby-people").textContent}`, q("lobby-people").children.length === 2);
+    q("lobby-start").click();
+  }
   await wait(4);
   say(`in the online game, notice "${q("notice").textContent}"`, q("start").hidden && !q("hud").hidden);
   say(`money ${q("money").textContent}, clock ${q("clock").textContent}, task: ${q("task").textContent}`, q("money").textContent === "€50" && /^(9|10):/.test(q("clock").textContent));
@@ -77,7 +87,7 @@ if (server) {
   w.dispatchEvent(new w.KeyboardEvent("keyup", { code: "KeyW" }));
   say(`the clock moves (${before} to ${q("clock").textContent})`, before !== q("clock").textContent);
   q("purse").click();
-  say(`standings: ${q("company").textContent}`, q("live-players").children.length === 1);
+  say(`standings: ${q("company").textContent}`, q("live-players").children.length === (friends ? 2 : 1));
   w.document.querySelector("#live [data-close]").click();
   const saved = JSON.parse(w.localStorage.getItem("firework-busters.session"));
   say(`can come back to room ${saved.room}`, Boolean(saved.room) && saved.game === null);

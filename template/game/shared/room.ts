@@ -11,11 +11,13 @@ interface Member {
   reach: number; alias: Map<string, number>; places: string; quota: number;
   /** This player in this round on the leaderboard, and the winnings passed on so far; -1 before anything was. */
   score: string; told: number;
+  /** Where this player would like to start. */
+  wish: Vec | null;
 }
 /** Winnings of one player in one round so far; the same id again replaces the earlier amount. */
 export interface Result { id: string; key: string; name: string; money: number }
 
-const TICK = 1 / 20, NEXT_ROUND = 25, KEEP_PLACE = 45;
+const TICK = 1 / 20, NEXT_ROUND = 25, KEEP_PLACE = 45, KEEP_WAITING = 180;
 const round1 = (v: number) => Math.round(v * 10) / 10, round2 = (v: number) => Math.round(v * 100) / 100;
 
 /** A group of players sharing rounds. Does not know what carries its messages, so it can be tested and moved. */
@@ -27,6 +29,8 @@ export class Room {
   private sinceFull = Infinity;
   private pause = 0;
   private serial = 0;
+  /** Friends are gathering; there is no round yet. */
+  private waiting = false;
 
   constructor(readonly code: string, private map: GameMap, private centres: Vec[], private scored: (r: Result[]) => void = () => {}, private random: () => number = Math.random) {}
 
@@ -44,17 +48,32 @@ export class Room {
       if (m.wire && m.wire !== wire) { m.wire.send({ t: "sorry", why: "You are playing in another window now." }); m.wire.close(); }
       Object.assign(m, { wire, gone: 0, places: "", alias: new Map() });
     } else {
-      if (!this.sim) this.newRound(wish);
+      if (!this.sim && !this.waiting) { if (hello.lobby && !this.code.startsWith("pub-")) this.waiting = true; else this.newRound(wish); }
+      if (this.members.size >= CONFIG.maxPerRole * 2) { wire.send({ t: "sorry", why: "This room is full." }); return null; }
       const free = (n: string) => ![...this.members.values()].some((o) => o.name.toLowerCase() === n.toLowerCase());
       let unique = name;
       for (let i = 2; !free(unique); i++) unique = `${name.slice(0, 13)} ${i}`;
-      m = { key, id: `p${++this.serial}`, name: unique, role: hello.role, wire, gone: 0, reach: 8, alias: new Map(), places: "", quota: 40, score: crypto.randomUUID(), told: -1 };
+      m = { key, id: `p${++this.serial}`, name: unique, role: hello.role, wire, gone: 0, reach: 8, alias: new Map(), places: "", quota: 40, score: crypto.randomUUID(), told: -1, wish };
+      if (this.waiting) { this.members.set(key, m); this.gathering(); return key; }
       if (!this.seat(m, wish)) { wire.send({ t: "sorry", why: "This room is full." }); return null; }
       this.members.set(key, m);
       this.score(m); // on the leaderboard from the start, even without winnings
     }
-    this.greet(m);
+    if (this.waiting) this.gathering(); else this.greet(m);
     return key;
+  }
+
+  /** Tell everybody who is waiting; whoever has been there longest may start. */
+  private gathering() {
+    const all = [...this.members.values()];
+    for (const m of all) m.wire?.send({ t: "wait", people: all.map((o) => ({ name: o.name, role: o.role, me: o === m })) });
+  }
+  private begin() {
+    const all = [...this.members.values()];
+    this.waiting = false;
+    this.newRound(all[0].wish);
+    for (const m of all) this.seat(m, m === all[0] ? m.wish : null);
+    for (const m of all) { this.greet(m); this.score(m); }
   }
 
   /** Give a member a place in the round; the other team when the wanted one is full. */
@@ -73,7 +92,7 @@ export class Room {
     const m = this.members.get(key);
     if (!m || m.wire !== wire) return;
     m.wire = null;
-    m.gone = forGood ? KEEP_PLACE : 0.001;
+    m.gone = forGood ? (this.waiting ? KEEP_WAITING : KEEP_PLACE) : 0.001;
     const a = this.sim?.actor(m.id);
     if (a) { a.speed = 0; a.hold = false; }
   }
@@ -86,6 +105,7 @@ export class Room {
 
   message(key: string, msg: ToServer) {
     const m = this.members.get(key), sim = this.sim, a = m && sim?.actor(m.id);
+    if (this.waiting && m && msg?.t === "start") { if (m === this.members.values().next().value) this.begin(); return; }
     if (!m || !sim || !a || m.quota-- < 0 || typeof msg !== "object" || !msg) return;
     if (msg.t === "m") {
       if (![msg.x, msg.y, msg.z, msg.s, msg.w].every(Number.isFinite) || this.freeze > 0) return;
@@ -104,6 +124,12 @@ export class Room {
   /** Call twenty times a second. */
   tick(dt = TICK) {
     const sim = this.sim;
+    if (this.waiting) {
+      const before = this.members.size;
+      for (const m of [...this.members.values()]) if (m.gone && (m.gone += dt) > KEEP_WAITING) this.members.delete(m.key);
+      if (!this.members.size) this.waiting = false; else if (this.members.size < before) this.gathering();
+      return;
+    }
     if (!sim) return;
     this.counter++;
     for (const m of [...this.members.values()]) {

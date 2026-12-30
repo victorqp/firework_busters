@@ -64,7 +64,7 @@ for (const b of document.querySelectorAll<HTMLElement>("[data-close]")) b.onclic
 // very tap that opened the sheet would close it again.
 let pressed: EventTarget | null = null;
 addEventListener("pointerdown", (e) => { pressed = e.target; }, true);
-for (const s of document.querySelectorAll<HTMLElement>(".sheet")) s.addEventListener("click", (e) => { if (e.target === s && pressed === s) closeTop(); });
+for (const s of document.querySelectorAll<HTMLElement>(".sheet")) s.addEventListener("click", (e) => { if (e.target === s && pressed === s && s.id !== "lobby") closeTop(); }); // leaving a room takes more than a stray tap
 
 /**
  * Let the phone's back button go one step back inside the game instead of leaving the page.

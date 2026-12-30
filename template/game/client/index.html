@@ -116,6 +116,14 @@
   <footer>© 3DBAG by tudelft3d and 3DGI · PDOK (BGT, AHN, Luchtfoto) · Gemeente Eindhoven · NDW · © OpenStreetMap contributors · Mapillary (CC BY-SA)</footer>
 </main>
 
+<div id="lobby" class="sheet" hidden role="dialog" aria-labelledby="lobby-title"><section>
+  <header><button class="round small" data-close aria-label="Leave the room"><svg viewBox="0 0 24 24"><use href="#i-back"/></svg></button><h2 id="lobby-title">Your room</h2></header>
+  <ul id="lobby-people" aria-live="polite"></ul>
+  <p id="lobby-note" role="status"></p>
+  <button id="lobby-invite" class="chunky blue"><svg viewBox="0 0 24 24"><use href="#i-team"/></svg>Invite friends</button>
+  <button id="lobby-start" class="chunky gold"><svg viewBox="0 0 24 24"><use href="#i-play"/></svg>Start the game</button>
+</section></div>
+
 <div id="menu" class="sheet" hidden role="dialog" aria-label="Menu"><section>
   <header><button class="round small" data-close aria-label="Back to the game"><svg viewBox="0 0 24 24"><use href="#i-back"/></svg></button><h2>Menu</h2></header>
   <button id="resume" class="chunky gold"><svg viewBox="0 0 24 24"><use href="#i-play"/></svg>Resume</button>

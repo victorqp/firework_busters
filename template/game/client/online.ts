@@ -6,6 +6,8 @@ import type { Actor, GameEvent, GameState, Sim } from "../shared/sim.ts";
 /** What a round offers to the screen, whether it runs in this browser or on a server. */
 export type Round = Pick<Sim, "state" | "actor" | "nameOf" | "board" | "sees" | "suspects" | "topSpeed" | "dealerNear" | "spotNear" | "catchable" | "tracked" | "move" | "buy" | "hold" | "bike" | "catch" | "tick">;
 
+export interface Waiting { name: string; role: Role; me: boolean }
+
 const KEY = "firework-busters.player";
 /** Identifies this browser to the server, to get back into a round and to keep one line on the leaderboard. */
 export function playerKey(): string {
@@ -54,6 +56,8 @@ export class OnlineRound implements Round {
   private idle = 0;
   private tries = 0;
   private closed = false;
+  private lobby: ((r: OnlineRound, people: Waiting[]) => void) | null = null;
+  private waiting = false;
   private started: ((ok: OnlineRound) => void) | null = null;
   private refused: ((why: Error) => void) | null = null;
 
@@ -62,13 +66,15 @@ export class OnlineRound implements Round {
     this.state.actors.push(this.me);
   }
 
-  static connect(region: string, room: string, hello: { name: string; role: Role; wish: Vec | null }): Promise<OnlineRound> {
+  /** Joins a room and resolves once a round runs. With `lobby`, friends can gather first; it hears who is there. */
+  static connect(region: string, room: string, hello: { name: string; role: Role; wish: Vec | null }, lobby?: (r: OnlineRound, people: Waiting[]) => void): Promise<OnlineRound> {
     const r = new OnlineRound(region, room, hello);
+    r.lobby = lobby ?? null;
     return new Promise((ok, no) => {
       r.started = ok;
       r.refused = no;
       r.open();
-      setTimeout(() => { if (r.started) { r.leave(); no(new Error("The server does not answer. Please try again.")); } }, 12_000);
+      setTimeout(() => { if (r.started && !r.waiting) { r.leave(); no(new Error("The server does not answer. Please try again.")); } }, 12_000);
     });
   }
 
@@ -78,12 +84,12 @@ export class OnlineRound implements Round {
     const ws = (this.ws = new WebSocket(url));
     ws.onopen = () => {
       const { name, role, wish } = this.hello;
-      this.post({ t: "hi", key: playerKey(), name, role, wish: wish ? [wish.x, wish.y] : null });
+      this.post({ t: "hi", key: playerKey(), name, role, wish: wish ? [wish.x, wish.y] : null, ...(this.lobby && this.started ? { lobby: true } : {}) });
     };
     ws.onmessage = (e) => { if (ws === this.ws) this.hear(JSON.parse(e.data)); };
     ws.onclose = () => {
       if (ws !== this.ws || this.closed) return;
-      if (this.started && this.tries > 1) { this.closed = true; this.refused?.(new Error("Cannot reach the server. Check your connection.")); return; }
+      if (this.started && !this.waiting && this.tries > 1) { this.closed = true; this.refused?.(new Error("Cannot reach the server. Check your connection.")); return; }
       if (!this.started) this.onTrouble("Connection lost. Trying to get you back in", false);
       // Try soon, then less and less often; the place is kept for 45 seconds.
       setTimeout(() => { if (!this.closed) this.open(); }, Math.min(5000, 400 * 1.7 ** this.tries++));
@@ -91,11 +97,14 @@ export class OnlineRound implements Round {
   }
   private post(m: ToServer) { if (this.ws?.readyState === 1) this.ws.send(JSON.stringify(m)); }
 
+  /** Let the round begin, for the one who opened the room. */
+  begin() { this.post({ t: "start" }); }
   /** Leave for good; a bot takes over soon. */
   leave() { this.closed = true; this.post({ t: "bye" }); this.ws?.close(); }
 
   private hear(m: ToClient) {
     const s = this.state;
+    if (m.t === "wait") { this.tries = 0; this.waiting = true; this.lobby?.(this, m.people); return; }
     if (m.t === "round") {
       this.tries = 0;
       const fresh = s.over || Boolean(this.started);
