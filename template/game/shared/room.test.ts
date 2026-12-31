@@ -241,3 +241,15 @@ test("being caught is the last word: no warning to run comes after it", () => {
   assert.ok(told.includes("caught"));
   assert.equal(told.at(-1), "caught");
 });
+
+test("fireworks far from everybody do not stop the game", () => {
+  const { room, sim } = setup(), w = wire();
+  room.join(w, hi("patrol-key", "Pat", "patrol"));
+  calm(sim());
+  const me = sim().state.actors.find((a: any) => a.name === "Pat"), r = sim().state.actors.find((a: any) => a.role === "rascal");
+  me.pos = { x: -390, y: -390 }; r.pos = { x: 390, y: 380 }; r.carrying = "small"; sim().state.spots[0] = { ...r.pos }; r.igniting = 7.9; r.hold = true; r.speed = 0; r.brain.goal = "light";
+  run(room, 0.5);
+  assert.equal(last(w, "party").view, "sky");
+  const left = sim().state.left; run(room, 1);
+  assert.ok(sim().state.left < left - 0.9);
+});

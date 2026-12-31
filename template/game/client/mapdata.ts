@@ -7,6 +7,7 @@ import { points, type World } from "./world.ts";
 export function toRules(world: World): RulesFile {
   const walls: number[] = [];
   for (const chunk of Object.values(world.chunks)) for (const b of chunk.buildings) for (const [ring] of b.w) {
+    if (Math.max(...ring.map((i) => b.v[i * 3 + 2])) <= 80) continue; // no higher than a step
     const low = ring.filter((i) => b.v[i * 3 + 2] < 100).map((i) => [b.o[0] + b.v[i * 3], b.o[1] + b.v[i * 3 + 1]]);
     for (let i = 0; i + 1 < low.length; i++) if (low[i][0] !== low[i + 1][0] || low[i][1] !== low[i + 1][1]) walls.push(...low[i], ...low[i + 1]);
   }
@@ -17,7 +18,7 @@ export function toRules(world: World): RulesFile {
     for (const [rings] of props.wall ?? []) ring((rings as unknown as number[][])[0]);
     for (const [kind, , rings] of props.shrub ?? []) if ((kind as unknown as string) === "hedge") ring((rings as unknown as number[][])[0]);
   }
-  const water = Object.values(world.chunks).flatMap((c) => c.ground.water ?? []);
+  const water = Object.values(world.chunks).flatMap((c) => c.wide ?? c.ground.water ?? []);
   // Rounds start in the middle of the homes of a neighbourhood.
   const homes = Object.values(world.chunks).flatMap((c) => c.buildings).filter((b) => b.n).map((b) => [b.o[0] / 100, b.o[1] / 100] as Pt);
   const centres = world.neighbourhoods.map((n) => homes.filter((h) => insideRing(h, points(n.rings[0])))).filter((h) => h.length > 150)

@@ -34,6 +34,7 @@ def main():
     step("fetch", region)
     step("heights", region)
     step("build", region)  # the next steps need the shapes
+    step("commons", region)
     if photos:
         for name in ("mapillary", "facades", "looks"):
             step(name, region)

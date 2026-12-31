@@ -10,7 +10,9 @@ import { Water } from "./water.ts";
 /** Everything about the map that the rules and the bots need. */
 export interface GameMap { nav: Network; /** Crossings where dealers, launch spots and players may be placed. */ open: Set<number>; walls: Walls; surface: Surface; water: Water;
   /** Whether somebody can walk in a straight line over open ground, so not through a fence, a hedge or water. */
-  free: (from: Pt, to: Pt) => boolean }
+  free: (from: Pt, to: Pt) => boolean;
+  /** The crossing to walk to first from anywhere: the closest that is not behind a house or a fence. */
+  entry: (x: number, y: number) => number }
 
 interface Brain {
   goal: "idle" | "lure" | "shout" | "shop" | "carry" | "light" | "escape" | "flee" | "patrol" | "chase" | "alert";
@@ -65,7 +67,15 @@ export function gameMap(ways: { kind: string; line: Pt[] }[], walls: [number, nu
   const wet = new Water(water, lines);
   surface.wet = (x, y) => wet.at(x, y);
   const free = (from: Pt, to: Pt) => within(to) && closed.clear(from, to) && wet.clear(from, to);
-  return { nav, open: new Set([...nav.mainland()].filter(inside)), walls: blocks, surface, free, water: wet };
+  const open = new Set([...nav.mainland()].filter(inside)), cells = new Map<string, number[]>();
+  for (const n of open) { const [x, y] = nav.nodes[n], k = `${Math.floor(x / 30)},${Math.floor(y / 30)}`; if (!cells.has(k)) cells.set(k, []); cells.get(k)!.push(n); }
+  const entry = (x: number, y: number) => {
+    const i = Math.floor(x / 30), j = Math.floor(y / 30), close: [number, number][] = [];
+    for (let a = i - 2; a <= i + 2; a++) for (let b = j - 2; b <= j + 2; b++) for (const n of cells.get(`${a},${b}`) ?? []) close.push([Math.hypot(nav.nodes[n][0] - x, nav.nodes[n][1] - y), n]);
+    close.sort((p, q) => p[0] - q[0]);
+    return (close.slice(0, 24).find(([d, n]) => d < 1 || (blocks.clear([x, y], nav.nodes[n]) && closed.clear([x, y], nav.nodes[n]))) ?? close[0])?.[1] ?? nav.nearest(x, y, open);
+  };
+  return { nav, entry, open, walls: blocks, surface, free, water: wet };
 }
 
 /** One round: rules, places, timers and bots. Has no idea of screens or networks, so a server can run it too. */
@@ -250,7 +260,7 @@ export class Sim {
     if (!to || b.until <= 0 || a.tracks.length || (a.role === "rascal" && !a.carrying) || (a.role === "patrol" && !guilty(to))) { Object.assign(b, { goal: "idle", target: null, path: [] }); return false; }
     b.run = a.stamina > 0.1 && dist(a.pos, to.pos) > 6;
     // Straight on where the player can be seen, or where the paths end short of them.
-    const near = dist(a.pos, to.pos), node = this.map.nav.nodes[this.map.nav.nearest(to.pos.x, to.pos.y, this.map.open)], ended = Math.hypot(node[0] - a.pos.x, node[1] - a.pos.y) < 2 || (b.path.length === 1 && b.path[0][0] === b.seen?.x);
+    const near = dist(a.pos, to.pos), node = this.map.nav.nodes[this.map.entry(to.pos.x, to.pos.y)], ended = Math.hypot(node[0] - a.pos.x, node[1] - a.pos.y) < 2 || (b.path.length === 1 && b.path[0][0] === b.seen?.x);
     if (ended) b.seen = { ...to.pos };
     if ((near < 25 && this.inView(a, to) && this.map.water.clear([a.pos.x, a.pos.y], [to.pos.x, to.pos.y])) || ended) b.path = [[to.pos.x, to.pos.y]];
     else {
@@ -422,8 +432,8 @@ export class Sim {
   // Bots. They only use what a player in their place could see.
 
   private go(a: Actor, to: Vec, avoid: Vec[] = []) {
-    const { nav, open } = this.map;
-    a.brain!.path = nav.route(nav.nearest(a.pos.x, a.pos.y, open), nav.nearest(to.x, to.y, open), avoid.length ? ([x, y]) => avoid.reduce((s, v) => s + Math.max(0, 45 - Math.hypot(v.x - x, v.y - y)) * 4, 0) : undefined) ?? [];
+    const { nav, entry } = this.map;
+    a.brain!.path = nav.route(entry(a.pos.x, a.pos.y), entry(to.x, to.y), avoid.length ? ([x, y]) => avoid.reduce((s, v) => s + Math.max(0, 45 - Math.hypot(v.x - x, v.y - y)) * 4, 0) : undefined) ?? [];
     // The last bit over the grass.
     const { path } = a.brain!, end = path.at(-1) ?? [a.pos.x, a.pos.y] as Pt;
     if (Math.hypot(end[0] - to.x, end[1] - to.y) > 1 && Math.hypot(end[0] - to.x, end[1] - to.y) < 25 && this.map.free(end, [to.x, to.y])) path.push([to.x, to.y]);

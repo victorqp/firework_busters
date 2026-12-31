@@ -1,12 +1,12 @@
 export type Quality = "low" | "medium" | "high";
-export interface Settings { name: string; quality: Quality; sound: boolean; look: number }
+export interface Settings { name: string; quality: Quality; sound: boolean; music: boolean; look: number }
 
 const KEY = "firework-busters.settings";
 export const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 export const isTouch = matchMedia("(pointer: coarse)").matches;
 
 function read(): Settings {
-  const base: Settings = { name: "", quality: isTouch ? "medium" : "high", sound: true, look: 1 };
+  const base: Settings = { name: "", quality: isTouch ? "medium" : "high", sound: true, music: true, look: 1 };
   try { return { ...base, ...JSON.parse(localStorage.getItem(KEY) ?? "{}") }; } catch { return base; }
 }
 export const settings = read();
@@ -56,14 +56,20 @@ let showing = 0;
  */
 export function headline(...message: Headline) { if (showing) { waiting.push(message); if (waiting.length > 2) waiting.shift(); } else present(message); }
 export function urgent(...message: Headline) { waiting.length = 0; clearTimeout(showing); present(message); }
-function present([title, next, tone = "info", seconds = 3.2]: Headline) {
+function present([title, next, tone = "info", seconds = 2.2]: Headline) {
   const el = $("headline");
   el.querySelector("b")!.textContent = title;
   el.querySelector("span")!.textContent = next;
   el.className = "";
   void el.offsetWidth; // start the animation again
   el.className = `on ${tone}`;
-  showing = window.setTimeout(() => { el.classList.remove("on"); showing = 0; const later = waiting.shift(); if (later) present(later); }, seconds * 1000);
+  showing = window.setTimeout(() => {
+    // Whoever had no time to read it finds it on the left for a little longer.
+    el.classList.add("away");
+    say(`${title} ${next}`, 3.5);
+    showing = 0;
+    const later = waiting.shift(); if (later) present(later);
+  }, seconds * 1000);
 }
 
 const sheets = () => [...document.querySelectorAll<HTMLElement>(".sheet:not([hidden])")].sort((a, b) => Number(getComputedStyle(b).zIndex) - Number(getComputedStyle(a).zIndex));

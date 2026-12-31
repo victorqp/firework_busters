@@ -8,6 +8,8 @@ import { surroundings } from "./reflection.ts";
 import { sky } from "./sky.ts";
 import { Mesher, triangulate } from "./mesher.ts";
 import { barsTexture, groundTexture, lightPool, rand, wallTexture, type Ground } from "./textures.ts";
+import { FURNITURE, furniture, modelFor } from "./furniture.ts";
+import { canopy, signLook, signTexture, type Sign } from "./storefront.ts";
 import { terrain } from "./terrain.ts";
 import { Relief } from "../shared/relief.ts";
 import { CARS, pickCar, vehicleMaterials } from "./vehicles.ts";
@@ -146,7 +148,7 @@ export class Scenery {
   private readonly mirrors: { mirror: Mirror; own: THREE.Object3D }[] = [];
   private readonly cars: ReturnType<typeof vehicleMaterials>;
   /** Small things, only drawn when the player is near. */
-  private readonly details: { x: number; y: number; group: THREE.Group; key: string; /** Slopes take a lot of memory, so they only exist close by. */ hills: THREE.Object3D | null }[] = [];
+  private readonly details: { x: number; y: number; group: THREE.Group; all: THREE.Group; key: string; /** Slopes take a lot of memory, so they only exist close by. */ hills: THREE.Object3D | null }[] = [];
   private readonly plates: NamePlates;
   private readonly festive: ReturnType<typeof decorMaterials>;
   /** One big tree per neighbourhood, by map chunk. */
@@ -214,6 +216,7 @@ export class Scenery {
       bark: new THREE.MeshLambertMaterial({ color: "#5b4c40" }),
       needle: new THREE.MeshLambertMaterial({ color: "#2f4a30" }),
       metal: new THREE.MeshLambertMaterial({ color: "#4a4f55" }),
+      object: new THREE.MeshLambertMaterial({ vertexColors: true, ...(night ? { emissive: "#0c0d10" } : {}) }),
       wood: new THREE.MeshLambertMaterial({ color: "#8a6a4a" }),
       green: new THREE.MeshLambertMaterial({ color: "#3f5a47" }),
       sign: new THREE.MeshLambertMaterial({ color: "#2f62b5" }),
@@ -329,8 +332,9 @@ export class Scenery {
     put(parts.path, this.mats.path);
     put(parts.hedge, this.mats.hedge);
     const [ci, cj] = key.split(",").map(Number), s = this.world.chunkSize, detail = new THREE.Group();
-    this.details.push({ x: (ci + 0.5) * s, y: (cj + 0.5) * s, group: detail, key, hills: null });
+    this.details.push({ x: (ci + 0.5) * s, y: (cj + 0.5) * s, group: detail, all: group, key, hills: null });
     group.add(detail);
+    this.boards(parts.signs, group);
     if (parts.numbers.pos.length) detail.add(new THREE.Mesh(parts.numbers.geometry(), this.mats.number));
     const d = parts.decor, square = this.squares.get(key);
     // Every third lamp carries a star.
@@ -346,11 +350,11 @@ export class Scenery {
       group.add(new THREE.Points(g, this.festive.lights));
     }
     const signs = new Mesher();
-    for (const [x, y, ...plates] of chunk.props.corner ?? []) this.plates.corner(signs, x / 100, y / 100, plates);
+    for (const [x, y, ...plates] of chunk.props.corner ?? []) this.plates.corner(signs, x / 100, y / 100, plates, this.ground(x / 100, y / 100));
     if (signs.pos.length) detail.add(new THREE.Mesh(signs.geometry(), this.plates.material));
     this.shrubs(chunk.props.shrub ?? [], group, detail, parts.bushes);
     this.parked(chunk.props.park ?? [], detail);
-    this.props(chunk.props, group);
+    this.props(chunk.props, group, detail);
     group.traverse((o) => {
       o.matrixAutoUpdate = false;
       if (o instanceof THREE.Mesh) { o.receiveShadow = true; o.castShadow = o.renderOrder >= 0; }
@@ -433,7 +437,23 @@ export class Scenery {
     }
   }
 
-  private props(props: Record<string, any[][]>, group: THREE.Group) {
+  /** A sign on two legs for a place that has no building of its own here. */
+  private post(x: number, y: number, a: number, kind: string, name: string, signs: Sign[], group: THREE.Group) {
+    const n = new THREE.Vector3(Math.cos(a), 0, -Math.sin(a)), u = new THREE.Vector3(-n.z, 0, n.x).negate(), z = this.ground(x, y), at = (s: number, h: number, o: number) => new THREE.Vector3(x, z + h, -y).addScaledVector(u, s).addScaledVector(n, o);
+    const look = signLook(kind), w = Math.min(2.6, Math.max(1.4, name.length * 0.17)), legs = new Mesher(), dark = new THREE.Color("#33383d"), back = new THREE.Color(look.back);
+    for (const [s0, s1, h0, h1, c] of [[-w / 2, -w / 2 + 0.08, 0, 2.3, dark], [w / 2 - 0.08, w / 2, 0, 2.3, dark], [-w / 2, w / 2, 1.5, 2.3, back]] as [number, number, number, number, THREE.Color][]) for (const side of [1, -1]) legs.quad([at(s0, h0, 0.04 * side), at(s1, h0, 0.04 * side), at(s1, h1, 0.04 * side), at(s0, h1, 0.04 * side)], n.clone().multiplyScalar(side), c);
+    group.add(new THREE.Mesh(legs.geometry(), this.mats.frame));
+    for (const side of [1, -1]) signs.push({ text: name || look.label, color: look.ink, back: look.back, normal: n.clone().multiplyScalar(side), corners: [[-1, 1.56], [1, 1.56], [1, 2.24], [-1, 2.24]].map(([s, h]) => at(s * side * (w / 2 - 0.05), h, 0.05 * side)) });
+  }
+  /** One mesh with all the lettering of a chunk. */
+  private boards(list: Sign[], group: THREE.Group) {
+    if (!list.length) return;
+    const { map, spots } = signTexture(list), m = new Mesher();
+    list.forEach(({ corners, normal }, i) => { const [u0, v0, u1, v1] = spots[i], uv = new Map(corners.map((p, k) => [p, [k === 1 || k === 2 ? u1 : u0, k < 2 ? v0 : v1] as [number, number]])); m.quad(corners, normal, undefined, (p) => uv.get(p)!); });
+    group.add(new THREE.Mesh(m.geometry(), new THREE.MeshBasicMaterial({ map })));
+  }
+
+  private props(props: Record<string, any[][]>, group: THREE.Group, near: THREE.Group) {
     const place = (list: any[][], geo: THREE.BufferGeometry, mat: THREE.Material, size = (_: any[]) => 1, order = 0) => {
       if (!list.length) return;
       const mesh = new THREE.InstancedMesh(geo, mat, list.length), m = new THREE.Matrix4(), q = new THREE.Quaternion();
@@ -456,11 +476,20 @@ export class Scenery {
       place(get("lamp"), shapes.pool, mats.pool, undefined, -50);
       for (const p of get("lamp")) this.lamps.push(new THREE.Vector3(p[0] / 100, 4.8 + this.ground(p[0] / 100, p[1] / 100), -p[1] / 100));
     }
-    place(get("bench"), shapes.bench, mats.wood);
-    place(get("bin"), shapes.bin, mats.green);
-    place(get("bollard"), shapes.bollard, mats.metal);
-    place(get("cabinet"), shapes.cabinet, mats.green);
-    place(get("bikerack"), shapes.rack, mats.metal);
+    // Street furniture faces the path it stands at.
+    const kinds = new Map<string, any[][]>();
+    for (const kind of FURNITURE) for (const p of get(kind)) { const m = modelFor(kind, rand(p[0] * 7 + p[1] * 3)); kinds.set(m, [...(kinds.get(m) ?? []), p]); }
+    for (const [model, list] of kinds) {
+      const mesh = new THREE.InstancedMesh(furniture(model)!, mats.object, list.length), m = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), one = new THREE.Vector3(1, 1, 1);
+      list.forEach(([x, y, deg], i) => mesh.setMatrixAt(i, m.compose(new THREE.Vector3(x / 100, this.ground(x / 100, y / 100), -y / 100), q.setFromAxisAngle(up, (((deg ?? 0) + 90) * Math.PI) / 180), one)));
+      near.add(mesh);
+    }
+    const posts: Sign[] = [];
+    for (const [x, y, deg, kind, name] of get("place") as any[]) this.post(x / 100, y / 100, (deg * Math.PI) / 180, kind, name, posts, group);
+    this.boards(posts, group);
+    const roof = new Mesher();
+    for (const [flat, cm] of get("canopy") as [number[], number][]) canopy(points(flat), cm / 100, (x, y) => this.ground(x, y), roof);
+    if (roof.pos.length) group.add(new THREE.Mesh(roof.geometry(), mats.frame));
     place(get("sign"), shapes.signpole, mats.metal);
     place(get("corner"), shapes.corner, mats.metal);
     place(get("sign"), shapes.signface, mats.sign);
@@ -495,14 +524,14 @@ export class Scenery {
           ring.forEach((p, k) => face(brick, p, ring[(k + 1) % 4], h, 2, 2, -1));
           brick.quad(ring.map(([x, y]) => new THREE.Vector3(x, h + this.ground(x, y), -y)), up, undefined, (p) => [p.x / 2, p.z / 2]);
         }
-        this.obstacles.addOpen(ax, ay, bx, by);
+        if (h > 0.5) this.obstacles.addOpen(ax, ay, bx, by); // one steps over a kerb
       }
     }
     for (const [flat, cm] of get("wall") as [number[][], number][]) {
       const h = cm / 100, rings = flat.map((r) => points(r));
       for (const ring of rings) {
         const turn = Math.sign(ring.reduce((s, [x, y], i) => { const [u, v] = ring[(i + 1) % ring.length]; return s + x * v - u * y; }, 0)) || 1;
-        ring.forEach((p, i) => { const q = ring[(i + 1) % ring.length]; if (Math.hypot(q[0] - p[0], q[1] - p[1]) < 0.02) return; face(brick, p, q, h, 2, 2, ring === rings[0] ? turn : -turn); this.obstacles.addOpen(p[0], p[1], q[0], q[1]); });
+        ring.forEach((p, i) => { const q = ring[(i + 1) % ring.length]; if (Math.hypot(q[0] - p[0], q[1] - p[1]) < 0.02) return; face(brick, p, q, h, 2, 2, ring === rings[0] ? turn : -turn); if (h > 0.5) this.obstacles.addOpen(p[0], p[1], q[0], q[1]); });
       }
       triangulate(rings.map((r) => r.map(([x, y]) => new THREE.Vector3(x, h + this.ground(x, y), -y))), up, (a, b, c) => brick.tri(a, b, c, up, (p) => [p.x / 2, p.z / 2]));
     }
@@ -527,8 +556,11 @@ export class Scenery {
 
   /** Move the few real lights to the street lamps closest to the player. */
   update(x: number, y: number) {
+    // Whatever the haze hides completely need not be drawn. That is most of the map.
+    const sight = (this.scene.fog as THREE.Fog).far + this.world.chunkSize * 0.75;
     let built = false;
     for (const d of this.details) {
+      d.all.visible = Math.hypot(d.x - x, d.y - y) < sight;
       const away = Math.hypot(d.x - x, d.y - y);
       d.group.visible = away < this.detailRange;
       if (d.hills && away > this.detailRange + 150) {

@@ -45,6 +45,25 @@ export class Crew {
     this.people.end();
   }
 
+  /** Whoever is in a chase with the player keeps a name tag, also behind a house or behind one's back. */
+  hunt(list: { x: number; y: number; label: string }[], me: Actor, camera: THREE.Camera) {
+    const seen = new Set([...this.tags.values()].filter((el) => el.classList.contains("on")).map((el) => el.querySelector("span")!.textContent));
+    for (const [name, el] of this.far) if (!list.some((t) => t.label === name) || seen.has(name)) { el.remove(); this.far.delete(name); }
+    for (const t of list) {
+      if (seen.has(t.label)) continue;
+      let el = this.far.get(t.label);
+      if (!el) { el = document.createElement("div"); el.className = "foe far on"; el.append(document.createElement("span")); this.layer.append(el); this.far.set(t.label, el); }
+      el.firstChild!.textContent = `${t.label} ${Math.round(Math.hypot(t.x - me.pos.x, t.y - me.pos.y))} m`;
+      const p = new THREE.Vector3(t.x, this.surface.ground(t.x, t.y) + 1.9, -t.y).project(camera), behind = p.z > 1;
+      // Outside the picture it sticks to the side one has to turn to.
+      let x = behind ? -p.x : p.x, y = behind ? -0.2 : p.y;
+      if (behind || Math.abs(x) > 0.84) x = Math.sign(x || 1) * 0.84;
+      y = Math.max(-0.35, Math.min(0.5, y));
+      el.style.transform = `translate(-50%, -100%) translate(${((x + 1) / 2) * innerWidth}px, ${((1 - y) / 2) * innerHeight}px)`;
+    }
+  }
+  private readonly far = new Map<string, HTMLElement>();
+
   private tag(a: Actor, s: { x: number; y: number; z: number }, known: boolean, loaded: boolean, me: Actor, camera: THREE.Camera) {
     let el = this.tags.get(a.id);
     if (!known) { el?.classList.remove("on"); return; }

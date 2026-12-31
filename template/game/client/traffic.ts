@@ -80,6 +80,7 @@ export class Traffic {
 
   /** How far to the right of the way to keep. In a street that is wherever the pavement really is. */
   private side(kind: Kind, from: number, to: number, mark: number): number {
+    if (kind === "car") return this.lane(from, to);
     if (kind !== "foot" || mark !== STREET) return SIDE[kind];
     const key = `${from},${to}`, known = this.pavement.get(key);
     if (known !== undefined) return known;
@@ -92,11 +93,25 @@ export class Traffic {
     this.pavement.set(key, side);
     return side;
   }
+  /** How far to the right a car can keep and still have all wheels on the road. */
+  private lane(from: number, to: number): number {
+    const key = `car${from},${to}`, known = this.pavement.get(key);
+    if (known !== undefined) return known;
+    const [ax, ay] = this.nets.car.nodes[from], [bx, by] = this.nets.car.nodes[to], len = Math.hypot(bx - ax, by - ay) || 1, rx = (by - ay) / len, ry = -(bx - ax) / len;
+    let side = 0;
+    for (const d of [SIDE.car, 1.3, 0.9, 0.5]) if ([0.15, 0.5, 0.85].every((t) => this.on(["asphalt", "brickroad"], ax + (bx - ax) * t + rx * (d + 0.9), ay + (by - ay) * t + ry * (d + 0.9)))) { side = d; break; }
+    this.pavement.set(key, side);
+    return side;
+  }
   private readonly pavement = new Map<string, number>();
-  private onPavement(x: number, y: number) {
-    const s = this.world.chunkSize, key = `${Math.floor(x / s)},${Math.floor(y / s)}`;
-    if (!this.paved.has(key)) this.paved.set(key, (this.world.chunks[key]?.ground.footway ?? []).map((rings) => rings.map((r) => points(r))));
-    return this.paved.get(key)!.some((rings) => insideRing([x, y], rings[0]) && !rings.slice(1).some((h) => insideRing([x, y], h)));
+  private onPavement(x: number, y: number) { return this.on(["footway"], x, y); }
+  private on(kinds: string[], x: number, y: number) {
+    const s = this.world.chunkSize, chunk = `${Math.floor(x / s)},${Math.floor(y / s)}`;
+    return kinds.some((kind) => {
+      const key = kind + chunk;
+      if (!this.paved.has(key)) this.paved.set(key, (this.world.chunks[chunk]?.ground[kind] ?? []).map((rings) => rings.map((r) => points(r))));
+      return this.paved.get(key)!.some((rings) => insideRing([x, y], rings[0]) && !rings.slice(1).some((h) => insideRing([x, y], h)));
+    });
   }
   private readonly paved = new Map<string, [number, number][][][]>();
 

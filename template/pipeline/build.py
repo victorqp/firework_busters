@@ -122,7 +122,9 @@ class Builder:
                     by_class[kind].append(make_valid(shape(f["geometry"])))
         minx, miny, maxx, maxy = self.area.bounds
         edges = prep(self.area.boundary)
-        for kind, geoms in by_class.items():
+        dry = [g for kind in ("paving", "asphalt", "brickroad", "parking", "footway", "cycleway", "busway", "yard") for g in by_class[kind]]
+        dry_tree = STRtree(dry)
+        for kind, geoms in [(k, g) for k, g in by_class.items() if g]:
             tree = STRtree(geoms)
             for cx in range(int((minx - self.origin[0]) // CHUNK), int((maxx - self.origin[0]) // CHUNK) + 1):
                 for cy in range(int((miny - self.origin[1]) // CHUNK), int((maxy - self.origin[1]) // CHUNK) + 1):
@@ -132,10 +134,16 @@ class Builder:
                         continue
                     part = unary_union([geoms[i] for i in tree.query(cell, predicate="intersects")])
                     part = part.intersection(cell.intersection(self.area) if edges.intersects(cell) else cell)
+                    if kind == "water":  # quays and culverts: what one can walk on is not water
+                        part = part.difference(unary_union([dry[i] for i in dry_tree.query(cell, predicate="intersects")]).buffer(.05))
                     part = set_precision(part.simplify(0.12), 0.05)
                     rings = [[self.flat(r.coords[:-1]) for r in (p.exterior, *p.interiors)] for p in polygons(part)]
                     if rings:
                         self.chunks[f"{cx},{cy}"]["ground"][kind] = rings
+                    if kind == "water":
+                        # One steps over a narrow ditch; only wider water stops people.
+                        wide = part.buffer(-1.3).buffer(1.4).intersection(part)
+                        self.chunks[f"{cx},{cy}"]["wide"] = [[self.flat(r.coords[:-1]) for r in (p.exterior, *p.interiors)] for p in polygons(wide)]
 
     def buildings(self):
         count = 0
@@ -254,6 +262,132 @@ class Builder:
                     self.add("corner", free[0].x, free[0].y, *[v for n, deg in sorted(names.items())[:3] for v in (self.name(n), round(deg) % 180)])
                     break
 
+    # What an address is used for, by the national register, and how the game draws the building.
+    USES = {"woonfunctie": 0, "winkelfunctie": 1, "kantoorfunctie": 2, "industriefunctie": 3, "onderwijsfunctie": 4, "sportfunctie": 5,
+            "bijeenkomstfunctie": 6, "gezondheidszorgfunctie": 7, "logiesfunctie": 8, "celfunctie": 2}
+
+    @staticmethod
+    def category(tags):
+        """The kind of place, or None for what has no front of its own, such as a bench."""
+        shop, amenity, leisure = tags.get("shop"), tags.get("amenity"), tags.get("leisure")
+        if shop in ("supermarket", "department_store", "doityourself", "furniture", "wholesale"):
+            return "supermarket"
+        if shop in ("bakery", "pastry", "coffee", "ice_cream", "confectionery") or amenity in ("cafe", "ice_cream"):
+            return "cafe"
+        if amenity in ("restaurant", "fast_food", "food_court"):
+            return "food"
+        if amenity in ("bar", "pub", "nightclub", "biergarten"):
+            return "bar"
+        if shop and shop not in ("vacant", "no", "storage_rental"):
+            return "shop"
+        if leisure in ("fitness_centre", "sports_centre", "sports_hall", "dance", "bowling_alley", "swimming_pool") and tags.get("access") != "private":
+            return "gym"
+        if amenity in ("pharmacy", "doctors", "dentist", "clinic", "hospital", "veterinary") or tags.get("healthcare"):
+            return "care"
+        if tags.get("tourism") in ("hotel", "hostel", "guest_house"):
+            return "hotel"
+        if amenity in ("bank", "police", "post_office", "townhall", "courthouse") or tags.get("office"):
+            return "office"
+        if amenity in ("cinema", "theatre", "library", "arts_centre", "community_centre", "place_of_worship", "casino") or tags.get("tourism") in ("museum", "gallery"):
+            return "culture"
+        if amenity in ("school", "childcare", "kindergarten", "college", "university"):
+            return "school"
+        return None
+
+    WIDTH = {"supermarket": 16, "food": 7, "cafe": 6, "bar": 6, "shop": 6, "gym": 9, "care": 5, "hotel": 7, "office": 5, "culture": 8, "school": 5}
+
+    def places(self):
+        """Give buildings their use "t", and shops, restaurants and the like a front "p": [wall, x, y, width, kind, name]."""
+        every = [b for c in self.chunks.values() for b in c["buildings"]]
+        shapes = [self.footprints[b["id"]] for b in every]
+        tree, uses, shops = STRtree(shapes), defaultdict(lambda: defaultdict(float)), []
+        for f in self.load("bag_verblijfsobject"):
+            p, spot = f["properties"], Point(f["geometry"]["coordinates"][:2])
+            if any(w in (p.get("status") or "").lower() for w in ("ingetrokken", "niet gerealiseerd", "buiten gebruik")):
+                continue
+            kinds = [self.USES[u] for u in (p.get("gebruiksdoel") or "").split(",") if u in self.USES]
+            for i in tree.query(spot, predicate="intersects"):
+                for k in kinds:
+                    uses[i][k] += float(p.get("oppervlakte") or 50) / len(kinds)
+            if {1, 6} & set(kinds):
+                shops.append((spot, "shop" if 1 in kinds else "food"))
+        for i, b in enumerate(every):
+            u = uses.get(i)
+            b["t"] = 0 if not u or u[0] > sum(u.values()) * .3 else max(u, key=u.get)
+            if not u and shapes[i].area > 250:
+                b["t"] = 3  # large and without an address: a hall
+            b["p"] = []
+        found = []
+        for e in self.load("osm")["elements"] + (self.load("osm_places") or {"elements": []})["elements"]:
+            tags = e.get("tags") or {}
+            kind = self.category(tags)
+            if not kind or tags.get("disused") or "highway" in tags:
+                continue
+            if e["type"] == "node":
+                spot = Point(self.to_rd.transform(e["lon"], e["lat"]))
+            elif "center" in e:
+                spot = Point(self.to_rd.transform(e["center"]["lon"], e["center"]["lat"]))
+            elif len(e.get("geometry") or []) > 2:
+                spot = Polygon([self.to_rd.transform(p["lon"], p["lat"]) for p in e["geometry"]]).representative_point()
+            else:
+                continue
+            if self.inside.contains(spot) and not any(spot.distance(q) < 6 and (n == tags.get("name", "") or k == kind) for q, k, n in found):
+                found.append((spot, kind, tags.get("name", "")))
+        self.known_places = len(found)
+        # Shops the register knows but OpenStreetMap does not get a front without a name.
+        found += [(q, k, "") for q, k in shops if not any(q.distance(o) < 13 for o, *_ in found)]
+        rows, homeless, signs = defaultdict(list), 0, []
+        order = list(self.WIDTH)
+        for spot, kind, name in sorted(found, key=lambda f: (f[2] == "", order.index(f[1]))):
+            near = [i for i in tree.query(spot.buffer(9), predicate="intersects") if max(every[i]["v"][2::3]) > 260]
+            best = None
+            for i in near:
+                b, off = every[i], shapes[i].distance(spot)
+                for k, face in enumerate(b["w"]):
+                    if not b["e"][k]:
+                        continue
+                    pts = [((b["o"][0] + b["v"][n * 3]) / 100 + self.origin[0], (b["o"][1] + b["v"][n * 3 + 1]) / 100 + self.origin[1], b["v"][n * 3 + 2] / 100) for n in face[0]]
+                    foot = [q for q in pts if q[2] < .8]
+                    if len(foot) < 2 or max(q[2] for q in pts) < 2.6:
+                        continue
+                    a, c = max(((p, q) for p in foot for q in foot), key=lambda e: math.dist(e[0][:2], e[1][:2]))
+                    long = math.dist(a[:2], c[:2])
+                    if long < 2.4:
+                        continue
+                    d = LineString([a[:2], c[:2]]).distance(spot) + off * 3 + (0 if long > 4 else 2) + (0 if k == b["d"] else 1)
+                    if best is None or d < best[0]:
+                        best = (d, i, k, a, c, long)
+            if best is None:
+                homeless += 1
+                if name:
+                    signs.append((spot.x, spot.y, kind, name))  # a sign by the road, so that it can still be found
+                continue
+            _, i, k, a, c, long = best
+            ux, uy = (c[0] - a[0]) / long, (c[1] - a[1]) / long
+            rows[i, k, a, c, long].append([(spot.x - a[0]) * ux + (spot.y - a[1]) * uy, min(self.WIDTH[kind], long - .3), kind, name])
+        fronts = 0
+        for (i, k, a, c, long), row in rows.items():
+            row.sort(key=lambda r: r[0])
+            row = row[:max(1, int((long - .3) // 2.6))]  # no more fronts than fit
+            scale = min(1, (long - .3) / sum(r[1] for r in row))
+            at = .15
+            for n, (t, width, kind, name) in enumerate(row):
+                width = max(2.3, width * scale)
+                rest = sum(max(2.3, r[1] * scale) for r in row[n + 1:])
+                t = min(max(t, at + width / 2), long - .15 - rest - width / 2)
+                at = t + width / 2
+                x, y = a[0] + (c[0] - a[0]) * t / long, a[1] + (c[1] - a[1]) * t / long
+                every[i]["p"].append([k, *self.cm(x, y), round(width * 100), kind, name])
+                fronts += 1
+        kinds = defaultdict(int)
+        for b in every:
+            for p in b["p"]:
+                kinds[p[4]] += 1
+        print(f"places: {len(found)} known, {fronts} fronts, {homeless} without a building; {dict(kinds)}")
+        self.place_count = [len(found), fronts + len(signs)]
+        for x, y, kind, name in signs:
+            self.object("place", x, y, kind, name)
+
     def fronts(self):
         """Mark per wall whether it is in the open ("e": 1, 0 for party walls) and which one faces the street ("d")."""
         every = [b for c in self.chunks.values() for b in c["buildings"]]
@@ -349,7 +483,8 @@ class Builder:
 
     # How far each thing stands from the middle of a path at least, in metres; also about its own size.
     ROOM = {"tree": .7, "lamp": .3, "sign": .4, "signal": .3, "bench": .9, "bin": .4, "bikerack": .6, "cabinet": .6, "play": 1.2,
-            "bollard": .1, "shelter": 1.5, "art": .8, "postbox": .4}
+            "bollard": .1, "shelter": 1.6, "art": .8, "postbox": .4, "picnic": 1.1, "planter": .8, "containers": 1.3, "signpost": .3, "board": .7, "billboard": .8,
+            "column": .8, "machine": .4, "monument": 1.1, "fountain": 1.8, "flagpole": .2, "barrier": .3, "bitt": .2, "place": 1.2}
 
     def ways_to_keep(self):
         """Everything people walk, cycle or drive on: the middle of each way with half its width, and the cycle paths as surveyed."""
@@ -409,6 +544,59 @@ class Builder:
         if self.inside.contains(Point(x, y)):
             self.chunks[self.key(x, y)]["props"][kind].append([*self.cm(x, y), *extra])
 
+    def buildings_tree(self):
+        if not hasattr(self, "_houses"):
+            self._houses = STRtree(self.solid)
+        return self._houses
+
+    def object(self, kind, x, y, *extra):
+        """Street furniture, turned towards the nearest path: [x, y, heading in degrees, ...]."""
+        spot = self.beside(kind, x, y)
+        if spot is None or self.misplaced(*spot):
+            self.moved[f"{kind} left out"] += 1
+            return
+        self.ways_to_keep()
+        p = Point(spot)
+        line = self._lines[self._crossing.nearest(p)]
+        q = line.interpolate(line.project(p))
+        if self.inside.contains(p):
+            # The survey notes every part of a playground or a row of stands; one model covers several of them.
+            room = {"play": 3.2, "bikerack": 2.1, "board": 1.6, "containers": 3, "picnic": 2, "machine": 1}.get(kind, .8)
+            if not hasattr(self, "_placed"):
+                self._placed = defaultdict(list)
+            if any(math.dist(o, (p.x, p.y)) < room for o in self._placed[kind]):
+                return
+            self._placed[kind].append((p.x, p.y))
+            self.chunks[self.key(p.x, p.y)]["props"][kind].append([*self.cm(p.x, p.y), round(math.degrees(math.atan2(q.y - p.y, q.x - p.x))), *extra])
+
+    def bridge_rails(self):
+        """Railings on both sides of paths that cross water on a bridge."""
+        water = [make_valid(shape(f["geometry"])) for f in self.load("bgt_waterdeel") if not str(f["properties"].get("type", "")).startswith("greppel")]
+        tree, n = STRtree(water), 0
+        for e in self.load("osm")["elements"]:
+            tags = e.get("tags") or {}
+            if e["type"] != "way" or not tags.get("bridge") or "highway" not in tags or len(e["geometry"]) < 2:
+                continue
+            line = LineString([self.to_rd.transform(p["lon"], p["lat"]) for p in e["geometry"]])
+            if self.raised.distance(line) < 1 and self.raised.length > 0 and self.raised.buffer(1).contains(line.centroid):
+                continue
+            wet = [water[i] for i in tree.query(line, predicate="intersects")]
+            if not wet:
+                continue
+            over = line.intersection(unary_union(wet).buffer(1))
+            half = {"footway": 1.3, "path": 1.2, "cycleway": 1.9, "pedestrian": 2}.get(tags["highway"], 3.6)
+            for part in getattr(over, "geoms", [over]):
+                if part.geom_type != "LineString" or part.length < 2:
+                    continue
+                for side in (half, -half):
+                    rail = part.offset_curve(side)
+                    for r in getattr(rail, "geoms", [rail]):
+                        if r.geom_type == "LineString" and r.length > 1.5 and self.inside.contains(r.centroid):
+                            x, y = r.coords[0][:2]
+                            self.chunks[self.key(x, y)]["props"]["fence"].append(["hek", self.flat(r.coords), 100])
+                            n += 1
+        print(f"bridges: {n} railings")
+
     def props(self):
         trees = []
         for t in self.load("city_bomen"):
@@ -424,16 +612,28 @@ class Builder:
             x, y = f["geometry"]["coordinates"][:2]
             if not known.contains(Point(x, y)):
                 self.add("tree", x, y, 0, "")
-        poles = {"lichtmast": "lamp", "afsluitpaal": "bollard", "poller": "bollard",
-                 "verkeersregelinstallatiepaal": "signal"}
-        furniture = {"fietsenrek": "bikerack", "bank": "bench", "picknicktafel": "bench", "abri": "shelter",
-                     "speelvoorziening": "play", "kunstobject": "art", "brievenbus": "postbox"}
-        for layer, names in (("bgt_paal", poles), ("bgt_straatmeubilair", furniture),
-                             ("bgt_bak", {"afvalbak": "bin"}), ("bgt_kast", None)):
+        kinds = {
+            "bgt_paal": {"lichtmast": "lamp", "afsluitpaal": "bollard", "poller": "bollard", "verkeersregelinstallatiepaal": "signal", "vlaggenmast": "flagpole"},
+            "bgt_straatmeubilair": {"fietsenrek": "bikerack", "bank": "bench", "picknicktafel": "picnic", "abri": "shelter", "speelvoorziening": "play",
+                                    "kunstobject": "art", "brievenbus": "postbox", "reclamezuil": "column", "betaalautomaat": "machine", "slagboom": "barrier",
+                                    "bolder": "bitt", "fontein": "fountain", "herdenkingsmonument": "monument"},
+            "bgt_bak": {"afvalbak": "bin", "bloembak": "planter", "afval apart plaats": "containers", "container": "containers"},
+            "bgt_bord": {"wegwijzer": "signpost", "informatiebord": "board", "reclamebord": "billboard"}, "bgt_kast": None}
+        for layer, names in kinds.items():
             for f in self.load(layer):
                 kind = "cabinet" if names is None else names.get(f["properties"].get("plus_type"))
-                if kind:
+                if kind in ("lamp", "bollard"):
                     self.add(kind, *f["geometry"]["coordinates"][:2])
+                elif kind:
+                    self.object(kind, *f["geometry"]["coordinates"][:2])
+        for f in self.load("bgt_overigbouwwerk"):
+            if f["properties"].get("type") in ("overkapping", "open loods") and f["properties"].get("relatieve_hoogteligging", 0) == 0:
+                for p in polygons(make_valid(shape(f["geometry"])).simplify(.1)):
+                    c = p.representative_point()
+                    if self.inside.contains(c) and p.area > 3 and not len(self.buildings_tree().query(p.buffer(-.5), predicate="intersects")):
+                        top = self.heights.above(c.x, c.y, 1.5) if self.heights else 0
+                        self.chunks[self.key(c.x, c.y)]["props"]["canopy"].append([self.flat(p.exterior.coords[:-1]), round(min(max(top if top == top else 0, 2.5), 6) * 100)])
+        self.bridge_rails()
         for f in self.load("city_ndw-verkeersborden-eindhoven"):
             g = f.get("geometry") or {}
             coords = (g.get("geometry") or g).get("coordinates")
@@ -518,6 +718,8 @@ class Builder:
         kinds = {"footway": "foot", "path": "foot", "pedestrian": "foot", "steps": "foot", "cycleway": "bike",
                  "busway": "bus"}
         houses = STRtree(self.solid)
+        car_ground = [make_valid(shape(f["geometry"])).buffer(.3) for f in self.load("bgt_wegdeel") if f["properties"].get("functie") in CAR]
+        on_road = STRtree(car_ground)
         out = []
         for e in self.load("osm")["elements"]:
             tags = e.get("tags") or {}
@@ -529,13 +731,25 @@ class Builder:
             if not self.inside.intersects(line):
                 continue
             speed = tags.get("maxspeed", "30")
+            kind = kinds.get(tags["highway"], "car")
+            if kind == "car":
+                # Private lanes, car park aisles and roads that turn out to be a pavement are for walking only.
+                under = [car_ground[i] for i in on_road.query(line, predicate="intersects")]
+                part_on = line.intersection(unary_union(under)).length / max(line.length, .1) if under else 0
+                if tags["highway"] == "track" or tags.get("service") or "no" in (tags.get("motor_vehicle"), tags.get("motorcar")) or tags.get("access") in ("private", "no") or part_on < .85:
+                    kind = "foot"
             # Passages through buildings are walls in the game, so the way ends in front of them.
             solid = [self.solid[i] for i in houses.query(line, predicate="intersects")]
             if solid and line.intersection(unary_union(solid)).length > 2:
                 line = line.difference(unary_union(solid).buffer(.6))
+            if kind in ("car", "bus"):
+                # Only where there is a road to drive on: not beyond the edge or where it dives under something.
+                line = line.intersection(self.area)
+                if kind == "car" and under:
+                    line = line.intersection(unary_union(under).buffer(4))
             for part in getattr(line, "geoms", [line]):
-                if part.geom_type == "LineString" and part.length > 1:
-                    out.append([kinds.get(tags["highway"], "car"), int(tags.get("oneway") == "yes"),
+                if part.geom_type == "LineString" and part.length > (12 if kind == "car" and part.length < line.length - 1 else 1):
+                    out.append([kind, int(tags.get("oneway") == "yes"),
                                 int(speed) if speed.isdigit() else 30, self.flat(part.coords)])
         return out
 
@@ -765,6 +979,7 @@ class Builder:
         self.street_names = {}
         self.addresses()
         self.fronts()
+        self.places()
         shades = self.colours()
         self.props()
         self.fences()
@@ -780,7 +995,7 @@ class Builder:
             "outline": [self.flat(p.exterior.simplify(1).coords) for p in polygons(self.area)],
             "neighbourhoods": [{"name": n["name"], "rings": [self.flat(p.exterior.simplify(2).coords)
                                 for p in polygons(shape(n["geometry"]))]} for n in self.neighbourhoods],
-            "landmarks": [{**l, "at": self.local(l["at"]), "footprint": [self.local(p) for p in l.get("footprint", [])]}
+            "places": self.place_count, "landmarks": [{**l, "at": self.local(l["at"]), "footprint": [self.local(p) for p in l.get("footprint", [])]}
                           for l in self.cfg.get("landmarks", [])],
             "names": list(self.street_names), "palette": shades, "styles": list(self.styles.values()), "decks": decks, "ways": self.network(), "chunks": self.chunks}
         out = ROOT / "data" / "regions" / self.cfg["id"]

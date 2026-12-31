@@ -71,12 +71,20 @@ def relief(h, load, buildings, decks):
     roads = h.mask(make_valid(shape(f["geometry"])) for f in load("bgt_wegdeel")
                    if f["properties"].get("functie") in CAR and f["properties"].get("relatieve_hoogteligging", 0) == 0)
     houses = h.mask(g.buffer(1.2) for g in buildings)
+    # Squares and pavements beside a building are as level as its front door, also when they lie higher than the road,
+    # such as a square on top of a car park. So they count as streets, and slopes only begin some way off.
+    beside = h.mask(g.buffer(14) for g in buildings)
+    paved = h.mask(make_valid(shape(f["geometry"])) for layer in ("bgt_wegdeel", "bgt_onbegroeidterreindeel") for f in load(layer)
+                   if f["properties"].get("relatieve_hoogteligging", 0) == 0 and f["properties"].get("fysiek_voorkomen") not in ("zand", "onverhard"))
+    away = np.clip(1.15 - 1.3 * blur(h.mask(g.buffer(6) for g in buildings).astype(np.float32), 2), 0, 1)
+    flat = paved & beside
     # The level of the streets nearby is zero; far from any street the surroundings as a whole.
-    level = spread(ground, known & roads, 14)
+    streets = roads | flat
+    level = spread(ground, known & streets, 14)
     for r in (40, 110):
-        level = np.where(np.isnan(level), spread(ground, known & roads, r), level)
+        level = np.where(np.isnan(level), spread(ground, known & streets, r), level)
     level = blur(np.where(np.isnan(level), np.nanmedian(ground[known]), level).astype(np.float32), 5)
-    fixed = roads | houses | h.mask(d.buffer(3) for d in decks)
+    fixed = streets | houses | h.mask(d.buffer(3) for d in decks)
     out = np.where(fixed | np.isnan(filled), 0, filled - level).astype(np.float32)
     # Small differences are not worth the triangles; fade in from 35 to 65 cm.
     rough = blur(out, 1)
@@ -84,6 +92,6 @@ def relief(h, load, buildings, decks):
     # What the map itself calls a slope or a ditch always counts.
     marked = h.mask(make_valid(shape(f["geometry"])).buffer(1) for layer in ("bgt_begroeidterreindeel", "bgt_onbegroeidterreindeel", "bgt_ondersteunendwegdeel", "bgt_waterdeel")
                     for f in load(layer) if str(f["properties"].get("op_talud")).lower() == "true" or str(f["properties"].get("type", "")).startswith("greppel"))
-    show = np.maximum(show, blur(marked.astype(np.float32), 1))
+    show = np.maximum(show * away, blur(marked.astype(np.float32), 1))
     out = np.where(fixed, 0, np.where(marked, out, rough) * show)
     return np.clip(np.round(np.where(np.abs(out) < 4, 0, out)), -600, 900).astype(np.int16)

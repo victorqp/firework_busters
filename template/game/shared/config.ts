@@ -70,8 +70,10 @@ export const CONFIG = {
   reportChance: 0.035,
   reportBlur: 55,
   warningsForPenalty: 5,
-  /** Playing time between two full-screen celebrations; launches in between use the small window. */
+  /** Playing time between two full-screen celebrations; launches in between are only up in the sky. */
   celebrationCooldown: 45,
+  /** Only fireworks this close to somebody fill the screen; others are seen in the sky and heard. */
+  celebrationRange: 200,
   /** Rockets per firework; they also decide how long the celebration lasts. */
   shots: { small: 3, medium: 6, large: 10 },
   penaltySeconds: 60,

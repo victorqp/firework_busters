@@ -142,6 +142,16 @@ def fetch_osm(bbox_ll):
     return get(OVERPASS, data=urllib.parse.urlencode({"data": query}).encode())
 
 
+def fetch_places(bbox_ll):
+    """Shops, restaurants, bars, gyms and so on, to give their buildings a front of their own."""
+    w, s, e, n = bbox_ll
+    keys = "".join(f"nwr[{k}]({s},{w},{n},{e});" for k in ("shop", "office", "tourism", "healthcare", "craft"))
+    some = (f'nwr[amenity~"^(restaurant|cafe|fast_food|food_court|ice_cream|bar|pub|nightclub|biergarten|pharmacy|doctors|dentist|clinic|hospital|veterinary|bank|police|post_office|townhall|courthouse|'
+            f'cinema|theatre|library|arts_centre|community_centre|place_of_worship|casino|school|childcare|kindergarten|college|university)$"]({s},{w},{n},{e});'
+            f'nwr[leisure~"^(fitness_centre|sports_centre|sports_hall|dance|bowling_alley|swimming_pool)$"]({s},{w},{n},{e});')
+    return get(OVERPASS, data=urllib.parse.urlencode({"data": f"[out:json][timeout:90];({keys}{some});out tags center;"}).encode())
+
+
 def main():
     cfg = json.loads(Path(sys.argv[1]).read_text())
     raw = ROOT / "data" / "raw" / cfg["id"]
@@ -185,6 +195,7 @@ def main():
         for dataset in EINDHOVEN_SETS:
             save(f"city_{dataset}", lambda: fetch_eindhoven(dataset, bbox_ll))
     save("osm", lambda: fetch_osm(bbox_ll))
+    save("osm_places", lambda: fetch_places(bbox_ll))
     save("3dbag", lambda: fetch_3dbag(bbox))
     if failed:
         raise SystemExit(f"Failed sources (run again to retry): {', '.join(failed)}")

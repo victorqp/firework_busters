@@ -125,7 +125,7 @@ const chart = $("place").querySelector("canvas"), touch2 = (x: number, y: number
 touch2(2, 2); check(`outside the area: ${$("place-note").textContent}`, $("place-go").disabled);
 for (let i = 1; i < 60 && $("place-go").disabled; i++) touch2(w.innerWidth * (0.3 + (i % 8) * 0.05), w.innerHeight * (0.2 + Math.floor(i / 8) * 0.08));
 check(`a tap inside it: ${$("place-note").textContent}`, !$("place-go").disabled);
-$("place-go").click(); await new Promise((r) => setTimeout(r, 20));
+check("the map stays until the game is ready", ($("place-go").click(), !$("place").hidden)); await new Promise((r) => setTimeout(r, 500));
 check("the game starts", $("start").hidden && !$("hud").hidden);
 run(1);
 check("ten players", sim.state.actors.length === 10 && sim.actor("me").role === role);
@@ -198,8 +198,7 @@ if (role === "patrol" && G.teleport) {
   G.teleport(sim.state.spots[0].x + 150, sim.state.spots[0].y);
   run(0.3); check("the celebration comes first", $("hud").classList.contains("cinema"));
   run(6);
-  await new Promise((r) => setTimeout(r, 3400)); // it waits for the message before it
-  check(`then the order: ${$("headline").textContent}`, $("headline").textContent.includes("catch whoever is running") && $("headline").classList.contains("on"));
+  check(`then, on the left, the order: ${$("hint").textContent}`, $("hint").textContent.includes("catch whoever is running") && $("hint").classList.contains("on"));
   check(`task: ${$("task").textContent} | ${$("goal").textContent}`, $("task").textContent.startsWith("Go to") && !$("goal").hidden);
 }
 $("purse").click(); run(0.1);

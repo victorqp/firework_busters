@@ -7,7 +7,11 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { gunzipSync } from "node:zlib";
 
 let make: ((w: number, h: number) => any) | null = null;
-try { make = (await import("@napi-rs/canvas")).createCanvas; } catch { /* plain colours */ }
+try {
+  const { createCanvas, GlobalFonts } = await import("@napi-rs/canvas");
+  GlobalFonts.registerFromPath("node_modules/@fontsource-variable/fredoka/files/fredoka-latin-wght-normal.woff2", "Fredoka");
+  make = createCanvas;
+} catch { /* plain colours */ }
 const ctx: any = new Proxy({}, { get: (_, k) => (String(k).endsWith("Gradient") ? () => ({ addColorStop() {} }) : k === "getImageData" ? () => ({ data: [] }) : k === "measureText" ? () => ({ width: 10 }) : () => {}), set: () => true });
 (globalThis as any).document = { createElement: () => (make ? make(16, 16) : { getContext: () => ctx, width: 0, height: 0 }) };
 const THREE = await import("three");

@@ -69,9 +69,7 @@ body:not(.touch) #speed { bottom: calc(var(--b) + 10px); }
 #banner span { text-shadow: 0 1px 5px #000; }
 #banner.full { bottom: 9vh; font-size: 21px; }
 #banner.full strong { font-size: clamp(38px, 10vw, 96px); line-height: 1.05; }
-#banner.inset { top: 12px; font-size: 13px; }
-#banner.inset strong { font-size: 19px; line-height: 1.1; }
-#banner.inset::after { content: ""; position: absolute; top: 44px; left: 50%; transform: translateX(-50%); width: min(300px, 50vw); aspect-ratio: 1 / .62; border-radius: 10px; box-shadow: 0 0 0 3px var(--gold), 0 10px 26px #0009; }
+
 
 /* Full map */
 #bigmap { position: fixed; inset: 0; background: #b9cf9c; animation: rise .22s ease-out; }
@@ -243,7 +241,7 @@ body:not(.touch) #street { max-width: 160px; font-size: 12.5px; }
 #tags i { display: none; }
 #tags .loaded i { display: grid; place-items: center; width: 20px; height: 20px; margin-right: -4px; border-radius: 50%; background: var(--gold); color: var(--gold-ink); }
 #actions { flex-direction: column-reverse; align-items: flex-start !important; }
-.round.huge { width: 78px; height: 78px; align-content: center; font-size: 21px; position: relative; opacity: .55; touch-action: none; }
+.round.huge { width: 78px; height: 78px; align-content: center; font-size: 21px; position: relative; touch-action: none; }
 .round.huge b { max-width: 66px; font-size: 11px; font-weight: 600; line-height: 1.05; margin-top: 3px; }
 .round.huge kbd { position: absolute; top: 2px; right: 2px; background: #fff; color: #16204a; }
 #act.ready { opacity: 1; color: #fff; background: linear-gradient(#ff8a5c, #e2402a); box-shadow: inset 0 2px #ffffff80; animation: ready 1.1s ease-in-out infinite; }
@@ -408,10 +406,11 @@ body:not(.touch) #center { top: calc(var(--t) + 156px); width: 230px; }
 #keep .field { margin: 14px 0 6px; }
 #pin-note { min-height: 1.4em; }
 #own-name { min-height: 30px; font-size: 13px; }
-/* What just happened and what to do now, in the middle of the screen for a few seconds. */
-#headline { position: absolute; top: 38%; left: 50%; width: max-content; max-width: min(460px, calc(100% - 28px)); padding: 12px 22px 14px; border-radius: 22px; background: #131c3af5; box-shadow: 0 0 0 3px var(--tone, #8fb2ff), 0 16px 44px #000c; text-align: center; opacity: 0; transform: translate(-50%, -50%); transition: opacity .25s; pointer-events: none; z-index: 3; }
+/* What just happened and what to do now: two seconds in the middle, then it goes on as small print on the left. */
+#headline { position: absolute; top: 38%; left: 50%; width: max-content; max-width: min(460px, calc(100% - 28px)); padding: 12px 22px 14px; border-radius: 22px; background: #131c3ad0; box-shadow: 0 0 0 3px var(--tone, #8fb2ff), 0 16px 44px #000c; text-align: center; opacity: 0; transform: translate(-50%, -50%); transition: opacity .25s; pointer-events: none; z-index: 3; }
 #headline.on { opacity: 1; animation: headline .38s cubic-bezier(.2, 1.4, .4, 1) backwards; }
 @keyframes headline { from { opacity: 0; transform: translate(-50%, -50%) scale(.6); } }
+#headline.away { opacity: 0; transform: translate(-130%, -150%) scale(.4); transition: opacity .3s, transform .35s ease-in; }
 #headline.bad { --tone: #ff4b3e; } #headline.good { --tone: var(--gold); }
 #headline b { display: block; font-size: 27px; line-height: 1.15; color: var(--tone, #fff); }
 #headline span { display: block; margin-top: 4px; font-size: 17px; line-height: 1.3; font-weight: 600; }
@@ -433,3 +432,8 @@ body:not(.touch) #center { top: calc(var(--t) + 156px); width: 230px; }
 #area select { flex: 1; min-width: 0; height: 100%; border: 0; outline: 0; background: none; color: inherit; font: 600 17px Fredoka, system-ui, sans-serif; cursor: pointer; }
 #area select option { background: #131c3a; color: #fff; }
 [data-city][hidden] { display: none; }
+#tags > div.far { opacity: .72; border: 1.5px dashed #fff9; }
+/* Off to the game: the map stays until the street is there. */
+#place.leaving { pointer-events: none; }
+#place.leaving > :not(canvas):not(#place-note) { opacity: 0; transition: opacity .15s; }
+#place.leaving #place-note { bottom: 46%; font-size: 20px; font-weight: 700; padding: 14px 26px; }

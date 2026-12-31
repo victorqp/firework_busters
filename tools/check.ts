@@ -2,6 +2,7 @@
  * Checks before a map goes online. Every item is a mistake that was made once, so that no new region repeats it.
  * Usage: tools/check.ts [region ...]; without names all regions. Ends with an error when something is wrong.
  */
+import { spawnSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { gunzipSync } from "node:zlib";
 import type { Pt } from "../template/game/shared/places.ts";
@@ -16,6 +17,9 @@ const { insideRing, snapToWay } = await import("../template/game/shared/places.t
 const { Walls } = await import("../template/game/shared/walls.ts");
 const { Sim, standings } = await import("../template/game/shared/sim.ts");
 const { CONFIG } = await import("../template/game/shared/config.ts");
+
+const { FURNITURE, furniture, modelFor } = await import("../template/game/client/furniture.ts");
+const { KINDS } = await import("../template/game/client/storefront.ts");
 
 let wrong = 0;
 const say = (ok: boolean, what: string, found: string) => { console.log(`${ok ? "ok  " : "FAIL"} ${what}: ${found}`); if (!ok) wrong++; };
@@ -86,6 +90,62 @@ function check(id: string) {
     few(`${what === "bike" ? "cycle paths" : "footpaths"} that are blocked`, stuck.length, open + stuck.length, 0.02, stuck);
   }
 
+  // -- What one sees is what one bumps into
+  const GRID = 0.8, visible = new Set<string>(), tri = [0, 1, 2].map(() => new THREE.Vector3()), at4 = new THREE.Matrix4(), one = new THREE.Matrix4();
+  scenery.scene.updateMatrixWorld(true);
+  scenery.scene.traverse((o: any) => {
+    if (!o.isMesh || o.renderOrder < 0) return;
+    const p = o.geometry.attributes.position, ix = o.geometry.index, n = (ix ? ix.count : p.count) / 3;
+    for (let k = 0; k < (o.isInstancedMesh ? o.count : 1); k++) {
+      at4.copy(o.matrixWorld); if (o.isInstancedMesh) { o.getMatrixAt(k, one); at4.multiply(one); }
+      for (let t = 0; t < n; t++) {
+        for (let q = 0; q < 3; q++) tri[q].fromBufferAttribute(p, ix ? ix.getX(t * 3 + q) : t * 3 + q).applyMatrix4(at4);
+        const d = Math.min(600, Math.max(1, Math.ceil(Math.max(tri[0].distanceTo(tri[1]), tri[1].distanceTo(tri[2]), tri[2].distanceTo(tri[0])) / 0.7)));
+        for (let a = 0; a <= d; a++) for (let b = 0; b <= d - a; b++) {
+          const c = d - a - b, x = (tri[0].x * a + tri[1].x * b + tri[2].x * c) / d, y = (tri[0].y * a + tri[1].y * b + tri[2].y * c) / d, z = (tri[0].z * a + tri[1].z * b + tri[2].z * c) / d, h = y - map.surface.ground(x, -z);
+          if (h > 0.12 && h < 2.4) visible.add(`${Math.floor(x / GRID)},${Math.floor(-z / GRID)}`);
+        }
+      }
+    }
+  });
+  const pieces = new Set<number[]>(); for (const l of scenery.obstacles.cells.values()) for (const q of l) pieces.add(q);
+  let solid = 0; const ghosts: string[] = [];
+  for (const [ax, ay, bx, by] of pieces) {
+    const n = Math.max(1, Math.round(Math.hypot(bx - ax, by - ay)));
+    for (let i = 0; i < n; i++) {
+      const x = ax + ((bx - ax) * (i + 0.5)) / n, y = ay + ((by - ay) * (i + 0.5)) / n; solid++;
+      let seen = false; for (let a = -1; a < 2 && !seen; a++) for (let b = -1; b < 2 && !seen; b++) seen = visible.has(`${Math.floor(x / GRID) + a},${Math.floor(y / GRID) + b}`);
+      if (!seen) ghosts.push(spot([x, y]));
+    }
+  }
+  few("metres of invisible walls", ghosts.length, solid, 0.0015, ghosts);
+  const walkOn = ["paving", "asphalt", "brickroad", "parking", "footway", "cycleway", "busway"]; let wetCells = 0; const hidden: string[] = [];
+  for (const [k, c] of Object.entries(world.chunks) as any) {
+    if (!c.wide?.length) continue;
+    const dry = walkOn.flatMap((g) => (c.ground[g] ?? []).map((r: number[][]) => r.map((q) => points(q)))), [i, j] = k.split(",").map(Number), s = world.chunkSize;
+    for (let x = i * s + 1; x < (i + 1) * s; x += 2) for (let y = j * s + 1; y < (j + 1) * s; y += 2) if (map.water.at(x, y)) { wetCells++; if (dry.some((r: Pt[][]) => insideRing([x, y], r[0]) && !r.slice(1).some((h) => insideRing([x, y], h)))) hidden.push(spot([x, y])); }
+  }
+  few("places that look like pavement but count as water", hidden.length, wetCells, 0.002, hidden);
+  let feet = 0; const buried: string[] = [];
+  for (const b of chunks.flatMap((c) => c.buildings)) for (const [ring] of b.w) {
+    const low = ring.filter((i: number) => b.v[i * 3 + 2] < 100);
+    for (let i = 0; i + 1 < low.length; i++) {
+      const x = (b.o[0] + (b.v[low[i] * 3] + b.v[low[i + 1] * 3]) / 2) / 100, y = (b.o[1] + (b.v[low[i] * 3 + 1] + b.v[low[i + 1] * 3 + 1]) / 2) / 100;
+      for (const [dx, dy] of [[2.5, 0], [-2.5, 0], [0, 2.5], [0, -2.5]]) { feet++; if (Math.abs(map.surface.ground(x + dx, y + dy)) > 0.4) buried.push(spot([x, y])); }
+    }
+  }
+  few("walls half buried by the ground or hanging over it", buried.length, feet, 0.002, buried);
+
+  // -- Buildings look like what they are
+  const fronts = chunks.flatMap((c) => c.buildings).flatMap((b) => b.p ?? []), usual = chunks.flatMap((c) => c.buildings).filter((b) => b.t).length;
+  say(Array.isArray(world.places) && (world.places[0] < 5 || fronts.length > world.places[0] * 0.4), "shops, restaurants, bars, gyms and the like have their own front", `${fronts.length} fronts for ${world.places?.[0] ?? "?"} known places: ${Object.entries(fronts.reduce((o: any, p) => ({ ...o, [p[4]]: (o[p[4]] ?? 0) + 1 }), {})).map(([k, v]) => `${v} ${k}`).join(", ")}`);
+  const things = Object.entries(chunks.reduce((o: Record<string, number>, c) => { for (const [k, v] of Object.entries(c.props) as any) o[k] = (o[k] ?? 0) + v.length; return o; }, {}));
+  const drawn = new Set([...FURNITURE, "tree", "lamp", "bollard", "sign", "corner", "name", "dash", "fence", "wall", "shrub", "park", "canopy", "place"]), blank = things.filter(([k]) => !drawn.has(k));
+  say(!blank.length && FURNITURE.every((k) => furniture(modelFor(k, 0.5))), "everything in the street has a model", blank.length ? `not drawn: ${blank.map(([k, n]) => `${n} ${k}`).join(", ")}` : things.filter(([k]) => FURNITURE.includes(k)).map(([k, n]) => `${n} ${k}`).join(", "));
+  const named = fronts.filter((p) => p[5]).length + props("place").length;
+  say(world.places[0] < 5 || named > 0, "places carry their name, in the street and on the map", `${named} names`);
+  say(fronts.every((p) => (KINDS as string[]).includes(p[4]) && p[3] >= 200), "every kind of place has a model", `${usual} buildings are not homes`);
+
   // -- Whether it plays well
   const rings: Pt[][] = world.neighbourhoods.flatMap((n: any) => n.rings.map((r: number[]) => points(r))), within = (p: { x: number; y: number }) => rings.some((r) => insideRing([p.x, p.y], r));
   const ways = lines.filter((l) => l.kind === "foot" || l.kind === "car").map((l) => l.line), rounds = 16;
@@ -124,6 +184,41 @@ function check(id: string) {
   say(!warnings.length || middle(warnings) >= 2.5, "time from the warning to being caught, for somebody who does not even run", `${middle(warnings).toFixed(1)} s in the middle of ${warnings.length} catches`);
   few("catches without a fair warning", warnedLate, warnings.length, 0.08);
   few("moments in which a bot walks on water", swims, steps, 0.002);
+
+  // Somebody with a phone plays whole rounds in the real streets.
+  const played2 = spawnSync(process.execPath, ["--experimental-transform-types", "--no-warnings", "tools/playtest.ts", id, "32"], { encoding: "utf8", maxBuffer: 1e8 }), test = played2.status === 0 ? JSON.parse(played2.stdout) : null;
+  if (!test) say(false, "a simulated player can play", played2.stderr.slice(0, 300));
+  else {
+    const { sum, found } = test, first = (k: string) => (found[k] ?? []).map((p: string) => `(${p})`);
+    say(sum.stuck / sum.rounds <= 3, "times a simulated player gets stuck in a round", `${(sum.stuck / sum.rounds).toFixed(1)} ${first("stuck").slice(0, 4).join(" ")}`);
+    few("rounds in which a simulated player is trapped", first("trapped").length, sum.rounds, 0.15, first("trapped"));
+    few("rounds without finding a dealer in four minutes", first("no fireworks after four minutes").length, sum.rounds / 2, 0.08, first("no fireworks after four minutes"));
+    few("cars beside the road", sum.carsOff, sum.cars, 0.02, first("car beside the road"));
+    few("cars driving through a wall", first("car in a wall").length, sum.cars, 0.002, first("car in a wall"));
+    few("moments of walking on water", first("walking on water").length, sum.metres, 0.0005, first("walking on water"));
+    say(sum.lit > 0 && sum.paid > 0 && sum.catches > 0, "a simulated player lights fireworks, gets away and catches", `${sum.lit} lit, ${sum.paid} paid, ${sum.catches} catches in ${sum.rounds} rounds, ${sum.fines ?? first("fined by accident").length} fines`);
+  }
+
+  // Eight milliseconds here are about thirty on a modest phone, which one notices.
+  if (test) { say(test.sum.work / Math.max(1, test.sum.frames) < 2, "the program needs little time per picture", `${(test.sum.work / Math.max(1, test.sum.frames)).toFixed(2)} ms on average, ${Math.round(test.sum.slowest)} ms at worst`); few("pictures that come too late", test.sum.slow, test.sum.frames, 0.003); }
+  // The same online, with a slow connection.
+  const far = spawnSync(process.execPath, ["--experimental-transform-types", "--no-warnings", "tools/playtest.ts", id, "12"], { encoding: "utf8", maxBuffer: 1e8, env: { ...process.env, LAG: "150" } }), net = far.status === 0 ? JSON.parse(far.stdout).sum : null;
+  say(Boolean(net) && net.lit > 0 && net.paid > 0 && net.catches > 0 && net.corrections <= net.rounds, "online play with 150 ms delay each way", net ? `${net.lit} lit, ${net.paid} paid, ${net.catches} catches, put back ${net.corrections} times in ${net.rounds} rounds` : far.stderr.slice(0, 300));
+
+  // What the graphics card has to draw: looking in four directions from places all over the map.
+  const cam = new THREE.PerspectiveCamera(70, 9 / 18, 0.1, 1500), view = new THREE.Frustum(), vp = new THREE.Matrix4(), draws: number[] = [], faces: number[] = [];
+  for (let i = 0; i < 14; i++) {
+    const [x, y] = homes[Math.floor((i + 0.5) * homes.length / 14)];
+    for (let k = 0; k < 14; k++) scenery.update(x, y);
+    for (let k = 0; k < 4; k++) {
+      cam.position.set(x, 1.7, -y); cam.rotation.set(0, (k * Math.PI) / 2, 0); cam.updateMatrixWorld(); cam.updateProjectionMatrix();
+      view.setFromProjectionMatrix(vp.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse));
+      let d = 0, f = 0;
+      scenery.scene.traverseVisible((o: any) => { if (!o.isMesh && !o.isPoints) return; if (o.frustumCulled && !view.intersectsObject(o)) return; d++; const g = o.geometry; f += ((g.index ? g.index.count : g.attributes.position.count) / 3) * (o.isInstancedMesh ? o.count : 1); });
+      draws.push(d); faces.push(f);
+    }
+  }
+  say(middle(draws) < 700 && Math.max(...faces) < 3.5e6, "phones can draw it smoothly", `${middle(draws)} objects and ${(middle(faces) / 1e6).toFixed(1)} million triangles in a usual view, at most ${Math.max(...draws)} and ${(Math.max(...faces) / 1e6).toFixed(1)} million`);
 
   const wins = { patrol: 0, rascal: 0 }; let money = [0, 0], slow = 0, ticks = 0;
   for (let i = 0; i < 24; i++) {

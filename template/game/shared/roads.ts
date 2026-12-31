@@ -1,10 +1,14 @@
 import type { Pt } from "./places.ts";
 
+const CELL = 60;
+
 /** Road network of one kind of way, walkable from crossing to crossing. */
 export class Network {
   readonly nodes: Pt[] = [];
   private links: { to: number; speed: number }[][] = [];
   private index = new Map<string, number>();
+  /** Nodes by square of 60 m, so that nobody has to look through a whole city. */
+  private cells = new Map<string, number[]>();
 
   add(line: Pt[], oneway: boolean, speed: number) {
     const ids = line.map((p) => this.node(p));
@@ -18,7 +22,7 @@ export class Network {
   private node(p: Pt) {
     const key = `${Math.round(p[0] * 20)},${Math.round(p[1] * 20)}`;
     let id = this.index.get(key);
-    if (id === undefined) { id = this.nodes.length; this.nodes.push(p); this.links.push([]); this.index.set(key, id); }
+    if (id === undefined) { id = this.nodes.length; this.nodes.push(p); this.links.push([]); this.index.set(key, id); const c = `${Math.floor(p[0] / CELL)},${Math.floor(p[1] / CELL)}`; if (!this.cells.has(c)) this.cells.set(c, []); this.cells.get(c)!.push(id); }
     return id;
   }
 
@@ -39,10 +43,10 @@ export class Network {
   /** Links that start between two distances from a point. */
   near(x: number, y: number, from: number, to: number) {
     const out: { from: number; to: number; speed: number }[] = [];
-    this.nodes.forEach(([nx, ny], i) => {
-      const d = Math.hypot(nx - x, ny - y);
+    for (let a = Math.floor((x - to) / CELL); a <= Math.floor((x + to) / CELL); a++) for (let b = Math.floor((y - to) / CELL); b <= Math.floor((y + to) / CELL); b++) for (const i of this.cells.get(`${a},${b}`) ?? []) {
+      const d = Math.hypot(this.nodes[i][0] - x, this.nodes[i][1] - y);
       if (d >= from && d <= to) for (const l of this.links[i]) out.push({ from: i, ...l });
-    });
+    }
     return out;
   }
 
@@ -64,10 +68,14 @@ export class Network {
 
   nearest(x: number, y: number, among?: Set<number>): number {
     let best = -1, near = Infinity;
-    this.nodes.forEach(([nx, ny], i) => {
-      const d = (nx - x) ** 2 + (ny - y) ** 2;
-      if (d < near && (!among || among.has(i))) { near = d; best = i; }
-    });
+    const look = (i: number) => { const d = (this.nodes[i][0] - x) ** 2 + (this.nodes[i][1] - y) ** 2; if (d < near && (!among || among.has(i))) { near = d; best = i; } };
+    // Rings of squares around the place, until nothing closer can follow.
+    const ci = Math.floor(x / CELL), cj = Math.floor(y / CELL);
+    for (let r = 0; r < 14; r++) {
+      for (let a = -r; a <= r; a++) for (let b = -r; b <= r; b++) if (Math.max(Math.abs(a), Math.abs(b)) === r) this.cells.get(`${ci + a},${cj + b}`)?.forEach(look);
+      if (best >= 0 && near <= (r * CELL) ** 2) return best;
+    }
+    if (best < 0) this.nodes.forEach((_, i) => look(i));
     return best;
   }
 

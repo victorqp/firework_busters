@@ -22,6 +22,7 @@ export class PlacePage extends MapView {
 
   /** Show the page and wait for a choice; null when the player goes back. `note` says what else matters. */
   ask(note: string): Promise<Pt | null> {
+    this.close();
     $("place").hidden = false;
     $("place-note").textContent = note;
     this.choose(null);
@@ -31,9 +32,16 @@ export class PlacePage extends MapView {
     return new Promise((ok) => { this.done = ok; });
   }
   /** Go back one step; false when the page was not open. */
-  back() { if ($("place").hidden) return false; this.finish(null); return true; }
+  back() { if ($("place").hidden || !this.done) return false; this.finish(null); return true; }
 
-  private finish(at: Pt | null) { $("place").hidden = true; this.fingers.clear(); this.done?.(at); this.done = null; }
+  private finish(at: Pt | null) {
+    this.fingers.clear();
+    // With a choice made the map stays in view until the game is ready; `close` takes it away.
+    if (at) { $("place").classList.add("leaving"); $("place-note").textContent = "Off we go…"; } else this.close();
+    this.done?.(at);
+    this.done = null;
+  }
+  close() { $("place").hidden = true; $("place").classList.remove("leaving"); }
 
   /** In front of somebody's house, anywhere in the area. */
   private random(): Pt {

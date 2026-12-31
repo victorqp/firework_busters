@@ -59,7 +59,8 @@ export function comet(): Shape {
 /** How the sparks behave: how fast they stop, how heavy they are, how long they burn, how much they flicker, and a second colour. */
 export interface Style { drag: number; fall: number; life: number; flicker: number; second?: string }
 const PLAIN: Style = { drag: 1.7, fall: 1.5, life: LIFE, flicker: 0.25 };
-export const EFFECTS: Record<string, { shape: () => Shape; style: Style; colors: string[] }> = {
+export type Effect = "peony" | "twotone" | "willow" | "crackle" | "palm" | "ring" | "atom" | "spiral" | "heart" | "star" | "comet";
+export const EFFECTS: Record<Effect, { shape: () => Shape; style: Style; colors: string[] }> = {
   peony: { shape: () => ball(), style: PLAIN, colors: ["#ff4b3e", "#6fb7ff", "#ff8be0", "#8dff9a"] },
   twotone: { shape: shells, style: { ...PLAIN, second: "#6fb7ff" }, colors: ["#ff4b3e", "#ffc24a", "#ff8be0"] },
   // Golden rain that hangs in the air and slowly comes down.
@@ -114,7 +115,7 @@ const fragmentShader = `
     gl_FragColor = day > 0.5 ? vec4(c * 0.85, min(1.0, glow * s * 2.5)) : vec4(c * glow * s * 2.0, 1.0);
   }`;
 
-interface Shot { from: THREE.Vector3; height: number; rise: number; color: THREE.Color; big: number; shape: Shape; style: Style; t: number; tail: THREE.Points; burst: THREE.Points | null }
+interface Shot { from: THREE.Vector3; height: number; rise: number; color: THREE.Color; big: number; shape: Shape; style: Style; effect: Effect | ""; t: number; tail: THREE.Points; burst: THREE.Points | null }
 
 /** Rockets that rise, burst and light up the surroundings. */
 export class Fireworks {
@@ -122,17 +123,17 @@ export class Fireworks {
   private readonly flash = new THREE.PointLight("#fff", 0, 420, 1.1);
   private readonly tailMat = new THREE.PointsMaterial({ color: "#ffd9a0", size: 0.9, transparent: true, opacity: 0.8, blending: THREE.AdditiveBlending, depthWrite: false, fog: false });
   /** Called at the moment a rocket bursts, for sound and other effects. */
-  onBurst: (at: THREE.Vector3) => void = () => {};
+  onBurst: (at: THREE.Vector3, effect: Effect | "", big: number) => void = () => {};
 
   constructor(private scene: THREE.Scene, private day = false) { scene.add(this.flash); }
 
-  launch(x: number, y: number, height = 70, big = 1, color = COLORS[Math.floor(Math.random() * COLORS.length)], shape = ball(), style = PLAIN) {
+  launch(x: number, y: number, height = 70, big = 1, color = COLORS[Math.floor(Math.random() * COLORS.length)], shape = ball(), style = PLAIN, effect: Effect | "" = "") {
     const g = new THREE.BufferGeometry();
     g.setAttribute("position", new THREE.BufferAttribute(new Float32Array(16 * 3), 3));
     const tail = new THREE.Points(g, this.tailMat);
     tail.frustumCulled = false;
     this.scene.add(tail);
-    this.shots.push({ from: new THREE.Vector3(x, 0, -y), height, rise: 1.2, color: new THREE.Color(color), big, shape, style, t: 0, tail, burst: null });
+    this.shots.push({ from: new THREE.Vector3(x, 0, -y), height, rise: 1.2, color: new THREE.Color(color), big, shape, style, effect, t: 0, tail, burst: null });
   }
 
   private explode(s: Shot) {
@@ -160,7 +161,7 @@ export class Fireworks {
     this.flash.position.copy(s.burst.position);
     this.flash.color.copy(s.color).lerp(new THREE.Color("#fff"), 0.4);
     this.flash.intensity = 900 * s.big;
-    this.onBurst(s.burst.position);
+    this.onBurst(s.burst.position, s.effect, s.big);
   }
 
   update(dt: number) {

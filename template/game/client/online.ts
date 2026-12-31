@@ -57,7 +57,7 @@ export class OnlineRound implements Round {
   /** Where the server put the player: at the start, in a new round, or after an impossible move. */
   onPut: (at: [number, number, number]) => void = () => {};
   onNewRound: () => void = () => {};
-  onParty: (at: Vec, kind: Firework, view: "full" | "inset") => void = () => {};
+  onParty: (at: Vec, kind: Firework, view: "full" | "sky") => void = () => {};
   onOver: (rows: Row[], next: number) => void = () => {};
   onTrouble: (text: string, final: boolean) => void = () => {};
   private chase: Actor[] = [];

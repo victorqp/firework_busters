@@ -16,3 +16,13 @@ test("traffic follows connected roads and respects one-way streets", () => {
   const again = n.next(b.to, a.to, 0.5)!; // may not enter the one-way street from its end, so back again
   assert.deepEqual(n.nodes[again.to], [20, 10]);
 });
+
+test("the quick search finds the same as looking through everything", () => {
+  const net = new Network(); let seed = 7; const r = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  for (let i = 0; i < 400; i++) net.add([[r() * 900 - 450, r() * 900 - 450], [r() * 900 - 450, r() * 900 - 450]], false, 0);
+  for (let i = 0; i < 200; i++) {
+    const [x, y] = [r() * 1400 - 700, r() * 1400 - 700], d = (n: number) => Math.hypot(net.nodes[n][0] - x, net.nodes[n][1] - y), all = net.nodes.map((_, n) => n);
+    assert.equal(d(net.nearest(x, y)), Math.min(...all.map(d)));
+    assert.equal(new Set(net.near(x, y, 30, 120).map((l) => l.from)).size, all.filter((n) => d(n) >= 30 && d(n) <= 120).length);
+  }
+});

@@ -1,4 +1,5 @@
 import type { MapImage } from "./mapimage.ts";
+import { signLook } from "./storefront.ts";
 import { points, type World } from "./world.ts";
 
 type Label = { name: string; at: [number, number] };
@@ -13,6 +14,7 @@ export abstract class MapView {
   private readonly hoods: Label[];
   private readonly sights: Label[];
   private readonly streets: Label[];
+  private readonly places: (Label & { color: string })[];
 
   constructor(protected readonly canvas: HTMLCanvasElement, protected readonly map: MapImage, world: World) {
     this.hoods = world.neighbourhoods.map((n) => {
@@ -21,6 +23,8 @@ export abstract class MapView {
     });
     this.sights = world.landmarks.map((l) => ({ name: l.name, at: map.at(...l.at) }));
     this.streets = Object.values(world.chunks).flatMap((c) => c.props.name ?? []).map(([x, y, name]) => ({ name, at: map.at(x / 100, y / 100) }));
+    this.places = Object.values(world.chunks).flatMap((c) => [...c.buildings.flatMap((b) => (b.p ?? []).map(([, x, y, , kind, name]) => ({ x, y, kind, name }))), ...((c.props.place ?? []) as any[]).map(([x, y, , kind, name]) => ({ x, y, kind, name }))])
+      .filter((p) => p.name).map((p) => ({ name: p.name, at: map.at(p.x / 100, p.y / 100), color: signLook(p.kind).back }));
     canvas.addEventListener("wheel", (e) => { e.preventDefault(); this.zoom(Math.exp(-e.deltaY * 0.0015), e.clientX, e.clientY); }, { passive: false });
     canvas.addEventListener("pointerdown", (e) => {
       canvas.setPointerCapture(e.pointerId); this.fingers.set(e.pointerId, { x: e.clientX, y: e.clientY });
@@ -104,6 +108,18 @@ export abstract class MapView {
       c.fillRect(-6, -6, 12, 12); c.strokeRect(-6, -6, 12, 12);
       c.restore();
       this.text(c, l.name, [x, y - 17], "700 13px Fredoka, system-ui, sans-serif", "#0d5c54");
+    }
+    // Shops and the like, once there is room for their names.
+    if (this.scale > 2.4) {
+      const taken: [number, number][] = [];
+      for (const p of this.places) {
+        const [x, y] = this.to(p.at);
+        if (x < -20 || y < -20 || x > innerWidth + 20 || y > innerHeight + 20) continue;
+        c.beginPath(); c.arc(x, y, 5, 0, Math.PI * 2); c.fillStyle = p.color; c.fill(); c.lineWidth = 1.5; c.strokeStyle = "#fff"; c.stroke();
+        if (taken.some((t) => Math.abs(t[0] - x) < 95 && Math.abs(t[1] - y) < 15)) continue;
+        taken.push([x, y]);
+        this.text(c, p.name, [x, y - 13], "600 12px Fredoka, system-ui, sans-serif", "#5a2a20");
+      }
     }
     return c;
   }

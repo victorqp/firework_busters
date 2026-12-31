@@ -27,7 +27,7 @@ export type ToClient =
   | { t: "places"; pickups: Vec[]; spots: Vec[]; alerts: { at: Vec; left: number; kind: "launch" | "report" }[] }
   | { t: "rows"; rows: Row[]; humans: number }
   | { t: "e"; e: RoomEvent }
-  | { t: "party"; at: Vec; kind: Firework; view: "full" | "inset" }
+  | { t: "party"; at: Vec; kind: Firework; view: "full" | "sky" }
   | { t: "put"; at: [number, number, number] }
   | { t: "over"; rows: Row[]; next: number }
   | { t: "sorry"; why: string };

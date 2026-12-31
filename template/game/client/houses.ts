@@ -5,6 +5,7 @@ import * as decor from "./decor.ts";
 import { writeNumber } from "./lettering.ts";
 import { rand } from "./textures.ts";
 import type { Building, World } from "./world.ts";
+import { FRONT_HEIGHT, storefront, type Front, type Kind, type Sign } from "./storefront.ts";
 
 export const MATERIALS = ["brick", "plaster", "shingle", "boards", "timber"] as const;
 export type Material = (typeof MATERIALS)[number];
@@ -24,6 +25,7 @@ export class HouseParts {
   path = new Mesher();
   hedge = new Mesher();
   bushes: [number, number, number, number][] = [];
+  signs: Sign[] = [];
 }
 
 const BRICKS = ["#6b4a3e", "#7d5444", "#8f6a55", "#a58a72", "#b9a78f", "#5a4a45", "#cfc8ba", "#9a5b45"];
@@ -52,14 +54,17 @@ export function house(b: Building, world: World, parts: HouseParts, night: boole
   wall = wall.clone().multiplyScalar(tint);
   base = base.clone().multiplyScalar(tint);
 
-  const party = decor.plan(b);
+  // Only homes are dressed up; an office or a hall has no tree in the window.
+  const use = b.t ?? 0, party = use ? { ...decor.plan(b), level: 0 } : decor.plan(b);
+  let shops: Front[] = [];
   const front = b.w[b.d]?.[0].map((i) => v[i]), facing = front ? newell(front) : null;
   b.w.forEach((face, k) => {
     const rings = face.map((r) => r.map((i) => v[i])), n = newell(rings[0]), len = Math.hypot(n.x, n.z) || 1;
     const ux = n.z / len, uz = -n.x / len, along = (p: THREE.Vector3) => p.x * ux + p.z * uz;
     const low = Math.min(...rings[0].map((p) => p.y)), high = Math.max(...rings[0].map((p) => p.y));
     if (low < 1.5) {
-      const ends = rings[0].filter((p) => p.y < 1.5);
+      // Whatever is no higher than a step does not stop anybody.
+      const ends = high > 0.8 ? rings[0].filter((p) => p.y < 1.5) : [];
       for (let i = 0; i + 1 < ends.length; i++) block(ends[i], ends[i + 1]);
     }
     const uv = (p: THREE.Vector3): [number, number] => [along(p) / 2, p.y / 2];
@@ -74,6 +79,12 @@ export function house(b: Building, world: World, parts: HouseParts, night: boole
         emit([cutLevel(upper, CLAD, false)], ATTIC, "boards");
       } else emit([upper], wall, material);
     } else emit(rings, high <= STOREY + 0.5 ? base : wall, high <= STOREY + 0.5 ? baseMaterial : material);
+    const places = (b.p ?? []).filter((p) => p[0] === k);
+    if (places.length) {
+      const o = rings[0][0], oa = along(o), at = (a: number, y: number, out: number) => new THREE.Vector3(o.x + (a - oa) * ux + n.x * out, y, o.z + (a - oa) * uz + n.z * out);
+      shops = places.map(([, x, y, w, kind, name]): Front => ({ from: (x / 100) * ux - (y / 100) * uz - w / 200, width: w / 100, kind: kind as Kind, name }));
+      shops.forEach((f, i) => storefront(parts, at, n, Math.max(0, low), high, f, seed + k * 31 + i * 7, night));
+    } else shops = [];
     if (b.e[k] && top > 3.6 && Math.abs(n.y) < 0.2) openings(rings[0], n, along, ux, uz, low, high, k === b.d ? "front" : facing && Math.abs(facing.dot(n)) > 0.7 ? "back" : "side", seed + k * 17);
   });
   const flat = shade(3, "#77777a"), tile = shade(2, rand(seed + 1) > 0.25 ? "#3f3f43" : "#8a4a38");
@@ -137,6 +148,9 @@ export function house(b: Building, world: World, parts: HouseParts, night: boole
       }
       return true;
     };
+    // Behind a shop front there are no living room windows.
+    const taken = (a: number, y: number, w: number) => y < FRONT_HEIGHT && shops.some((f) => a + w > f.from - 0.2 && a < f.from + f.width + 0.2);
+    if (use && use !== 8) return works();
     const first = low < 1 ? 0 : Math.ceil((low - 0.4) / STOREY), floors = Math.floor((high + 0.35) / STOREY);
     for (let f = first; f < Math.max(first + 1, floors); f++) {
       const y = f * STOREY, key = s + f * 101;
@@ -144,9 +158,10 @@ export function house(b: Building, world: World, parts: HouseParts, night: boole
         if (rand(key) < 0.6 && width > 3) pane(from + width * (0.3 + rand(key + 1) * 0.3), y + 1, 0.9, 1.2, 1, key);
         continue;
       }
-      const units = Math.max(1, Math.round(width / 5.4)), unit = width / units;
+      const units = Math.max(1, Math.round(width / (use === 8 ? 3.4 : 5.4))), unit = width / units;
       for (let i = 0; i < units; i++) {
         const a = from + i * unit, kk = key + i * 31;
+        if (taken(a, y, unit)) continue;
         if (f === 0 && low < 0.8) {
           if (side === "front") {
             const flip = rand(s + 5) > 0.5, dw = 1, da = a + doorAt(unit, s);
@@ -164,6 +179,42 @@ export function house(b: Building, world: World, parts: HouseParts, night: boole
         if (pane(a + unit * 0.1, y + 0.85, wide, 1.45, 2, kk) && side === "front" && rand(kk + 50) < 0.6) decor.windowDecor(parts.decor, party, at, a + unit * 0.1, y + 0.85, wide, 1.45, n, false, kk);
         if (unit > 3.2) pane(a + unit * 0.64, y + 0.85, slim, 1.45, 1, kk + 3);
       }
+    }
+
+    /** Offices, halls, schools and the like: bands of glass, roller doors, tall windows. */
+    function works() {
+      const floors = Math.max(1, Math.floor((high + 0.35) / (use === 2 || use === 7 ? 3.3 : 3.8))), step = use === 2 || use === 7 ? 3.3 : 3.8, ground = low < 0.8;
+      if (use === 3 || use === 1 || use === 5) {
+        // A hall: a strip of glass under the roof, and doors big enough for a lorry.
+        const n1 = Math.max(1, Math.floor(width / 3.2)), pw = width / n1, top = high - 1.5;
+        if (top > 3) for (let i = 0; i < n1; i++) pane(from + i * pw + 0.25, top, pw - 0.5, 0.75, Math.max(1, Math.round(pw / 1.6)), s + i * 13);
+        if (ground && use === 3 && side !== "back" && width > 7) for (let i = 0; i < Math.floor(width / 9); i++) {
+          const a = from + (i + 0.5) * (width / Math.floor(width / 9)) - 1.7, h = Math.min(3.6, high - 1.9);
+          if (h < 2.2 || taken(a, 0, 3.4)) continue;
+          rect(parts.frames, a - 0.1, low, 3.6, h + 0.1, SILL, new THREE.Color("#5b6268"));
+          for (let j = 0; j < 7; j++) rect(parts.frames, a, low + (j * h) / 7 + 0.02, 3.4, h / 7 - 0.04, SILL + 0.02, new THREE.Color(j % 2 ? "#a9b0b5" : "#b6bcc0"));
+        }
+        if (ground && side === "front" && !shops.length) entrance(from + width * 0.5);
+        return;
+      }
+      for (let f = low < 1 ? 0 : Math.ceil(low / step); f < floors; f++) {
+        const y = f * step;
+        if (use === 2 || use === 7) {
+          // One long band per floor.
+          const n1 = Math.max(1, Math.round(width / 1.5)), pw = width / n1;
+          for (let i = 0; i < n1; i++) if (!taken(from + i * pw, y, pw) && !(f === 0 && side === "front" && !shops.length && Math.abs(i + 0.5 - n1 / 2) < 1.2)) pane(from + i * pw + 0.12, y + 0.95, pw - 0.24, 1.55, 1, s + f * 101 + i * 13);
+        } else {
+          const n1 = Math.max(1, Math.round(width / 3.4)), pw = width / n1;
+          for (let i = 0; i < n1; i++) if (!taken(from + i * pw, y, pw) && !(f === 0 && side === "front" && !shops.length && i === n1 >> 1)) pane(from + i * pw + 0.4, y + 0.8, pw - 0.8, 2, 3, s + f * 101 + i * 13);
+        }
+      }
+      if (ground && side === "front" && !shops.length) entrance(from + width * 0.5);
+    }
+    function entrance(mid: number) {
+      if (width < 3 || high - low < 2.8) return;
+      rect(parts.frames, mid - 1.1, low, 2.2, 2.45, SILL + 0.01, frame);
+      for (const a of [mid - 1.03, mid + 0.03]) rect(night ? parts.lit : parts.glass, a, low + 0.05, 1, 2.3, SILL + 0.03, night ? new THREE.Color("#dfe8f2") : PANES[0]);
+      if (b.n) writeNumber(parts.numbers, b.n, mid, low + 2.62, n, (p, q) => at(p, q, SILL + 0.04));
     }
   }
 }

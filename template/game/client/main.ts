@@ -89,10 +89,14 @@ async function share(room: string): Promise<string> {
   }
 }
 
+/** Two frames, so that what was just changed on the page can be seen before the program gets busy. */
+const painted = () => new Promise<void>((ok) => { if (typeof requestAnimationFrame === "undefined") ok(); else { requestAnimationFrame(() => requestAnimationFrame(() => ok())); setTimeout(ok, 200); } });
+
 function play(world: World, mode: Mode, intro: Intro | null, start: Pt | null, role: Role, resume: Session | null = null, online: OnlineRound | null = null) {
   intro?.stop();
   const sound = new Sound();
   sound.mute(!settings.sound);
+  sound.music(settings.music);
   sound.unlock();
   void sendScores(); // solo winnings from when there was no connection
   // After resuming there was no tap yet, and browsers keep sound off until there is one.
@@ -161,7 +165,7 @@ function play(world: World, mode: Mode, intro: Intro | null, start: Pt | null, r
   view.addEventListener("pointerdown", () => { if (dive && dive.t > 0.15) land(); });
   const names = Object.values(world.chunks).flatMap((c) => c.props.name ?? []) as [number, number, string][];
   const traffic = new Traffic(scenery.scene, world, gameMapData, mode);
-  const party = new Celebration(scenery, sound, () => me, $("banner"));
+  const party = new Celebration(scenery, sound, () => ({ x: me.x, y: me.y, yaw: controls.yaw }), $("banner"));
   const nearestName = (x: number, y: number) => {
     let near = "", d = 80;
     for (const [nx, ny, n] of names) { const e = Math.hypot(nx / 100 - x, ny / 100 - y); if (e < d) { d = e; near = n; } }
@@ -175,9 +179,9 @@ function play(world: World, mode: Mode, intro: Intro | null, start: Pt | null, r
     return near ? `${world.names[near.q]} ${near.n}` : nearestName(x, y);
   };
   /** What every client does when fireworks go off anywhere. */
-  const fireworksAt = (at: { x: number; y: number }, size: Firework, view?: "full" | "inset") => {
-    big.toggle(false);
+  const fireworksAt = (at: { x: number; y: number }, size: Firework, view?: "full" | "sky") => {
     party.start(at, size, nearestName(at.x, at.y), new Date().getFullYear() + 1, view);
+    if (party.view) big.toggle(false);
     const mark = { ...at, color: "#ff7a1a", label: "Fireworks" };
     big.markers.push(mark);
     setTimeout(() => { big.markers.splice(big.markers.indexOf(mark), 1); }, 60_000);
@@ -256,6 +260,7 @@ function play(world: World, mode: Mode, intro: Intro | null, start: Pt | null, r
     return true;
   };
   choice("quality", settings.quality, (v) => { saveSettings({ quality: v as Quality }); ease = 1; applyQuality(); });
+  choice("music", settings.music ? "on" : "off", (v) => { saveSettings({ music: v === "on" }); sound.music(v === "on"); });
   choice("sound", settings.sound ? "on" : "off", (v) => { saveSettings({ sound: v === "on" }); sound.mute(v === "off"); });
   const sense = $<HTMLInputElement>("sense");
   sense.value = String(settings.look);
@@ -313,6 +318,9 @@ function play(world: World, mode: Mode, intro: Intro | null, start: Pt | null, r
       if (bank && now - shore > 6000) { shore = now; say("You cannot walk through water. Look for a bridge", 4); }
       if (me.z - surface.ground(me.x, me.y) < 1.5) scenery.obstacles.resolve(me, 0.35);
     }
+    // One sound per step; running steps are longer.
+    const stride = input.speed > CONFIG.disguiseMaxSpeed ? 1.25 : 0.78;
+    if (!riding && Math.floor((moved + input.speed * dt) / stride) > Math.floor(moved / stride)) sound.step(stride > 1);
     moved += input.speed * dt;
     // Which pace this is matters: walking blends in, running gives you away.
     const pace = !input.speed ? "" : riding ? "RIDE" : input.speed > CONFIG.disguiseMaxSpeed ? "RUN" : "WALK";
@@ -407,7 +415,6 @@ function play(world: World, mode: Mode, intro: Intro | null, start: Pt | null, r
     scenery.reflect(dt, renderer);
     party.update(dt);
     $("hud").classList.toggle("cinema", Boolean(dive) || party.view === "full");
-    $("hud").classList.toggle("broadcast", party.view === "inset");
     if (party.view !== "full") renderer.render(scenery.scene, camera);
     party.render(renderer);
   });
@@ -494,12 +501,12 @@ Promise.all([loadWorld(region, (part) => { if (part < 1) fuse(0.12 + part * 0.6,
       back = closeTop;
       if (!start) return;
     }
-    if (how === "solo") return play(world, mode, intro, start, role);
+    if (how === "solo") { await painted(); play(world, mode, intro, start, role); places?.close(); return; }
     const at = start && spawn(world, start), wish = at && { x: at.x, y: at.y };
     notice(how === "friends" ? "Opening your room…" : "Looking for players…");
     card.classList.add("busy");
     const code = how === "friends" ? newRoomCode() : room || (await findRoom(region).catch(() => ""));
-    if (!code) { card.classList.remove("busy"); return notice(OFFLINE, true); }
+    if (!code) { places?.close(); card.classList.remove("busy"); return notice(OFFLINE, true); }
     await enter(code, name, role, wish);
   };
   const enter = async (code: string, name: string, role: Role, wish: { x: number; y: number } | null) => {
@@ -516,10 +523,12 @@ Promise.all([loadWorld(region, (part) => { if (part < 1) fuse(0.12 + part * 0.6,
       keepLobby(null);
       $("lobby").hidden = true;
       play(world, "night", intro, wish && [wish.x, wish.y], round.me.role, null, round);
+      places?.close();
     } catch (err) {
       keepLobby(null);
       $("lobby").hidden = true;
       card.classList.remove("busy");
+      places?.close();
       const why = err instanceof Error ? err.message : "";
       notice(why === "left" ? "" : why && !(err instanceof TypeError) ? why : OFFLINE, true);
     }

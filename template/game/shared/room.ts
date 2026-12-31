@@ -161,7 +161,9 @@ export class Room {
   private tell(e: GameEvent) {
     const sim = this.sim!;
     if (e.type === "launched") {
-      const view = this.sinceFull >= CONFIG.celebrationCooldown ? "full" as const : "inset" as const;
+      // The show stops the game for everybody, so it takes one of the people to be near it.
+      const close = [...this.members.values()].some((m) => { const a = sim.actor(m.id); return m.wire && a && Math.hypot(a.pos.x - e.at.x, a.pos.y - e.at.y) <= CONFIG.celebrationRange; });
+      const view = close && this.sinceFull >= CONFIG.celebrationCooldown ? "full" as const : "sky" as const;
       if (view === "full") { this.freeze = celebrationSeconds(e.kind); this.sinceFull = 0; }
       for (const m of this.members.values()) m.wire?.send({ t: "party", at: e.at, kind: e.kind, view });
     }

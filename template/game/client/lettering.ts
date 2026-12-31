@@ -63,9 +63,9 @@ export class NamePlates {
   }
 
   /** Put the plates of one corner on a pole: each parallel to its street and readable from both sides. */
-  corner(m: Mesher, x: number, y: number, plates: number[]) {
+  corner(m: Mesher, x: number, y: number, plates: number[], ground = 0) {
     for (let k = 0; k * 2 < plates.length; k++) {
-      const s = this.spots[plates[k * 2]], a = (plates[k * 2 + 1] * Math.PI) / 180, top = 2.75 - k * 0.32;
+      const s = this.spots[plates[k * 2]], a = (plates[k * 2 + 1] * Math.PI) / 180, top = ground + 2.75 - k * 0.32;
       if (!s) continue;
       const dx = Math.cos(a), dy = Math.sin(a);
       for (const side of [1, -1]) {
