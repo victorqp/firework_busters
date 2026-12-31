@@ -195,6 +195,11 @@ if (G.teleport) {
     // Caught with new fireworks: that has to be told in so many words, also right after another message.
     me.carrying = "medium";
     const cop = sim.state.actors.find((a: any) => a.role === "patrol");
+    // Somebody after the player, all the way round them: the sign says so when it is behind their back.
+    const told: string[] = [];
+    for (let i = 0; i < 12; i++) { cop.pos = { x: me.pos.x + Math.cos(i / 1.91) * 15, y: me.pos.y + Math.sin(i / 1.91) * 15 }; me.tracks = [cop.id]; cop.tracks = [me.id]; run(0.05); told.push([...w.document.querySelectorAll("#tags .far")].map((t: any) => t.textContent).join()); }
+    check(`a hunter behind one's back: ${told.find((t) => t.includes("behind"))}`, told.some((t) => t.includes("behind you")) && told.some((t) => t && !t.includes("behind")));
+    me.tracks = []; cop.tracks = []; me.carrying = "medium"; me.penalty = 0; me.warnings = 0;
     cop.pos = { x: me.pos.x + 0.5, y: me.pos.y }; cop.z = me.z; sim.catch(cop.id); run(0.4);
     check(`told about being caught: ${$("headline").textContent}`, me.warnings === 1 && $("headline").textContent.includes("You were caught!") && $("headline").textContent.includes("took your fireworks") && $("headline").className === "on bad");
   } else {

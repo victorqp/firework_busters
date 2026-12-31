@@ -32,3 +32,13 @@ export function onRadar(east: number, north: number, yaw: number, pxPerMetre: nu
   const d = Math.hypot(x, y), pinned = d > rim, k = pinned ? rim / d : 1;
   return { x: x * k, y: y * k, pinned, angle: Math.atan2(x, -y) };
 }
+
+/**
+ * Where on the screen to show somebody who is out of the picture, from -1 to 1. `turn` is how far one would have to
+ * turn to face them, in radians, positive to the left. From the side it moves along the bottom to the middle for
+ * somebody right behind: with only two sides to choose from, it would jump across the screen at every step.
+ */
+export function rimSpot(turn: number, edge = 0.84) {
+  const a = Math.min(Math.PI, Math.abs(turn)), back = Math.max(0, (a - Math.PI / 2) / (Math.PI / 2));
+  return { x: -Math.sign(turn) * edge * (1 - back), y: -0.2 - 0.25 * back, behind: a > 2.6 };
+}

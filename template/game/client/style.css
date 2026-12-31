@@ -431,6 +431,7 @@ body:not(.touch) #center { top: calc(var(--t) + 156px); width: 230px; }
 #area select { flex: 1; min-width: 0; height: 100%; border: 0; outline: 0; background: none; color: inherit; font: 600 17px Fredoka, system-ui, sans-serif; cursor: pointer; }
 #area select option { background: #131c3a; color: #fff; }
 [data-city][hidden] { display: none; }
+#tags > div.far b { display: inline-block; }
 #tags > div.far { opacity: .72; border: 1.5px dashed #fff9; }
 /* Off to the game: the map stays until the street is there. */
 #place.leaving { pointer-events: none; }

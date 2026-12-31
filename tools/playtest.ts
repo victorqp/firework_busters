@@ -156,7 +156,7 @@ for (let n = part; n < rounds; n += parts) {
       traffic.update(DT, p);
       // People in one and the same place: they once piled up behind a player who stood still.
       if (Math.round(t * 20) % 20 === 0) for (const kind of ["foot", "bike"]) { const l = traffic.movers[kind].filter((m: any) => m.x < 1e8 && !Number.isNaN(m.heading)); l.forEach((a: any, i: number) => { sum.passers++; if (l.some((b: any, j: number) => j > i && Math.hypot(a.x - b.x, a.y - b.y) < 0.35 && Math.cos(a.heading - b.heading) > 0.3)) { sum.stacked++; note("people in one place", a.x, a.y); } }); }
-      if (Math.round(t * 20) % 20 === 0) for (const m of traffic.movers.car) if (m.x < 1e8 && !Number.isNaN(m.heading) && m.now > 1) { sum.cars++; if (!onRoad(m.x, m.y) && !crossing(m)) { sum.carsOff++; note("car beside the road", m.x, m.y); } if (!map.walls.clear([m.x - Math.cos(m.heading) * 1.8, m.y - Math.sin(m.heading) * 1.8], [m.x + Math.cos(m.heading) * 1.8, m.y + Math.sin(m.heading) * 1.8])) note("car in a wall", m.x, m.y); }
+      if (Math.round(t * 20) % 20 === 0) for (const m of traffic.movers.car) if (m.x < 1e8 && !Number.isNaN(m.heading) && m.now > 1) { sum.cars += m.now; if (!onRoad(m.x, m.y) && !crossing(m)) { sum.carsOff += m.now; /* in metres: who carefully crosses a pavement is there for longer */ note("car beside the road", m.x, m.y); } if (!map.walls.clear([m.x - Math.cos(m.heading) * 1.8, m.y - Math.sin(m.heading) * 1.8], [m.x + Math.cos(m.heading) * 1.8, m.y + Math.sin(m.heading) * 1.8])) note("car in a wall", m.x, m.y); }
     }
     if (traffic) { const ms = performance.now() - began; sum.frames++; sum.work += ms; if (ms > 8 && t > 5) sum.slow++; if (t > 5) sum.slowest = Math.max(sum.slowest, ms); }
     if (t > 240 && role === "rascal" && bought < 0 && !(found as any)[`x${n}`]) { note("no fireworks after four minutes", p.x, p.y); bought = 0; }
@@ -165,4 +165,5 @@ for (let n = part; n < rounds; n += parts) {
   sum.rounds++; sum[role] += me.earned; if (!me.earned) sum.noMoney++;
 }
 for (const k of Object.keys(sum)) if (/^k\d+$/.test(k)) delete (sum as any)[k];
+sum.cars = Math.round(sum.cars); sum.carsOff = Math.round(sum.carsOff);
 console.log(JSON.stringify({ sum, found }));

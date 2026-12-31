@@ -32,6 +32,19 @@ export async function firework(effect: string, t: number, width: number, height:
   renderer.render(scene, camera);
 }
 
+/** The whole show of the game above a real street, `t` seconds after it began. */
+export async function show(region: string, x: number, y: number, size: "small" | "medium" | "large", t: number, mode: "day" | "night", width: number, height: number) {
+  const { Celebration } = await import("../template/game/client/celebration.ts"), quiet: any = new Proxy({}, { get: () => () => {} });
+  const canvas = document.querySelector("canvas")!, renderer = ((window as any).renderer ??= new THREE.WebGLRenderer({ canvas, antialias: true, preserveDrawingBuffer: true }));
+  renderer.setSize(width, height, false); renderer.toneMapping = THREE.NeutralToneMapping; renderer.toneMappingExposure = mode === "night" ? 1.55 : 1;
+  const scenery = new Scenery(await loadWorld(region), mode), party = new Celebration(scenery, quiet, () => ({ x, y, yaw: 0 }), document.createElement("div"));
+  while (scenery.buildNext(x, y, 260));
+  for (let i = 0; i < 40; i++) scenery.update(x, y);
+  party.start({ x, y }, size, "", 2027, "full");
+  for (let i = 0; i < t * 60; i++) party.update(1 / 60);
+  party.render(renderer);
+}
+
 /** All kinds of winter trees next to each other. */
 export async function trees(width: number, height: number) {
   const { TREES, winterTree, barkTint } = await import("../template/game/client/trees.ts");

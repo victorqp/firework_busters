@@ -34,7 +34,7 @@ export function palm(): Shape {
   })).flat();
 }
 /** Two or three balls inside each other. */
-export function shells(): Shape { return [...ball(150), ...ball(70).map((v) => v.multiplyScalar(0.58)), ...ball(26).map((v) => v.multiplyScalar(0.25))]; }
+export function shells(): Shape { return [...ball(230), ...ball(90).map((v) => v.multiplyScalar(0.58)), ...ball(26).map((v) => v.multiplyScalar(0.25))]; }
 export function heart(): Shape {
   return tilted(Array.from({ length: 110 }, (_, i) => { const t = (i / 110) * Math.PI * 2; return [(16 * Math.sin(t) ** 3) / 17, (13 * Math.cos(t) - 5 * Math.cos(2 * t) - 2 * Math.cos(3 * t) - Math.cos(4 * t)) / 17]; }), 0.06);
 }
@@ -51,29 +51,29 @@ export function spiral(): Shape {
 export function atom(): Shape {
   return [0, 1, 2].flatMap((k) => { const tilt = new THREE.Euler(1.1, 0, (k * Math.PI) / 3 * 2); return Array.from({ length: 60 }, (_, i) => new THREE.Vector3(Math.cos(i / 9.55), 0, Math.sin(i / 9.55)).applyEuler(tilt)); });
 }
-/** A narrow fountain that shoots up. */
+/** A fountain that shoots up, bends over and rains down. */
 export function comet(): Shape {
-  return Array.from({ length: 130 }, () => { const a = Math.random() * 6.28, r = Math.random() * 0.34; return new THREE.Vector3(Math.cos(a) * r, 0.35 + Math.random() * 1.1, Math.sin(a) * r); });
+  return Array.from({ length: 130 }, () => { const a = Math.random() * 6.28, r = 0.08 + Math.random() * 0.5; return new THREE.Vector3(Math.cos(a) * r, 0.45 + Math.random() * 0.75, Math.sin(a) * r); });
 }
 
 /** How the sparks behave: how fast they stop, how heavy they are, how long they burn, how much they flicker, the colour they
  * turn into, how long a tail they draw (seconds) and how unlike each other they are; figures need them to be alike. */
-export interface Style { drag: number; fall: number; life: number; flicker: number; second?: string; tail?: number; loose?: number }
+export interface Style { drag: number; fall: number; life: number; flicker: number; second?: string; tail?: number; loose?: number; /** Share of the sparks that glitter: short white flashes, each at its own moment. */ glitter?: number }
 const PLAIN: Style = { drag: 1.7, fall: 1.5, life: LIFE, flicker: 0.35 }, NEAT: Style = { ...PLAIN, loose: 0.02, tail: 0.28 };
 export type Effect = "peony" | "twotone" | "willow" | "crackle" | "palm" | "ring" | "atom" | "spiral" | "heart" | "star" | "comet";
 export const EFFECTS: Record<Effect, { shape: () => Shape; style: Style; colors: string[] }> = {
-  peony: { shape: () => ball(), style: { ...PLAIN, second: "#ffb84a" }, colors: ["#ff4b3e", "#6fb7ff", "#ff8be0", "#8dff9a"] },
-  twotone: { shape: shells, style: { ...PLAIN, second: "#6fb7ff" }, colors: ["#ff4b3e", "#ffc24a", "#ff8be0"] },
+  peony: { shape: () => ball(280), style: { ...PLAIN, second: "#ffb84a", loose: 0.05, tail: 0.4, glitter: 0.35 }, colors: ["#ff4b3e", "#6fb7ff", "#ff8be0", "#8dff9a"] },
+  twotone: { shape: shells, style: { ...PLAIN, second: "#6fb7ff", loose: 0.05, tail: 0.4 }, colors: ["#ff4b3e", "#ffc24a", "#ff8be0"] },
   // Golden rain that hangs in the air and slowly comes down.
-  willow: { shape: () => ball(150), style: { drag: 2, fall: 2.6, life: 3.4, flicker: 0.15, second: "#ff8a2e", tail: 1.1, loose: 0.2 }, colors: ["#ffb84a", "#ffd98a"] },
-  crackle: { shape: () => ball(220), style: { drag: 2.4, fall: 0.8, life: 2.9, flicker: 1, tail: 0.3, loose: 0.3 }, colors: ["#fff6df", "#ffe08a", "#cfe6ff"] },
-  palm: { shape: palm, style: { drag: 1.4, fall: 3.6, life: 3.1, flicker: 0.2, second: "#ffd98a", tail: 0.9, loose: 0.06 }, colors: ["#ffa02e", "#8dff9a", "#ff6a4a"] },
+  willow: { shape: () => ball(150), style: { drag: 2, fall: 3.4, life: 3.4, flicker: 0.15, second: "#ff8a2e", tail: 1.1, loose: 0.2, glitter: 0.4 }, colors: ["#ffb84a", "#ffd98a"] },
+  crackle: { shape: () => ball(110), style: { drag: 2.4, fall: 0.8, life: 2.9, flicker: 1, tail: 0.3, loose: 0.3, glitter: 0.9 }, colors: ["#fff6df", "#ffe08a", "#cfe6ff"] },
+  palm: { shape: palm, style: { drag: 1.5, fall: 4.8, life: 3.1, flicker: 0.2, second: "#ffd98a", tail: 0.9, loose: 0.06 }, colors: ["#ffa02e", "#8dff9a", "#ff6a4a"] },
   ring: { shape: ring, style: { ...NEAT, second: "#fff1c9" }, colors: ["#6fb7ff", "#ff8be0", "#8dff9a"] },
   atom: { shape: atom, style: { ...NEAT, second: "#fff1c9" }, colors: ["#8dff9a", "#6fb7ff", "#c79bff"] },
   spiral: { shape: spiral, style: { ...NEAT, second: "#ff8be0" }, colors: ["#c79bff", "#6fb7ff", "#ffc24a"] },
   heart: { shape: heart, style: { ...NEAT, fall: 0.8 }, colors: ["#ff3f63", "#ff8be0"] },
   star: { shape: star, style: { ...NEAT, fall: 0.8 }, colors: ["#ffd24f", "#fff1c9"] },
-  comet: { shape: comet, style: { drag: 1.3, fall: 2.8, life: 3, flicker: 0.6, second: "#ff6a2e", tail: 0.8, loose: 0.25 }, colors: ["#ffd9a0", "#ff8a5c", "#cfe6ff"] },
+  comet: { shape: comet, style: { drag: 1.5, fall: 7.5, life: 3.1, flicker: 0.6, second: "#ff6a2e", tail: 0.7, loose: 0.25, glitter: 0.3 }, colors: ["#ffd9a0", "#ff8a5c", "#cfe6ff"] },
 };
 
 /** Letters made of sparks, readable for a viewer whose right-hand side is `right`. */
@@ -99,10 +99,10 @@ export function writing(text: string, right: THREE.Vector3): Shape {
  */
 const vertexShader = `
   attribute vec3 vel; attribute float lag, luck;
-  uniform float t, px, drag, fall, life, flicker, tail, loose, big;
-  varying float glow, heat, turn, kind;
+  uniform float t, px, drag, fall, life, flicker, tail, loose, big, glitter;
+  varying float glow, heat, turn, kind, flash;
   void main() {
-    kind = lag; heat = 0.0; turn = 0.0;
+    kind = lag; heat = 0.0; turn = 0.0; flash = 0.0;
     if (lag < -0.5) {
       vec4 mid = modelViewMatrix * vec4(0.0, lag < -1.5 ? t * 0.6 : 0.0, 0.0, 1.0);
       bool smoke = lag < -1.5;
@@ -127,11 +127,18 @@ const vertexShader = `
     // While they are still close together they would add up to one white blot.
     glow = mix(0.10, 1.0, smoothstep(0.0, 0.55, t)) * (1.0 - smoothstep(0.62, 1.0, age)) * pow(1.0 - lag, 1.3) * twinkle;
     kind = lag;
-    gl_PointSize = clamp(px * mix(1.3, 0.5, lag) * mix(1.25, 0.8, age) / -mv.z, 1.0, 40.0);
+    if (fract(luck * 5.71) < glitter) {
+      // From the moment the ball has opened: dark most of the time, then a short bright flash.
+      float from = smoothstep(0.22, 0.4, age + luck * 0.1), beat = fract(t * (3.5 + luck * 4.5) + luck * 23.0);
+      flash = from * smoothstep(0.0, 0.05, beat) * (1.0 - smoothstep(0.12, 0.3, beat)) * (1.0 - lag) * (1.0 - smoothstep(0.85, 1.0, age));
+      glow *= mix(1.0, 0.3, from);
+      glow += flash * (lag < 0.01 ? 1.5 : 0.0);
+    }
+    gl_PointSize = clamp(px * mix(1.3, 0.5, lag) * mix(1.25, 0.8, age) * (1.0 + (lag < 0.01 ? flash * 0.4 : 0.0)) / -mv.z, 1.0, 40.0);
     gl_Position = projectionMatrix * mv;
   }`;
 const fragmentShader = `
-  uniform vec3 color, second; uniform float day; varying float glow, heat, turn, kind;
+  uniform vec3 color, second; uniform float day; varying float glow, heat, turn, kind, flash;
   void main() {
     float s = max(0.0, 1.0 - length(gl_PointCoord - 0.5) * 2.0);
     vec3 c; float shine;
@@ -141,13 +148,13 @@ const fragmentShader = `
       // White hot, then its own colour, then the second one, and embers at the end of the tail.
       c = mix(color, second, smoothstep(0.25, 0.8, turn));
       c = mix(c, vec3(0.75, 0.20, 0.05), kind * 0.55 + smoothstep(0.85, 1.0, turn) * 0.4);
-      c = mix(c, vec3(1.0, 0.97, 0.9), clamp(heat, 0.0, 0.8));
+      c = mix(c, vec3(1.0, 0.97, 0.9), clamp(max(heat, flash), 0.0, 0.85));
       shine = glow * (s * s * 1.6 + pow(s, 6.0) * 1.8);
     }
     gl_FragColor = day > 0.5 ? vec4(c * (kind < -1.5 ? 0.6 : 0.85), min(1.0, shine * (kind < -0.5 ? 2.0 : 1.6))) : vec4(c * shine, 1.0);
   }`;
 
-interface Shot { from: THREE.Vector3; height: number; rise: number; color: THREE.Color; big: number; shape: Shape; style: Style; effect: Effect | ""; t: number; tail: THREE.Points; burst: THREE.Points | null }
+interface Shot { /** Below the place of the burst, and where on the ground the rocket leaves. */ from: THREE.Vector3; ground: THREE.Vector3; height: number; rise: number; color: THREE.Color; big: number; shape: Shape; style: Style; effect: Effect | ""; t: number; tail: THREE.Points; burst: THREE.Points | null }
 
 /** A soft round dot, or the sparks of a tail would be little squares. */
 function dot(): THREE.Texture {
@@ -168,7 +175,10 @@ export class Fireworks {
 
   constructor(private scene: THREE.Scene, private day = false) { scene.add(this.flash); }
 
-  launch(x: number, y: number, height = 70, big = 1, color = COLORS[Math.floor(Math.random() * COLORS.length)], shape = ball(), style = NEAT, effect: Effect | "" = "") {
+  launch(x: number, y: number, height = 70, big = 1, color = COLORS[Math.floor(Math.random() * COLORS.length)], shape = ball(), style = NEAT, effect: Effect | "" = "", ground?: { x: number; y: number }) {
+    // Nothing flies straight up: without a place of its own the rocket leaves from a little to the side.
+    const lean = Math.random() * 6.28, away = height * (0.14 + Math.random() * 0.12);
+    ground ??= { x: x + Math.cos(lean) * away, y: y + Math.sin(lean) * away };
     const g = new THREE.BufferGeometry();
     g.setAttribute("position", new THREE.BufferAttribute(new Float32Array(TAIL * 3), 3));
     // A bright head, and behind it gold that cools down to red.
@@ -178,7 +188,7 @@ export class Fireworks {
     const tail = new THREE.Points(g, this.tailMat);
     tail.frustumCulled = false;
     this.scene.add(tail);
-    this.shots.push({ from: new THREE.Vector3(x, 0, -y), height, rise: RISE, color: new THREE.Color(color), big, shape, style, effect, t: 0, tail, burst: null });
+    this.shots.push({ from: new THREE.Vector3(x, 0, -y), ground: new THREE.Vector3(ground.x, 0, -ground.y), height, rise: RISE, color: new THREE.Color(color), big, shape, style, effect, t: 0, tail, burst: null });
   }
 
   private explode(s: Shot) {
@@ -202,7 +212,7 @@ export class Fireworks {
       vertexShader, fragmentShader, transparent: true, depthWrite: false,
       // Adding light does not show against a bright sky, so by day the sparks are painted instead.
       blending: this.day ? THREE.NormalBlending : THREE.AdditiveBlending,
-      uniforms: { day: { value: this.day ? 1 : 0 }, t: { value: 0 }, px: { value: innerHeight * 1.6 }, tail: { value: s.style.tail ?? 0.5 }, loose: { value: s.style.loose ?? 0.14 }, big: { value: s.big }, color: { value: s.color }, second: { value: new THREE.Color(s.style.second ?? s.color) }, drag: { value: s.style.drag }, fall: { value: s.style.fall }, life: { value: s.style.life }, flicker: { value: s.style.flicker } } }));
+      uniforms: { glitter: { value: s.style.glitter ?? 0 }, day: { value: this.day ? 1 : 0 }, t: { value: 0 }, px: { value: innerHeight * 1.6 }, tail: { value: s.style.tail ?? 0.5 }, loose: { value: s.style.loose ?? 0.14 }, big: { value: s.big }, color: { value: s.color }, second: { value: new THREE.Color(s.style.second ?? s.color) }, drag: { value: s.style.drag }, fall: { value: s.style.fall }, life: { value: s.style.life }, flicker: { value: s.style.flicker } } }));
     s.burst.position.set(s.from.x, s.height, s.from.z);
     s.burst.frustumCulled = false;
     this.scene.add(s.burst);
@@ -220,12 +230,19 @@ export class Fireworks {
       for (let i = 0; i < p.count; i++) {
         // Slower towards the top; what falls behind drifts apart. After the burst the tail burns out.
         const late = i * 0.016, u = Math.max(0, Math.min(1, (s.t - late) / s.rise)), e = 1 - (1 - u) ** 2.2, loose = i * 0.012;
-        p.setXYZ(i, s.from.x + Math.sin(u * 14) * 0.18 + Math.sin(i * 12.9) * loose, s.from.y + e * s.height - late * late * 6, s.from.z + Math.cos(i * 7.7) * loose);
+        // Sideways at an even pace and upwards slower and slower: that makes the arc.
+        const gx = s.ground.x + (s.from.x - s.ground.x) * u, gz = s.ground.z + (s.from.z - s.ground.z) * u;
+        p.setXYZ(i, gx + Math.sin(u * 14) * 0.18 + Math.sin(i * 12.9) * loose, s.from.y + e * s.height - late * late * 6, gz + Math.cos(i * 7.7) * loose);
       }
       p.needsUpdate = true;
       if (s.t >= s.rise && !s.burst) this.explode(s);
       if (s.t >= s.rise + TAIL * 0.016) s.tail.visible = false;
-      if (s.burst) (s.burst.material as THREE.ShaderMaterial).uniforms.t.value = s.t - s.rise;
+      if (s.burst) {
+        const t = s.t - s.rise, on = (0.55 * (1 - Math.exp(-1.6 * t))) / 1.6 / s.rise;
+        (s.burst.material as THREE.ShaderMaterial).uniforms.t.value = t;
+        // The burst drifts on in the direction the rocket was flying.
+        s.burst.position.set(s.from.x + (s.from.x - s.ground.x) * on, s.height, s.from.z + (s.from.z - s.ground.z) * on);
+      }
       if (s.t < s.rise + s.style.life + 0.4) return true;
       this.drop(s);
       return false;

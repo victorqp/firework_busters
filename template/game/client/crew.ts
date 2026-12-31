@@ -4,6 +4,7 @@ import type { Actor } from "../shared/sim.ts";
 import type { Round } from "./online.ts";
 import type { Surface } from "../shared/surface.ts";
 import { COATS, People } from "./people.ts";
+import { rimSpot } from "../shared/stick.ts";
 
 const PATROL = new THREE.Color("#22397e"), RASCAL = new THREE.Color("#b3262e"), MAX = 40;
 
@@ -52,16 +53,24 @@ export class Crew {
     for (const t of list) {
       if (seen.has(t.label)) continue;
       let el = this.far.get(t.label);
-      if (!el) { el = document.createElement("div"); el.className = "foe far on"; el.append(document.createElement("span")); this.layer.append(el); this.far.set(t.label, el); }
-      el.firstChild!.textContent = `${t.label} ${Math.round(Math.hypot(t.x - me.pos.x, t.y - me.pos.y))} m`;
+      if (!el) { el = document.createElement("div"); el.className = "foe far on"; el.append(document.createElement("span"), document.createElement("b")); this.layer.append(el); this.far.set(t.label, el); }
       const p = new THREE.Vector3(t.x, this.surface.ground(t.x, t.y) + 1.9, -t.y).project(camera), behind = p.z > 1;
-      // Outside the picture it sticks to the side one has to turn to.
-      let x = behind ? -p.x : p.x, y = behind ? -0.2 : p.y;
-      if (behind || Math.abs(x) > 0.84) x = Math.sign(x || 1) * 0.84;
-      y = Math.max(-0.35, Math.min(0.5, y));
+      const ahead = camera.getWorldDirection(new THREE.Vector3()), dx = t.x - camera.position.x, dy = -t.y - camera.position.z;
+      const turn = Math.atan2(ahead.z * dx - ahead.x * dy, ahead.x * dx + ahead.z * dy), out = behind || Math.abs(p.x) > 0.84, rim = rimSpot(turn);
+      const aim = out ? { x: rim.x, y: Math.abs(turn) > Math.PI / 2 ? rim.y : Math.max(-0.2, Math.min(0.5, behind ? -0.2 : p.y)) } : { x: p.x, y: Math.max(-0.35, Math.min(0.5, p.y)) };
+      el.firstChild!.textContent = `${t.label} ${Math.round(Math.hypot(t.x - me.pos.x, t.y - me.pos.y))} m${out && rim.behind ? " behind you" : ""}`;
+      const arrow = el.lastChild as HTMLElement; arrow.textContent = out ? "\u2191" : ""; arrow.style.transform = `rotate(${-turn}rad)`;
+      // It glides to its next place, so that the eye can follow it.
+      const at = this.spots.get(t.label) ?? aim, now = performance.now(), k = 1 - Math.exp(-(now - this.moved) / 90);
+      const x = at.x + (aim.x - at.x) * k, y = at.y + (aim.y - at.y) * k; this.spots.set(t.label, { x, y });
       el.style.transform = `translate(-50%, -100%) translate(${((x + 1) / 2) * innerWidth}px, ${((1 - y) / 2) * innerHeight}px)`;
     }
+    this.moved = performance.now();
+    for (const name of this.spots.keys()) if (!this.far.has(name)) this.spots.delete(name);
   }
+  /** Where the tags of the hunt were in the last picture, and when that was. */
+  private spots = new Map<string, { x: number; y: number }>();
+  private moved = 0;
   private readonly far = new Map<string, HTMLElement>();
 
   private tag(a: Actor, s: { x: number; y: number; z: number }, known: boolean, loaded: boolean, me: Actor, camera: THREE.Camera) {

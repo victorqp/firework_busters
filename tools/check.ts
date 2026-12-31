@@ -39,7 +39,7 @@ const parts = new Set<string>(), follow = (file: string) => {
   parts.add(file);
   for (const [, to] of readFileSync(file, "utf8").matchAll(/(?:from|import\()\s*"(\.[^"]+\.ts)"/g)) follow(join(dirname(file), to));
 };
-follow("tools/check.ts"); follow("tools/playtest.ts");
+follow("tools/check.ts"); follow("tools/playtest.ts"); follow("tools/crowd.ts");
 const program = [...parts].sort().map((f) => readFileSync(f, "utf8").replace(/\r/g, "")).join("\n");
 const fingerprint = (id: string) => createHash("sha256").update(program).update(readFileSync(`data/regions/${id}/world.json.gz`)).digest("hex").slice(0, 24);
 const noted = (): Record<string, string> => (existsSync(NOTE) ? JSON.parse(readFileSync(NOTE, "utf8")) : {});
@@ -249,12 +249,25 @@ function check(id: string) {
     few("rounds in which a simulated player is trapped", first("trapped").length, sum.rounds, 0.15, first("trapped"));
     few("rounds without finding a dealer in four minutes", first("no fireworks after four minutes").length, sum.rounds / 2, 0.08, first("no fireworks after four minutes"));
     few("passers-by in one and the same place", sum.stacked, sum.passers, 0.01, first("people in one place"));
-    few("cars beside the road", sum.carsOff, sum.cars, 0.02, first("car beside the road"));
+    few("metres that cars drive beside the road", sum.carsOff, sum.cars, 0.02, first("car beside the road"));
     few("cars driving through a wall", first("car in a wall").length, sum.cars, 0.002, first("car in a wall"));
     few("moments of walking on water", first("walking on water").length, sum.metres, 0.0005, first("walking on water"));
     const free = sum.shaken / Math.max(1, sum.shaken + sum.seized);
     say(free > 0.42 && free < 0.8, "a hunted player gets away about six times in ten", `${Math.round(free * 100)} % of ${sum.shaken + sum.seized} chases`);
     say(sum.lit > 0 && sum.paid > 0 && sum.catches > 0, "a simulated player lights fireworks, gets away and catches", `${sum.lit} lit, ${sum.paid} paid, ${sum.catches} catches in ${sum.rounds} rounds, ${sum.fines ?? first("fined by accident").length} fines`);
+  }
+
+  // Everybody else in the street, watched by somebody who strolls around.
+  const watched = spawnSync(process.execPath, ["--experimental-transform-types", "--no-warnings", "tools/crowd.ts", id, "12"], { encoding: "utf8", maxBuffer: 1e8 }), crowd = watched.status === 0 ? JSON.parse(watched.stdout) : null;
+  if (!crowd) say(false, "the streets can be watched", watched.stderr.slice(0, 300));
+  else {
+    const all = (what: string, kinds = ["foot", "bike", "car", "bus"]) => kinds.reduce((n, k) => n + (crowd.sum[k]?.[what] ?? 0), 0), at = (what: string, kinds = ["foot", "bike", "car", "bus"]) => kinds.flatMap((k) => crowd.found[`${k} ${what}`] ?? []).filter((_: any, i: number) => i % 40 === 0).map((p: number[]) => `(${p})`);
+    for (const [what, name] of [["too fast", "people and cars that shoot forward"], ["jerk", "people and cars that jolt"], ["spin", "people and cars that spin round"], ["sideways", "people and cars that slide sideways"], ["through a wall", "people and cars that go through a wall"]]) few(name, all(what), all("seen"), 0.001, at(what));
+    few("passers-by and cyclists inside a wall", all("in a wall", ["foot", "bike"]), all("looked at", ["foot", "bike"]), 0.003, at("in a wall", ["foot", "bike"]));
+    few("passers-by and cyclists in the green", all("in the green", ["foot", "bike"]), all("looked at", ["foot", "bike"]), 0.04, at("in the green", ["foot", "bike"]));
+    few("cars that swing off their course", all("off its course", ["car"]), all("cars", ["car"]), 0.002, at("off its course", ["car"]));
+    few("people and cars that do not move for twenty seconds", all("stood still"), all("in twenty seconds"), 0.005, at("stood still"));
+    few("people and cars that only go up and down", all("came back"), all("in twenty seconds"), 0.05, at("came back"));
   }
 
   // Eight milliseconds here are about thirty on a modest phone, which one notices.
