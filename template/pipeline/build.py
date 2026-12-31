@@ -343,7 +343,7 @@ class Builder:
         self.known_places = len(found)
         for spot, homes in churches:
             for i in tree.query(spot.buffer(12), predicate="intersects"):
-                if shapes[i].area > 250 and max(every[i]["v"][2::3]) > 1000 and shapes[i].distance(spot) < 12 and (uses.get(i) or {}).get(0, 0) <= homes:
+                if shapes[i].area > 250 and max(every[i]["v"][2::3]) > 1000 and shapes[i].distance(spot) < 12 and ((uses.get(i) or {}).get(0, 0) <= homes or homes and shapes[i].contains(spot)):
                     every[i]["t"] = 9
         # Shops the register knows but OpenStreetMap does not get a front without a name.
         found += [(q, k, "") for q, k in shops if not any(q.distance(o) < 13 for o, *_ in found)]
