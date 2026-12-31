@@ -17,6 +17,8 @@ export interface GameMap { nav: Network; /** Crossings where dealers, launch spo
 interface Brain {
   goal: "idle" | "lure" | "shout" | "shop" | "carry" | "light" | "escape" | "flee" | "patrol" | "chase" | "alert";
   path: Pt[]; think: number; until: number; cool: number; target: string | null; seen: Vec | null; noticed: number; run: boolean;
+  /** In a chase after a player: seconds since that player was last in view, and how long to stand and look around. */
+  hidden?: number; look?: number;
 }
 export interface Actor extends Player {
   name: string; bot: boolean; z: number; yaw: number;
@@ -222,7 +224,7 @@ export class Sim {
     for (const p of patrol) for (const r of rascals) {
       if (p.bot && r.bot) continue;
       const on = p.tracks.includes(r.id);
-      if (on ? guilty(r) && r.grace <= 0 && dist(p.pos, r.pos) <= CONFIG.chaseRange : !guilty(r) || r.grace > 0 ? false : p.bot ? (p.brain?.goal === "chase" || p.brain?.goal === "shout") && p.brain.target === r.id && dist(p.pos, r.pos) <= CONFIG.recognise.running : p.penalty <= 0 && this.suspects(p, r)) {
+      if (on ? guilty(r) && r.grace <= 0 && dist(p.pos, r.pos) <= CONFIG.chaseRange && !(p.bot && (p.brain?.hidden ?? 0) > CONFIG.mistakes.forget) : !guilty(r) || r.grace > 0 ? false : p.bot ? (p.brain?.goal === "chase" || p.brain?.goal === "shout") && p.brain.target === r.id && dist(p.pos, r.pos) <= CONFIG.recognise.running : p.penalty <= 0 && this.suspects(p, r)) {
         if (on) continue;
         p.tracks.push(r.id);
         r.tracks.push(p.id);
@@ -453,7 +455,9 @@ export class Sim {
     }
     if (b.goal === "light") { a.speed = 0; return; }
     const target = b.goal === "chase" && b.target ? this.actor(b.target) : null;
-    const speed = b.run ? Math.min(this.topSpeed(a), CONFIG.runSpeed * (a.role === "patrol" ? 0.97 : 0.95)) : CONFIG.walkSpeed * (0.9 + (a.name.length % 5) * 0.06);
+    if (target && !target.bot) { if (this.puzzled(a, b, target, dt)) return; } else b.hidden = b.look = 0;
+    const { least, most } = CONFIG.mistakes.pace, own = least + (most - least) * ((a.name.length * 7 + a.name.charCodeAt(0)) % 10) / 9;
+    const speed = b.run ? Math.min(this.topSpeed(a), CONFIG.runSpeed * (a.role !== "patrol" ? 0.95 : target && !target.bot ? own : 0.97)) : CONFIG.walkSpeed * (0.9 + (a.name.length % 5) * 0.06);
     if (target && b.seen && dist(a.pos, target.pos) < 25 && this.map.walls.clear([a.pos.x, a.pos.y], [target.pos.x, target.pos.y]) && this.map.water.clear([a.pos.x, a.pos.y], [target.pos.x, target.pos.y])) {
       this.step(a, target.pos, speed, dt);
       if (b.cool <= 0 && dist(a.pos, target.pos) <= CONFIG.catchRange && Math.abs(a.z - target.z) < 1.5) { b.cool = 1.2; this.catch(a.id); }
@@ -461,6 +465,22 @@ export class Sim {
     }
     while (b.path.length && Math.hypot(b.path[0][0] - a.pos.x, b.path[0][1] - a.pos.y) < 0.6) b.path.shift();
     if (b.path.length) this.step(a, { x: b.path[0][0], y: b.path[0][1] }, speed, dt); else a.speed = 0;
+  }
+
+  /** What a chaser does who has lost sight of a player: look around, and perhaps run the wrong way. True while standing still. */
+  private puzzled(a: Actor, b: Brain, target: Actor, dt: number): boolean {
+    const { look, wrongWay, forget } = CONFIG.mistakes;
+    if (dist(a.pos, target.pos) < CONFIG.recognise.running && this.inView(a, target)) { b.hidden = b.look = 0; return false; }
+    if (!b.hidden) {
+      b.look = look.least + this.random() * (look.most - look.least);
+      if (this.random() < wrongWay) { const at = b.seen ?? a.pos; b.path = []; this.wander(a, at, 45); }
+    }
+    b.hidden = (b.hidden ?? 0) + dt;
+    if (b.hidden > forget) { Object.assign(b, { goal: "patrol", target: null, seen: null, path: [], run: false }); return false; }
+    if ((b.look ?? 0) <= 0) return false;
+    b.look! -= dt;
+    a.speed = 0;
+    return true;
   }
 
   private step(a: Actor, to: Vec, speed: number, dt: number) {

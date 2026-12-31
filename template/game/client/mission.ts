@@ -305,7 +305,7 @@ export class Mission {
       this.sound.alarm();
       buzz(80);
       this.flash("alarm");
-      if (mine(e.id)) urgent(`${name(e.by)} has spotted you!`, `Run! Get ${CONFIG.chaseRange} m away${this.me.igniting !== null ? ". You keep your fireworks if you are not caught" : ""}`, "bad", 1.6);
+      if (mine(e.id)) urgent(`${name(e.by)} has spotted you!`, `Run round a corner! Out of sight they lose you${this.me.igniting !== null ? ". You keep your fireworks if you are not caught" : ""}`, "bad", 1.6);
       else urgent(`Rascal found: ${name(e.id)}`, "Run right up to them and press Catch", "good", 1.3);
     } else if (e.type === "wrong" && mine(e.by)) headline("Wrong person", `${name(e.id)} has no fireworks. That mistake costs €${CONFIG.falseCatchFine}`, "bad");
     else if (e.type === "report" && this.me.role === "patrol") say(`Tip-off! Somebody is lighting fireworks near ${this.nameAt(e.at.x, e.at.y)}. Follow the arrow`, 6);

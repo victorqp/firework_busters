@@ -113,7 +113,7 @@ if (process.env.RESUME) {
 }
 if (process.env.INVITED) {
   await new Promise((r) => setTimeout(r, 300));
-  const text = w.document.getElementById("go").textContent, ok = text.includes("Join your friends") && !w.document.getElementById("start").hidden;
+  const text = w.document.getElementById("go").textContent, ok = text.includes("Join your friends") && w.document.getElementById("go").value === "online" && w.document.getElementById("online").value === "solo" && !w.document.getElementById("start").hidden;
   console.log(`${ok ? "ok  " : "FAIL"} an invitation goes before an old game: ${text}`);
   finished = true;
   process.exit(ok ? 0 : 1);

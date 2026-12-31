@@ -28,7 +28,7 @@ document.title = CONFIG.title;
 if (isTouch) document.body.classList.add("touch");
 // The title is in the page itself, to be there before the program is; this only matters when it was renamed.
 if ($("start").querySelector("h1")!.textContent !== CONFIG.title.replaceAll(" ", "")) $("start").querySelector("h1")!.replaceChildren(...CONFIG.title.split(" ").map((word) => Object.assign(document.createElement("span"), { textContent: word })));
-const TIPS = ["Walk to blend in. Running gives you away.", "A rocket sticking out of a rucksack? That is a rascal.", "Yellow vest, cap and blue light: that is the patrol.", "Everybody sees where fireworks go off.", "Rascals tire sooner than the patrol.", "A bike is fast, but you cannot light or catch from it.", "The more festive the house, the easier to find it again."];
+const TIPS = ["Walk to blend in. Running gives you away.", "A rocket sticking out of a rucksack? That is a rascal.", "Yellow vest, cap and blue light: that is the patrol.", "Being chased? Run round a corner. Out of sight, the patrol loses you.", "Rascals tire sooner than the patrol.", "A bike is fast, but you cannot light or catch from it.", "The more festive the house, the easier to find it again."];
 let tip = Math.floor(Math.random() * TIPS.length);
 const nextTip = () => { $("tip").textContent = TIPS[tip++ % TIPS.length]; };
 if (/^https:\/\/github\.com\/[\w.-]+(\/[\w.-]+)?$/.test(CONFIG.sourceUrl)) {
@@ -182,6 +182,8 @@ function play(world: World, mode: Mode, intro: Intro | null, start: Pt | null, r
   const fireworksAt = (at: { x: number; y: number }, size: Firework, view?: "full" | "sky") => {
     party.start(at, size, nearestName(at.x, at.y), new Date().getFullYear() + 1, view);
     if (party.view) big.toggle(false);
+    // Only the patrol has to go there. On the map of a rascal it would just look like one more dealer.
+    if (role === "rascal") return;
     const mark = { ...at, color: "#ff7a1a", label: "Fireworks" };
     big.markers.push(mark);
     setTimeout(() => { big.markers.splice(big.markers.indexOf(mark), 1); }, 60_000);
@@ -444,6 +446,10 @@ Promise.all([loadWorld(region, (part) => { if (part < 1) fuse(0.12 + part * 0.6,
   }
   const intro = new Intro(renderer, new Scenery(world, "night"), spawn(world, null), $("start"));
   let start: Pt | null = null, places: PlacePage | null = null;
+  const placePage = () => (places ??= new PlacePage(mapOf(world), world));
+  // Prepare the map while the player reads the menu, a few milliseconds at a time, so that it opens at once.
+  const prepare = () => { if (mapOf(world).work(5)) placePage(); else setTimeout(prepare, 24); };
+  setTimeout(prepare, 1200);
   const nickname = $<HTMLInputElement>("nickname");
   nickname.value = typed() ?? settings.name;
   // Another neighbourhood is another map, so the page opens anew with it. Friends are already somewhere.
@@ -468,19 +474,41 @@ Promise.all([loadWorld(region, (part) => { if (part < 1) fuse(0.12 + part * 0.6,
     $("pin-row").hidden = true; nickname.closest(".field")!.classList.remove("wrong"); notice(""); };
   $("help").onclick = () => { $("guide").hidden = false; };
   const card = $<HTMLFormElement>("card"), notice = (text: string, bad = false) => { $("notice").textContent = text; $("notice").hidden = !text; $("notice").classList.toggle("bad", bad); };
-  if (room) { $("go").querySelector("span")!.replaceChildren("Join your friends"); $("friends").hidden = true; }
+  // With an invitation the large button joins the friends; playing alone remains possible.
+  if (room) {
+    $<HTMLButtonElement>("go").value = "online";
+    $("go").querySelector("span")!.replaceChildren("Join your friends");
+    $("friends").hidden = true;
+    $<HTMLButtonElement>("online").value = "solo";
+    $("online").querySelector("span")!.replaceChildren("Play solo");
+  }
   card.onsubmit = async (e) => {
     e.preventDefault();
     if (card.classList.contains("busy")) return;
     const name = cleanName(nickname.value), field = nickname.closest<HTMLElement>(".field")!;
     const again = (why: string) => { field.classList.remove("wrong"); void field.offsetWidth; field.classList.add("wrong"); notice(why, true); nickname.focus(); };
-    const form = new FormData(card), mode: Mode = "night", role = form.get("role") as Role, how = (e.submitter as HTMLButtonElement | null)?.value ?? "online";
+    const form = new FormData(card), mode: Mode = "night", role = form.get("role") as Role, how = (e.submitter as HTMLButtonElement | null)?.value || $<HTMLButtonElement>("go").value;
     // Everybody needs a name before the first game.
     if (!name) return again("Pick a nickname first. Letters and numbers work best.");
-    immerse(); // has to happen right after the tap
+    const pin = $<HTMLInputElement>("pin"), asked = claimName(region, name, $("pin-row").hidden ? "" : pin.value.trim()), choosing = !room || how === "solo";
+    // A name this browser had before is all but certain to be fine: open the map at once and hear the answer meanwhile.
+    const known = name === settings.name && $("pin-row").hidden && choosing;
+    const choose = async () => {
+      (document.activeElement as HTMLElement | null)?.blur();
+      const page = placePage();
+      back = () => page.back() || closeTop();
+      intro.resting = true;
+      start = await page.ask(how === "online" ? "Tap the map. If a round is going on already, you join it there" : "Tap the map to choose a place");
+      back = closeTop;
+      if (!start) intro.resting = false;
+      return Boolean(start);
+    };
+    notice("");
+    if (known && !(await choose())) return;
     card.classList.add("busy");
-    const pin = $<HTMLInputElement>("pin"), answer = await claimName(region, name, $("pin-row").hidden ? "" : pin.value.trim());
+    const answer = await asked;
     card.classList.remove("busy");
+    if (answer !== "ok") { places?.close(); intro.resting = false; }
     $("pin-row").hidden = answer !== "locked" && answer !== "wrong" && answer !== "wait";
     if (answer === "taken") return again(`Somebody is already called ${name}. Is it you, in another browser? Set a PIN there first. Otherwise pick another nickname.`);
     if (answer !== "ok") {
@@ -491,21 +519,15 @@ Promise.all([loadWorld(region, (part) => { if (part < 1) fuse(0.12 + part * 0.6,
     void navigator.storage?.persist?.().catch(() => {}); // ask the browser not to clear the name by itself
     notice("");
     saveSettings({ name });
-    (document.activeElement as HTMLElement | null)?.blur();
     // Whoever joins friends starts where they are.
-    if (!room || how === "solo") {
-      places ??= new PlacePage(mapOf(world), world);
-      back = () => places!.back() || closeTop();
-      start = await places.ask(how === "online" ? "Tap the map. If a round is going on already, you join it there" : "Tap the map to choose a place");
-      back = closeTop;
-      if (!start) return;
-    }
+    if (choosing && !known && !(await choose())) return;
+    immerse(); // soon enough after a tap, and the change of size is hidden behind the map
     if (how === "solo") { await painted(); play(world, mode, intro, start, role); places?.close(); return; }
     const at = start && spawn(world, start), wish = at && { x: at.x, y: at.y };
     notice(how === "friends" ? "Opening your room…" : "Looking for players…");
     card.classList.add("busy");
     const code = how === "friends" ? newRoomCode() : room || (await findRoom(region).catch(() => ""));
-    if (!code) { places?.close(); card.classList.remove("busy"); return notice(OFFLINE, true); }
+    if (!code) { places?.close(); intro.resting = false; card.classList.remove("busy"); return notice(OFFLINE, true); }
     await enter(code, name, role, wish);
   };
   const enter = async (code: string, name: string, role: Role, wish: { x: number; y: number } | null) => {
@@ -517,6 +539,7 @@ Promise.all([loadWorld(region, (part) => { if (part < 1) fuse(0.12 + part * 0.6,
       const round = await Promise.race([left, OnlineRound.connect(region, code, { name, role, wish }, (r, people) => {
         current = r;
         places?.close(); // the room comes next, not the game
+        intro.resting = false;
         keepLobby({ region, room: code, role, wish });
         gather(people, () => r.begin(), () => share(code));
       })]);
@@ -529,6 +552,7 @@ Promise.all([loadWorld(region, (part) => { if (part < 1) fuse(0.12 + part * 0.6,
       $("lobby").hidden = true;
       card.classList.remove("busy");
       places?.close();
+      intro.resting = false;
       const why = err instanceof Error ? err.message : "";
       notice(why === "left" ? "" : why && !(err instanceof TypeError) ? why : OFFLINE, true);
     }

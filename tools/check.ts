@@ -5,6 +5,7 @@
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { gunzipSync } from "node:zlib";
 import type { Pt } from "../template/game/shared/places.ts";
 
@@ -30,8 +31,14 @@ let wrong = 0;
  * default map is still played there. The checks of the map itself always run.
  */
 const NOTE = "data/regions/checked.json", publishing = Boolean(process.env.WORKERS_CI);
-const files = (dir: string): string[] => readdirSync(dir, { withFileTypes: true }).flatMap((f) => (f.isDirectory() ? files(`${dir}/${f.name}`) : [`${dir}/${f.name}`]));
-const program = [...files("template/game").filter((f) => f.endsWith(".ts") && !f.endsWith(".test.ts")).sort(), "tools/check.ts", "tools/playtest.ts"].map((f) => readFileSync(f, "utf8").replace(/\r/g, "")).join("\n");
+/** Everything the simulated rounds are made of: these two tools and whatever they load, so not the menus. */
+const parts = new Set<string>(), follow = (file: string) => {
+  if (parts.has(file) || !existsSync(file)) return;
+  parts.add(file);
+  for (const [, to] of readFileSync(file, "utf8").matchAll(/(?:from|import\()\s*"(\.[^"]+\.ts)"/g)) follow(join(dirname(file), to));
+};
+follow("tools/check.ts"); follow("tools/playtest.ts");
+const program = [...parts].sort().map((f) => readFileSync(f, "utf8").replace(/\r/g, "")).join("\n");
 const fingerprint = (id: string) => createHash("sha256").update(program).update(readFileSync(`data/regions/${id}/world.json.gz`)).digest("hex").slice(0, 24);
 const noted = (): Record<string, string> => (existsSync(NOTE) ? JSON.parse(readFileSync(NOTE, "utf8")) : {});
 const say = (ok: boolean, what: string, found: string) => { console.log(`${ok ? "ok  " : "FAIL"} ${what}: ${found}`); if (!ok) wrong++; };
@@ -216,6 +223,8 @@ function check(id: string) {
     few("cars beside the road", sum.carsOff, sum.cars, 0.02, first("car beside the road"));
     few("cars driving through a wall", first("car in a wall").length, sum.cars, 0.002, first("car in a wall"));
     few("moments of walking on water", first("walking on water").length, sum.metres, 0.0005, first("walking on water"));
+    const free = sum.shaken / Math.max(1, sum.shaken + sum.seized);
+    say(free > 0.42 && free < 0.8, "a hunted player gets away about six times in ten", `${Math.round(free * 100)} % of ${sum.shaken + sum.seized} chases`);
     say(sum.lit > 0 && sum.paid > 0 && sum.catches > 0, "a simulated player lights fireworks, gets away and catches", `${sum.lit} lit, ${sum.paid} paid, ${sum.catches} catches in ${sum.rounds} rounds, ${sum.fines ?? first("fined by accident").length} fines`);
   }
 

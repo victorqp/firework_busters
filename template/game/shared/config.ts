@@ -46,6 +46,12 @@ export const CONFIG = {
   nearby: { from: 65, to: 140, foes: 0.45, pals: 0.4 },
   /** Seconds between being found out by a bot and the bot starting to run, so that there is a chance to get away. */
   headStart: 2.2,
+  /**
+   * Bots that chase a player are only human. Out of sight they stop to look around for a moment (seconds), sometimes
+   * take the wrong turn (chance), and give up when they have not seen the player for `forget` seconds. Each of them
+   * runs at its own share of full speed.
+   */
+  mistakes: { look: { least: 0.5, most: 1.6 }, wrongWay: 0.45, forget: 5, pace: { least: 0.85, most: 0.95 } },
   /** From how far a bot that was sent to a rascal shouts out. */
   shoutRange: 24,
   /** Within reach of a bot, and of a person, who needs time to press a button and sees the other a little later. */

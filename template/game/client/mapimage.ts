@@ -16,6 +16,8 @@ export class MapImage {
   private readonly tiles = new Map<string, Tile>();
   private readonly minX: number;
   private readonly maxY: number;
+  /** What is still to be painted of the prepared picture; null when it is complete. */
+  private todo: Iterator<void> | null;
 
   constructor(private world: World) {
     const outline = world.outline.flatMap((r) => points(r)), xs = outline.map((p) => p[0]), ys = outline.map((p) => p[1]);
@@ -31,7 +33,20 @@ export class MapImage {
     c.scale(this.picture.width / this.width, this.picture.height / this.height);
     c.fillStyle = MAP_COLORS.grass;
     c.fillRect(0, 0, this.width, this.height);
-    this.paint(c, Object.keys(world.chunks), false);
+    this.todo = this.pieces(c);
+  }
+
+  /** Paint for about `ms` milliseconds, so that nothing on the screen stutters meanwhile. True when all is done. */
+  work(ms: number): boolean {
+    for (const until = performance.now() + ms; this.todo && performance.now() < until;) if (this.todo.next().done) this.todo = null;
+    return !this.todo;
+  }
+  /** The same picture as `paint` makes from afar, one tile at a time. */
+  private *pieces(c: CanvasRenderingContext2D): Generator<void> {
+    const tiles: Tile[] = [];
+    for (const k of Object.keys(this.world.chunks)) { tiles.push(this.tile(k)); yield; }
+    for (const kind of this.world.groundOrder) if (kind !== "grass") for (const t of tiles) for (const [k, path] of t.ground) if (k === kind) { c.fillStyle = MAP_COLORS[kind]; c.fill(path, "evenodd"); yield; }
+    for (const t of tiles) { c.fillStyle = HOUSE; c.fill(t.houses); yield; }
   }
 
   at(x: number, y: number): [number, number] { return [(x - this.minX) / 2, (this.maxY - y) / 2]; }
@@ -107,11 +122,11 @@ export class MapImage {
   }
 
   /** The prepared picture around a point, for the small map; the caller has already set up the transform. */
-  stamp(c: CanvasRenderingContext2D, px: number, py: number) { c.drawImage(this.picture, -px, -py, this.width, this.height); }
+  stamp(c: CanvasRenderingContext2D, px: number, py: number) { this.work(Infinity); c.drawImage(this.picture, -px, -py, this.width, this.height); }
 }
 
 const made = new WeakMap<World, MapImage>();
-/** Drawing the whole region takes a moment, so it is done once. */
+/** Drawing the whole region takes a moment, so it is done once, and bit by bit: see `work`. */
 export function mapOf(world: World): MapImage {
   if (!made.has(world)) made.set(world, new MapImage(world));
   return made.get(world)!;

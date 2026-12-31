@@ -26,3 +26,12 @@ test("the quick search finds the same as looking through everything", () => {
     assert.equal(new Set(net.near(x, y, 30, 120).map((l) => l.from)).size, all.filter((n) => d(n) >= 30 && d(n) <= 120).length);
   }
 });
+
+test("no cars on a loose bit of road", () => {
+  const n = new Network();
+  n.add([[0, 0], [40, 0]], false, 30);
+  n.add([[100, 0], [300, 0], [300, 200]], true, 30);
+  n.closeStubs(250);
+  assert.equal(n.near(20, 0, 0, 50).length, 0);
+  assert.equal(n.near(300, 0, 0, 10).length, 1);
+});

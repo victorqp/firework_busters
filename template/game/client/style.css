@@ -104,11 +104,12 @@ input[type=range] { width: 178px; height: 44px; accent-color: var(--gold); touch
 #start.title::before { opacity: 1; }
 #logo { text-align: center; }
 #logo h1 { margin: 0; font-size: clamp(50px, 15vw, 104px); line-height: .88; font-weight: 700; letter-spacing: -.02em; transform: rotate(-3deg); }
-#logo h1 span { display: block; opacity: 0; -webkit-text-stroke: 10px #101a3e; paint-order: stroke fill; }
+#logo h1 span { display: block; -webkit-text-stroke: 10px #101a3e; paint-order: stroke fill; }
 #logo h1 span:first-child { color: #ffd24f; text-shadow: 0 7px #a34a08, 0 0 40px #ff8a2ea6; }
 #logo h1 span:last-child { color: #fff; text-shadow: 0 7px #2448a8, 0 0 44px #3f7bffa6; }
-#start.title h1 span { opacity: 1; animation: slam .55s cubic-bezier(.2, 1.5, .4, 1) backwards; }
-#start.title h1 span:last-child { animation: slam .55s .2s cubic-bezier(.2, 1.5, .4, 1) backwards, beacon 2.4s 1.2s ease-in-out infinite; }
+/* The title is there and sharp from the first picture on. It only jumps with the first rocket: moving is free, blurring and glowing are not. */
+#start.title h1 span { animation: jump .5s ease-out; }
+#start.title h1 span:last-child { animation-delay: .12s; }
 #region { display: inline-block; margin: 20px 0 0; padding: 4px 18px; border-radius: 14px; background: #101a3ee6; box-shadow: 0 0 0 1.5px var(--gold); font-weight: 600; font-size: 17px; }
 #start.playing :is(#fuse, #tip) { display: none; }
 #card { width: min(370px, 100%); padding: 16px; border-radius: 28px; display: flex; flex-direction: column; gap: 11px; background: #131c3ad9; box-shadow: inset 0 2px #ffffff30, 0 20px 50px #0009; backdrop-filter: blur(8px); }
@@ -152,8 +153,8 @@ input[type=range] { width: 178px; height: 44px; accent-color: var(--gold); touch
   #radar { height: 84px; }
   .sheet section { width: min(560px, 100%); padding: 16px 20px; gap: 9px; }
 }
-@keyframes slam { from { opacity: 0; transform: scale(2.6); filter: blur(14px); } }
-@keyframes beacon { 50% { text-shadow: 0 7px #a8242c, 0 0 48px #ff2f49b3; } }
+@keyframes slam { from { opacity: 0; transform: scale(1.8); } }
+@keyframes jump { 35% { transform: scale(1.09); } }
 @keyframes shake { 25% { transform: translateX(-7px); } 50% { transform: translateX(6px); } 75% { transform: translateX(-4px); } }
 @keyframes rise { from { opacity: 0; transform: translateY(18px) scale(.97); } }
 @keyframes fade { from { opacity: 0; } }
@@ -311,8 +312,6 @@ body:not(.touch) #speed { bottom: calc(var(--b) + 20px); }
 #credits a { color: var(--gold); }
 
 /* While loading: pure page and styles, so it is there before the program */
-#start:not(.playing) h1 span { opacity: 1; animation: slam .6s cubic-bezier(.2, 1.5, .4, 1) backwards; }
-#start:not(.playing) h1 span:last-child { animation-delay: .15s; }
 #start:not(.playing) #logo { position: relative; z-index: 1; margin-bottom: 24vh; }
 #start:not(.playing) #card { display: none; }
 #scene { position: absolute; inset: 0; overflow: hidden; background: radial-gradient(1.5px 1.5px at 12% 18%, #fff, #0000), radial-gradient(1.5px 1.5px at 31% 9%, #fffc, #0000), radial-gradient(1px 1px at 47% 24%, #fff, #0000), radial-gradient(1.5px 1.5px at 68% 12%, #fffc, #0000), radial-gradient(1px 1px at 83% 27%, #fff, #0000), radial-gradient(1.5px 1.5px at 93% 8%, #fffb, #0000), linear-gradient(#070b1d, #141d47 60%, #3a2f63); transition: opacity .9s; }

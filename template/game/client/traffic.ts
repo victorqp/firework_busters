@@ -43,6 +43,7 @@ export class Traffic {
       // Pavements along streets are not ways of their own in the data.
       if (kind === "car" && speed <= 50) this.nets.foot.add(points(flat), false, STREET);
     }
+    this.nets.car.closeStubs(250);
     const m = vehicleMaterials(mode === "night", surroundings(mode === "night"));
     const add = (kind: Kind, geo: THREE.BufferGeometry, mat: THREE.Material, model = -1) => {
       const mesh = new THREE.InstancedMesh(geo, mat, COUNT[kind][this.slot]);

@@ -111,8 +111,8 @@
       <label class="mode patrol"><input type="radio" name="role" value="patrol"><span><svg viewBox="0 0 24 24"><use href="#i-badge"/></svg><b>Patrol</b><small>Spot and catch</small></span></label>
     </fieldset>
     <p id="notice" role="status" hidden></p>
-    <button id="go" class="chunky gold" value="online"><svg viewBox="0 0 24 24"><use href="#i-play"/></svg><span>Play<small>With everybody online</small></span></button>
-    <div class="pair"><button class="chunky blue" id="friends" value="friends"><svg viewBox="0 0 24 24"><use href="#i-team"/></svg><span>Friends<small>Private room</small></span></button><button class="chunky blue" value="solo"><svg viewBox="0 0 24 24"><use href="#i-foot"/></svg><span>Solo<small>Only you and bots</small></span></button></div>
+    <button id="go" class="chunky gold" value="solo"><svg viewBox="0 0 24 24"><use href="#i-play"/></svg><span>Play solo<small>You and bots, starts right away</small></span></button>
+    <div class="pair"><button class="chunky blue" id="friends" value="friends"><svg viewBox="0 0 24 24"><use href="#i-team"/></svg><span>Friends<small>Private room</small></span></button><button class="chunky blue" id="online" value="online"><svg viewBox="0 0 24 24"><use href="#i-spark"/></svg><span>Online<small>With everybody</small></span></button></div>
     <button id="own-name" type="button" class="quiet" hidden>Use my nickname on another device</button>
     <div class="links"><button id="help" type="button" class="quiet"><svg viewBox="0 0 24 24"><use href="#i-book"/></svg>How to play</button>
       <button type="button" class="quiet" data-open="about"><svg viewBox="0 0 24 24"><use href="#i-info"/></svg>About</button>
@@ -178,8 +178,10 @@
   </ul>
   <h3>When can the patrol catch?</h3>
   <ul><li><b>With proof:</b> the rascal carries fireworks, is lighting them, or lit them and is not yet 100 m away.</li><li><b>Without proof,</b> a rascal has a grey name and may not be caught. A mistake costs €10.</li></ul>
+  <h3>How does a rascal get away?</h3>
+  <ul><li><b>Turn corners.</b> Bots that lose sight of you stop to look around, sometimes run the wrong way, and give up after 5 seconds.</li><li><b>Or get 80 m away.</b> That also shakes off real players. A bike is faster than anybody on foot.</li><li><b>Save your breath.</b> Rascals can run for 30 seconds. Walk when nobody is near.</li></ul>
   <h3>Good to know</h3>
-  <ul><li>Runners are recognised from 40 m, a rascal who walks only from 12 m. Then their name appears.</li><li>Running tires you out. Rascals get tired sooner.</li><li>Once a rascal is found out, both sides see each other as a red dot on the map until they are 80 m apart.</li><li>People on your team are blue dots on the map, wherever they are.</li><li>Dealers move now and then, and every purchase brings new launch spots.</li><li>Everybody sees where fireworks go off.</li><li>Five warnings cost a rascal half their money and a minute of litter duty.</li><li>A bike costs €80. You cannot light or catch from it.</li><li>A round takes 10 minutes. The clock at the top right shows how much is left. The team that earns most wins.</li></ul>
+  <ul><li>Runners are recognised from 40 m, a rascal who walks only from 12 m. Then their name appears.</li><li>Running tires you out. Rascals get tired sooner.</li><li>Once a rascal is found out, both sides see each other as a red dot on the map until the rascal gets away.</li><li>People on your team are blue dots on the map, wherever they are.</li><li>Dealers move now and then, and every purchase brings new launch spots.</li><li>The map shows the patrol where fireworks went off.</li><li>Five warnings cost a rascal half their money and a minute of litter duty.</li><li>A bike costs €80. You cannot light or catch from it.</li><li>A round takes 10 minutes. The clock at the top right shows how much is left. The team that earns most wins.</li></ul>
   <button class="chunky gold" data-close>Got it</button>
 </section></div>
 

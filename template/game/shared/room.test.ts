@@ -253,3 +253,18 @@ test("fireworks far from everybody do not stop the game", () => {
   const left = sim().state.left; run(room, 1);
   assert.ok(sim().state.left < left - 0.9);
 });
+
+test("a bot that loses sight of a player hesitates and then gives up, although they are close", () => {
+  const sim: any = new Sim(map, { centre: { x: 0, y: 0 }, humans: [{ id: "me", name: "Me", role: "rascal" }] }, () => 0.5), me = sim.actor("me"), bot = sim.state.actors.find((a: any) => a.role === "patrol");
+  calm(sim);
+  sim.state.actors = [me, bot];
+  // The wall stands at x = 20, between the two.
+  Object.assign(me, { pos: { x: 25, y: 0 }, carrying: "small", bored: -1e9 });
+  Object.assign(bot, { pos: { x: 10, y: 0 }, tracks: ["me"] }); me.tracks = [bot.id];
+  Object.assign(bot.brain, { goal: "chase", target: "me", seen: { x: 10, y: 5 }, until: 99, run: true, think: 1e9, path: [[10, 200]] });
+  sim.tick(0.05);
+  assert.equal(bot.speed, 0, "stops to look around");
+  for (let t = 0; t < CONFIG.mistakes.forget + 0.5; t += 0.05) sim.tick(0.05);
+  assert.deepEqual(me.tracks, [], "the player is free");
+  assert.notEqual(bot.brain.goal, "chase");
+});

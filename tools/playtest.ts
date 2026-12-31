@@ -47,7 +47,7 @@ const chunks: any[] = Object.values(world.chunks), homes = chunks.flatMap((c) =>
 const lines = world.ways.filter((w: any) => w[0] === "foot" || w[0] === "car").map((w: any) => points(w[3]));
 const dice = (seed: number) => () => { seed = (seed + 0x6d2b79f5) | 0; let t = Math.imul(seed ^ (seed >>> 15), seed | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
 const open = [...map.open].map((k) => map.nav.nodes[k]), found: Record<string, string[]> = {}, note = (what: string, x: number, y: number) => (found[what] ??= []).push(`${Math.round(x)},${Math.round(y)}`);
-const sum = { rounds: 0, rascal: 0, patrol: 0, lit: 0, paid: 0, caught: 0, catches: 0, missed: 0, stuck: 0, metres: 0, chases: 0, lost: 0, carsOff: 0, cars: 0, firstBuy: [] as number[], noMoney: 0, corrections: 0, frames: 0, work: 0, slow: 0, slowest: 0 };
+const sum = { rounds: 0, rascal: 0, patrol: 0, lit: 0, paid: 0, caught: 0, catches: 0, missed: 0, stuck: 0, metres: 0, chases: 0, lost: 0, carsOff: 0, cars: 0, firstBuy: [] as number[], noMoney: 0, corrections: 0, frames: 0, work: 0, slow: 0, slowest: 0, hunted: 0, shaken: 0, seized: 0 };
 const roads = new Map<string, Pt[][][]>();
 /** Pavements and cycle paths run on across side streets; a car on one is fine when the road goes on before and behind it. */
 const crossing = (m: any) => [1, -1].every((way) => [2, 4, 6, 8].some((d) => onRoad(m.x + Math.cos(m.heading) * d * way, m.y + Math.sin(m.heading) * d * way)));
@@ -73,7 +73,7 @@ for (let n = part; n < rounds; n += parts) {
   const traffic: any = n % 12 === part ? new Traffic(new THREE.Scene(), world, map, "night") : null;
   // How good this player is: how fast they react, how well they hold a line.
   const react = 0.25 + rand() * 0.45, shaky = 0.05 + rand() * 0.22;
-  let trapped = 0, pressed = false; const trail: Pt[] = []; let yaw = rand() * 6.28, wobble = 0, path: Pt[] = [], goal = "", rethink = 0, still = 0, from = { ...p }, pen = { ...p }, press = -1, hold = 0, detour = 0, side = 1, coast = 0, armed = 0, fled = 0, freeAt = 0, bought = -1;
+  let hunting = false, trapped = 0, pressed = false; const trail: Pt[] = []; let yaw = rand() * 6.28, wobble = 0, path: Pt[] = [], goal = "", rethink = 0, still = 0, from = { ...p }, pen = { ...p }, press = -1, hold = 0, detour = 0, side = 1, coast = 0, armed = 0, fled = 0, freeAt = 0, bought = -1;
   for (let t = 0; !sim.state.over && t < 900; t += DT) {
     const began = performance.now();
     // While fireworks fill the screen the game stands still, for the player as well.
@@ -140,9 +140,12 @@ for (let n = part; n < rounds; n += parts) {
       if (e.type === "escaped" && e.id === "me") sum.paid++;
       if (e.type === "caught" && e.id === "me") { sum.caught++; path = []; }
       if (e.type === "caught" && e.by === "me") sum.catches++;
+      if (e.type === "caught" && e.id === "me" && hunting) { sum.seized++; hunting = false; }
       if (e.type === "spotted" && (e.id === "me" || e.by === "me")) sum.chases++;
       if (e.type === "wrong" && e.by === "me") note("fined by accident", p.x, p.y);
     }
+    // Every time somebody is after this rascal: did they get away or not?
+    if (role === "rascal") { const after = sim.tracked(me).length > 0; if (after && !hunting) { hunting = true; sum.hunted++; } else if (!after && hunting) { hunting = false; sum.shaken++; } }
     if (traffic && t < 90) {
       traffic.update(DT, p);
       if (Math.round(t * 20) % 20 === 0) for (const m of traffic.movers.car) if (m.x < 1e8 && !Number.isNaN(m.heading)) { sum.cars++; if (!onRoad(m.x, m.y) && !crossing(m)) { sum.carsOff++; note("car beside the road", m.x, m.y); } if (!map.walls.clear([m.x - Math.cos(m.heading) * 1.8, m.y - Math.sin(m.heading) * 1.8], [m.x + Math.cos(m.heading) * 1.8, m.y + Math.sin(m.heading) * 1.8])) note("car in a wall", m.x, m.y); }

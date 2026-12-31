@@ -11,6 +11,8 @@ const TITLE = 2.1, MENU = 3.9;
 /** Opening flight over the real neighbourhood at night. Runs behind the start screen until stopped. */
 export class Intro {
   private t = 0;
+  /** True while something covers the whole screen: then the phone has better things to do. */
+  resting = false;
   private fired = 0;
   private next = 7;
   private goal: { x: number; y: number };
@@ -48,6 +50,7 @@ export class Intro {
   };
 
   private frame(dt: number) {
+    if (this.resting) return;
     this.t += dt;
     const { t, at, camera } = this;
     const glide = 1 - Math.exp(-2.2 * dt);

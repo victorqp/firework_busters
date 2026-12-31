@@ -52,6 +52,16 @@ export class Network {
 
   neighbours(id: number) { return new Set(this.links[id].map((l) => l.to)).size; }
 
+  /** Close every loose bit of road of less than `least` metres: a car there would only drive up and down. */
+  closeStubs(least: number) {
+    const parent = this.nodes.map((_, i) => i), root = (i: number) => { while (parent[i] !== i) i = parent[i] = parent[parent[i]]; return i; };
+    const length = (a: number, b: number) => Math.hypot(this.nodes[a][0] - this.nodes[b][0], this.nodes[a][1] - this.nodes[b][1]), total = new Map<number, number>();
+    this.links.forEach((list, i) => list.forEach((l) => { parent[root(i)] = root(l.to); }));
+    // A two-way road counts once.
+    this.links.forEach((list, i) => list.forEach((l) => { if (i < l.to || !this.links[l.to].some((k) => k.to === i)) total.set(root(i), (total.get(root(i)) ?? 0) + length(i, l.to)); }));
+    this.links.forEach((_, i) => { if ((total.get(root(i)) ?? 0) < least) this.links[i] = []; });
+  }
+
   /** Nodes that belong to the largest connected part; elsewhere one could get stuck. */
   mainland(): Set<number> {
     let best = new Set<number>();

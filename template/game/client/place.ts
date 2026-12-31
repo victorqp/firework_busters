@@ -27,7 +27,14 @@ export class PlacePage extends MapView {
     $("place-note").textContent = note;
     this.choose(null);
     this.whole();
-    const paint = () => { if ($("place").hidden) return; this.draw(); requestAnimationFrame(paint); };
+    let shown = "";
+    const paint = () => {
+      if ($("place").hidden) return;
+      const ready = this.map.work(8), now = [this.cx, this.cy, this.scale, this.pin, innerWidth, innerHeight, ready].join();
+      // Only when something changed; drawing every name anew costs a phone a lot.
+      if (now !== shown || !ready) { shown = now; this.draw(); }
+      requestAnimationFrame(paint);
+    };
     paint();
     return new Promise((ok) => { this.done = ok; });
   }
