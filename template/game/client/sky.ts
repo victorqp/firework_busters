@@ -9,6 +9,7 @@ export function sky(night: boolean, sun: THREE.Vector3) {
     fragmentShader: `
       varying vec3 dir; uniform vec3 sun, low, high; uniform float night;
       float hash(vec3 p) { return fract(sin(dot(p, vec3(127.1, 311.7, 74.7))) * 43758.5453); }
+      float puff(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); float a = hash(vec3(i, 1.0)), b = hash(vec3(i + vec2(1.0, 0.0), 1.0)), c = hash(vec3(i + vec2(0.0, 1.0), 1.0)), e = hash(vec3(i + 1.0, 1.0)); return mix(mix(a, b, f.x), mix(c, e, f.x), f.y); }
       void main() {
         vec3 d = normalize(dir);
         vec3 c = mix(low, high, pow(clamp(d.y * 1.6, 0.0, 1.0), 0.6));
@@ -19,6 +20,12 @@ export function sky(night: boolean, sun: THREE.Vector3) {
           c += vec3(0.16, 0.09, 0.03) * pow(1.0 - clamp(abs(d.y), 0.0, 1.0), 9.0);
         } else {
           float s = max(dot(d, sun), 0.0);
+          // Winter clouds: flat banks low over the town, thinner higher up, lit from the side of the sun.
+          if (d.y > 0.015) {
+            vec2 p = d.xz / (d.y + 0.16) * 1.25;
+            float n = puff(p) * 0.5 + puff(p * 2.1 + 7.0) * 0.27 + puff(p * 4.3 + 3.0) * 0.15 + puff(p * 9.0) * 0.08, cover = smoothstep(0.50, 0.72, n) * smoothstep(0.015, 0.16, d.y);
+            c = mix(c, mix(vec3(0.70, 0.75, 0.82), vec3(1.0, 0.985, 0.96), smoothstep(0.52, 0.80, n) * 0.6 + s * 0.5), cover * 0.86);
+          }
           c += vec3(1.0, 0.72, 0.42) * (pow(s, 7.0) * 0.32 + pow(s, 900.0) * 4.0);
         }
         gl_FragColor = vec4(c, 1.0);

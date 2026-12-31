@@ -32,8 +32,10 @@ let wrong = 0;
  */
 const NOTE = "data/regions/checked.json", publishing = Boolean(process.env.WORKERS_CI);
 /** Everything the simulated rounds are made of: these two tools and whatever they load, so not the menus. */
+// What only changes how things look cannot upset a round.
+const LOOKS = /client\/(photos|water|daylight|sky|reflection|textures|lettering)\.ts$/;
 const parts = new Set<string>(), follow = (file: string) => {
-  if (parts.has(file) || !existsSync(file)) return;
+  if (LOOKS.test(file) || parts.has(file) || !existsSync(file)) return;
   parts.add(file);
   for (const [, to] of readFileSync(file, "utf8").matchAll(/(?:from|import\()\s*"(\.[^"]+\.ts)"/g)) follow(join(dirname(file), to));
 };
@@ -138,6 +140,10 @@ function check(id: string) {
     }
   }
   few("metres of invisible walls", ghosts.length, solid, 0.0003, ghosts);
+  // Bridges meet the land without a step, and lakes are level.
+  let ends = 0; const kerbs: string[] = [], relief = (scenery as any).relief;
+  for (const l of lines) { let last: { on: boolean; h: number } | null = null; for (let i = 0; i + 1 < l.line.length; i++) { const [[ax, ay], [bx, by]] = [l.line[i], l.line[i + 1]], len = Math.hypot(bx - ax, by - ay); for (let d = 0; d < len; d += 0.25) { const x = ax + ((bx - ax) * d) / len, y = ay + ((by - ay) * d) / len, on = relief.span(x, y) !== null, h = relief.height(x, y); if (last && last.on !== on) { ends++; if (Math.abs(h - last.h) > 0.3) kerbs.push(spot([x, y])); } last = { on, h }; } } }
+  few("bridges with a step where one walks on", kerbs.length, Math.max(1, ends), 0.05, kerbs);
   const walkOn = ["paving", "asphalt", "brickroad", "parking", "footway", "cycleway", "busway"]; let wetCells = 0; const hidden: string[] = [];
   for (const [k, c] of Object.entries(world.chunks) as any) {
     if (!c.wide?.length) continue;
@@ -161,7 +167,8 @@ function check(id: string) {
       }
     }));
   }
-  few("water one can stand on beside a canal", floors.length, Math.max(1, shore), 0.002, floors);
+  // A canal may end in a ditch that one can step over, which is a dozen samples.
+  few("water one can stand on beside a canal", floors.length, Math.max(1, shore), Math.max(0.002, 15 / Math.max(1, shore)), floors);
   let feet = 0; const buried: string[] = [];
   for (const b of chunks.flatMap((c) => c.buildings)) for (const [ring] of b.w) {
     const low = ring.filter((i: number) => b.v[i * 3 + 2] < 100);
@@ -241,6 +248,7 @@ function check(id: string) {
     say(sum.stuck / sum.rounds <= 3, "times a simulated player gets stuck in a round", `${(sum.stuck / sum.rounds).toFixed(1)} ${first("stuck").slice(0, 4).join(" ")}`);
     few("rounds in which a simulated player is trapped", first("trapped").length, sum.rounds, 0.15, first("trapped"));
     few("rounds without finding a dealer in four minutes", first("no fireworks after four minutes").length, sum.rounds / 2, 0.08, first("no fireworks after four minutes"));
+    few("passers-by in one and the same place", sum.stacked, sum.passers, 0.01, first("people in one place"));
     few("cars beside the road", sum.carsOff, sum.cars, 0.02, first("car beside the road"));
     few("cars driving through a wall", first("car in a wall").length, sum.cars, 0.002, first("car in a wall"));
     few("moments of walking on water", first("walking on water").length, sum.metres, 0.0005, first("walking on water"));

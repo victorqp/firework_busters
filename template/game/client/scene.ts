@@ -8,13 +8,16 @@ import { surroundings } from "./reflection.ts";
 import { sky } from "./sky.ts";
 import { Mesher, triangulate } from "./mesher.ts";
 import { barsTexture, groundTexture, lightPool, rand, wallTexture, type Ground } from "./textures.ts";
+import { barkTint, treeKind, VARIANTS, winterTree, type TreeKind } from "./trees.ts";
+import { photograph } from "./photos.ts";
+import { emboss, grounded } from "./daylight.ts";
 import { ripple, TIDE } from "./water.ts";
 import { boats, type Berth } from "./boats.ts";
 import { canals, drop } from "./canal.ts";
 import { FURNITURE, furniture, modelFor } from "./furniture.ts";
 import { canopy, signLook, signTexture, type Sign } from "./storefront.ts";
 import { terrain } from "./terrain.ts";
-import { Relief } from "../shared/relief.ts";
+import { onPlane, Relief, type Plane } from "../shared/relief.ts";
 import { CARS, pickCar, vehicleMaterials } from "./vehicles.ts";
 import { insideRing } from "../shared/places.ts";
 import { points, type World } from "./world.ts";
@@ -111,29 +114,6 @@ export class Obstacles {
   }
 }
 
-function bareTree() {
-  const parts: THREE.BufferGeometry[] = [];
-  const limb = (from: THREE.Vector3, dir: THREE.Vector3, len: number, r: number, depth: number, seed: number) => {
-    const g = new THREE.CylinderGeometry(r * 0.55, r, len, 4, 1, true);
-    g.translate(0, len / 2, 0);
-    g.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir));
-    g.translate(from.x, from.y, from.z);
-    parts.push(g);
-    if (!depth) return;
-    const tip = from.clone().addScaledVector(dir, len * 0.95);
-    for (let i = 0; i < 4; i++) {
-      const a = (i / 4) * Math.PI * 2 + rand(seed + i) * 1.2, spread = 0.45 + rand(seed + i + 9) * 0.35;
-      const d = new THREE.Vector3(Math.cos(a) * spread, 1, Math.sin(a) * spread).normalize().add(dir.clone().multiplyScalar(0.4)).normalize();
-      limb(tip, d, len * (0.62 + rand(seed + i + 20) * 0.15), r * 0.5, depth - 1, seed * 5 + i + 1);
-    }
-  };
-  limb(new THREE.Vector3(), new THREE.Vector3(0, 1, 0), 0.38, 0.022, 2, 3);
-  const g = mergeGeometries(parts)!;
-  g.computeBoundingBox();
-  const h = g.boundingBox!.max.y;
-  return g.scale(1 / h, 1 / h, 1 / h);
-}
-
 /** A bush with lumps and dents instead of a smooth ball. */
 function bushShape(seed: number) {
   const g = new THREE.IcosahedronGeometry(1, 1), p = g.attributes.position, uv = g.attributes.uv, v = new THREE.Vector3(), dirs = Array.from({ length: 9 }, (_, i) => new THREE.Vector3(rand(seed * 97 + i) - 0.5, rand(seed * 97 + i + 40) - 0.2, rand(seed * 97 + i + 80) - 0.5).normalize());
@@ -178,15 +158,16 @@ export class Scenery {
 
   constructor(private world: World, readonly mode: Mode) {
     this.obstacles = new Obstacles(world.ways.filter((w) => w[0] === "foot" || w[0] === "bike").map((w) => points(w[3])));
-    this.relief = new Relief(Object.fromEntries(Object.entries(world.chunks).filter(([, c]) => c.relief).map(([k, c]) => [k, c.relief!])), world.chunkSize);
+    this.relief = new Relief(Object.fromEntries(Object.entries(world.chunks).filter(([, c]) => c.relief).map(([k, c]) => [k, c.relief!])), world.chunkSize,
+      Object.fromEntries(Object.entries(world.chunks).filter(([, c]) => c.span).map(([k, c]) => [k, c.span!.map(([, rings, plane]) => [rings.map((r) => points(r)), plane] as [[number, number][][], Plane])])));
     const night = mode === "night";
     const haze = new THREE.Color(night ? "#1a2140" : "#e4ebee");
     this.scene.background = haze;
     this.scene.fog = new THREE.Fog(haze, night ? 40 : 120, night ? 380 : 700);
-    this.scene.add(new THREE.HemisphereLight(night ? "#5a6c9c" : "#dcebfb", night ? "#1c1a1c" : "#b5ab98", night ? 0.7 : 3.1));
+    this.scene.add(new THREE.HemisphereLight(night ? "#5a6c9c" : "#dde5ee", night ? "#1c1a1c" : "#9a8c78", night ? 0.62 : 2.05));
     // The real sun stands only 7.5 degrees high on 31 December at 10:00, which leaves the streets gloomy.
     // It is raised here to 24 degrees, for a bright winter morning with the light from the right side.
-    const sun = new THREE.DirectionalLight(night ? "#8fa4d8" : "#fff0d8", night ? 0.25 : 3.4);
+    const sun = new THREE.DirectionalLight(night ? "#8fa4d8" : "#ffe6c0", night ? 0.75 : 5.2);
     if (night) sun.position.set(-0.4, 1, 0.3); else sun.position.set(0.62, 0.42, 0.72);
     this.scene.add(sun, sun.target);
     this.sun = sun;
@@ -233,7 +214,7 @@ export class Scenery {
       bars: new THREE.MeshLambertMaterial({ map: barsTexture(), color: "#3c4a42", side: THREE.DoubleSide, alphaTest: 0.35 }),
       dash: new THREE.MeshLambertMaterial({ color: "#e6e2d8", polygonOffset: true, polygonOffsetFactor: -20, polygonOffsetUnits: -40 }),
       bark: new THREE.MeshLambertMaterial({ color: "#5b4c40" }),
-      needle: new THREE.MeshLambertMaterial({ color: "#2f4a30" }),
+      needle: new THREE.MeshLambertMaterial({ color: "#4d6e48", map: wallTexture("leaves") }),
       metal: new THREE.MeshLambertMaterial({ color: "#4a4f55" }),
       quay: new THREE.MeshLambertMaterial({ color: "#a59f94", map: pave.slab }), under: new THREE.MeshLambertMaterial({ color: "#14161a", polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4 }),
       object: new THREE.MeshLambertMaterial({ vertexColors: true, ...(night ? { emissive: "#0c0d10" } : {}) }),
@@ -244,9 +225,16 @@ export class Scenery {
       pool: new THREE.MeshBasicMaterial({ map: lightPool(), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: false, polygonOffset: true, polygonOffsetFactor: -20, polygonOffsetUnits: -60 }),
     };
     for (const m of [this.mats.ground.water, this.mats.slope.water]) ripple(m, night);
+    {
+      for (const [k, m] of Object.entries(this.mats.walls) as [string, THREE.MeshLambertMaterial][]) grounded(emboss(m, k === "plaster" ? 0.4 : night ? 3 : 2.2), night ? 0.28 : 0.34);
+      emboss(this.mats.roof, 1.6);
+      for (const set of [this.mats.ground, this.mats.slope]) for (const k of ["brickroad", "footway", "paving", "parking", "cycleway", "asphalt", "grass", "woods"]) if (set[k]?.map) emboss(set[k], k === "grass" || k === "woods" ? 2.4 : k === "cycleway" || k === "asphalt" ? 0.7 : 1.8);
+    }
     const pool = new THREE.PlaneGeometry(16, 16).rotateX(-Math.PI / 2);
     this.shapes = {
-      tree: bareTree(), conifer: mergeGeometries([[0.17, 0.42, 0.42], [0.135, 0.36, 0.62], [0.09, 0.3, 0.84]].map(([r, h, y]) => new THREE.ConeGeometry(r, h, 8).translate(0, y, 0)))!,
+      // A pine carries its needles in a few clouds near the top.
+      pine: mergeGeometries([[0, 0.86, 0, 0.17], [0.13, 0.74, 0.05, 0.14], [-0.12, 0.69, 0.06, 0.13], [0.02, 0.63, -0.14, 0.13], [0.03, 0.75, 0.13, 0.11]].map(([x, y, z, r]) => new THREE.IcosahedronGeometry(r, 1).scale(1, 0.62, 1).translate(x, y, z)))!,
+      conifer: mergeGeometries([[0.17, 0.42, 0.42], [0.135, 0.36, 0.62], [0.09, 0.3, 0.84]].map(([r, h, y]) => new THREE.ConeGeometry(r, h, 8).translate(0, y, 0)))!,
       stem: new THREE.CylinderGeometry(0.012, 0.02, 0.3, 5).translate(0, 0.15, 0),
       pole: new THREE.CylinderGeometry(0.05, 0.08, 5, 6).translate(0, 2.5, 0),
       head: new THREE.CylinderGeometry(0.24, 0.16, 0.3, 8).translate(0, 5.1, 0), pool,
@@ -265,6 +253,7 @@ export class Scenery {
     const buv = base.geometry.attributes.uv;
     for (let i = 0; i < buv.count; i++) buv.setXY(i, buv.getX(i) * 8000, buv.getY(i) * 8000);
     base.renderOrder = -100;
+    this.base = base.material as THREE.MeshLambertMaterial;
     this.scene.add(base);
     if (night) for (let i = 0; i < 4; i++) {
       const l = new THREE.PointLight("#ffd9a0", 40, 22, 1.8);
@@ -363,9 +352,15 @@ export class Scenery {
       group.add(mesh);
     }
     group.add(terrain(key, this.relief, this.world.chunkSize, undefined, undefined, undefined, chunk.floor)!);
+    if (chunk.span) this.bridges(chunk.span, group);
+    if (chunk.sheet) {
+      const m = new Mesher();
+      for (const [rings, cm] of chunk.sheet) triangulate(rings.map((r) => points(r).map(([x, y]) => new THREE.Vector3(x, cm / 100, -y))), up, (a, b, c) => m.tri(a, b, c, up, (p) => [p.x, p.z]));
+      group.add(new THREE.Mesh(m.geometry(), this.mats.slope.water));
+    }
     if (chunk.props.boat) {
       const solid = new Mesher(), lit = new Mesher();
-      boats(chunk.props.boat as Berth[], (x, y) => { const c = chunk.deep?.find(([rings]) => insideRing([x, y], points(rings[0]))); return c ? -drop(c[1]) : this.ground(x, y); }, this.mode === "night", solid, lit);
+      boats(chunk.props.boat as Berth[], (x, y) => { const c = chunk.deep?.find(([rings]) => insideRing([x, y], points(rings[0]))); const lake = chunk.sheet?.find(([rings]) => insideRing([x, y], points(rings[0]))); return c ? -drop(c[1]) : lake ? lake[1] / 100 : this.ground(x, y); }, this.mode === "night", solid, lit);
       group.add(new THREE.Mesh(solid.geometry(), this.mats.object));
       if (lit.pos.length) group.add(new THREE.Mesh(lit.geometry(), this.mats.lit));
     }
@@ -415,6 +410,29 @@ export class Scenery {
       if (o instanceof THREE.Mesh) { o.receiveShadow = true; o.castShadow = o.renderOrder >= 0; }
     });
     this.scene.add(group);
+  }
+
+  /** Bridges over ground that drops away: a level floor with a beam along its edges. */
+  private bridges(list: [string, number[][], Plane][], group: THREE.Group) {
+    const up = new THREE.Vector3(0, 1, 0), floors = new Map<string, Mesher>(), beam = new Mesher();
+    for (const [kind, flat, plane] of list) {
+      const lift = (x: number, y: number) => onPlane(plane, x, y);
+      const m = floors.get(kind) ?? new Mesher(), rings = flat.map((r) => points(r));
+      floors.set(kind, m);
+      triangulate(rings.map((r) => r.map(([x, y]) => new THREE.Vector3(x, 0, -y))), up, (a, b, c) => { for (const p of [a, b, c]) p.y = lift(p.x, -p.z) + 0.02; m.tri(a, b, c, up, (p) => [p.x, p.z]); });
+      for (const ring of rings) ring.forEach(([ax, ay], i) => {
+        const [bx, by] = ring[(i + 1) % ring.length], len = Math.hypot(bx - ax, by - ay);
+        if (len < 0.05) return;
+        for (const side of [1, -1]) {
+          const nx = ((by - ay) / len) * side, ny = (-(bx - ax) / len) * side, x = (ax + bx) / 2 + nx * 0.6, y = (ay + by) / 2 + ny * 0.6;
+          if (this.relief.span(x, y, 0) !== null || this.relief.bed(x, y) > lift(x, y) - 0.2) continue;
+          const at = (px: number, py: number, h: number) => new THREE.Vector3(px + nx * 0.03, h + lift(px, py), -(py + ny * 0.03));
+          beam.quad([at(ax, ay, -0.42), at(bx, by, -0.42), at(bx, by, 0.05), at(ax, ay, 0.05)], new THREE.Vector3(nx, 0, -ny), undefined, (p) => [p.x + p.z, p.y]);
+        }
+      });
+    }
+    for (const [kind, m] of floors) group.add(new THREE.Mesh(m.geometry(), this.mats.slope[kind] ?? this.mats.slope.paving));
+    if (beam.pos.length) group.add(new THREE.Mesh(beam.geometry(), this.mats.quay));
   }
 
   /** Height of the ground at a place. */
@@ -510,6 +528,13 @@ export class Scenery {
     group.add(new THREE.Mesh(legs.geometry(), this.mats.frame));
     for (const side of [1, -1]) signs.push({ text: name || look.label, color: look.ink, back: look.back, normal: n.clone().multiplyScalar(side), corners: [[-1, 1.56], [1, 1.56], [1, 2.24], [-1, 2.24]].map(([s, h]) => at(s * side * (w / 2 - 0.05), h, 0.05 * side)) });
   }
+  private readonly trees = new Map<string, THREE.BufferGeometry>();
+  private tree(kind: TreeKind, variant: number) {
+    const k = `${kind}${variant}`;
+    if (!this.trees.has(k)) this.trees.set(k, winterTree(kind, variant));
+    return this.trees.get(k)!;
+  }
+
   /** One mesh with all the lettering of a chunk. */
   private boards(list: Sign[], group: THREE.Group) {
     if (!list.length) return;
@@ -521,21 +546,26 @@ export class Scenery {
   }
 
   private props(props: Record<string, any[][]>, group: THREE.Group, near: THREE.Group) {
-    const place = (list: any[][], geo: THREE.BufferGeometry, mat: THREE.Material, size = (_: any[]) => 1, order = 0) => {
+    const place = (list: any[][], geo: THREE.BufferGeometry, mat: THREE.Material, size = (_: any[]) => 1, order = 0, tint?: (p: any[]) => THREE.Color) => {
       if (!list.length) return;
       const mesh = new THREE.InstancedMesh(geo, mat, list.length), m = new THREE.Matrix4(), q = new THREE.Quaternion();
       list.forEach((p, i) => {
         const s = size(p);
         q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), rand(p[0] + p[1]) * Math.PI * 2);
         mesh.setMatrixAt(i, m.compose(new THREE.Vector3(p[0] / 100, this.ground(p[0] / 100, p[1] / 100), -p[1] / 100), q, new THREE.Vector3(s, s, s)));
+        if (tint) mesh.setColorAt(i, tint(p));
       });
       mesh.renderOrder = order;
       group.add(mesh);
     };
     const { mats, shapes } = this, get = (k: string) => props[k] ?? [];
     const height = (p: any[]) => (p[2] || 7) * (0.8 + rand(p[0] * 3 + p[1]) * 0.2);
-    place(get("tree").filter((p) => !EVERGREEN.has(p[3])), shapes.tree, mats.bark, height);
-    place(get("tree").filter((p) => EVERGREEN.has(p[3])), shapes.conifer, mats.needle, height);
+    // Every kind of tree has its own way of growing, which shows best in winter.
+    const bare = new Map<string, any[][]>(), seedOf = (p: any[]) => Math.round(p[0] * 7 + p[1] * 13);
+    for (const p of get("tree")) if (!EVERGREEN.has(p[3])) { const k = `${treeKind(p[3] ?? "", p[2] || 7, seedOf(p))} ${Math.floor(rand(seedOf(p) + 1) * VARIANTS)}`; bare.set(k, [...(bare.get(k) ?? []), p]); }
+    for (const [k, list] of bare) { const [kind, variant] = k.split(" "); place(list, this.tree(kind as TreeKind, Number(variant)), mats.bark, height, 0, (p) => barkTint(p[3] ?? "", kind as TreeKind, seedOf(p))); }
+    place(get("tree").filter((p) => EVERGREEN.has(p[3]) && p[3] !== "Pinus"), shapes.conifer, mats.needle, height);
+    place(get("tree").filter((p) => p[3] === "Pinus"), shapes.pine, mats.needle, height);
     place(get("tree").filter((p) => EVERGREEN.has(p[3])), shapes.stem, mats.bark, height);
     place(get("lamp"), shapes.pole, mats.metal);
     place(get("lamp"), shapes.head, mats.bulb);
@@ -605,8 +635,21 @@ export class Scenery {
     for (const [m, mat] of [[bars, mats.bars], [brick, mats.brickwall], [screen, mats.screen]] as const) if (m.pos.length) group.add(new THREE.Mesh(m.geometry(), mat));
   }
 
+  /** Photos of real brick, paving and grass instead of the painted ones. */
+  photos() { void photograph({ ...this.mats, base: this.base, car: this.cars.body }, this.mode === "night").catch(() => {}); }
+  private base!: THREE.MeshLambertMaterial;
+
+  /** Depth in brick and paving; a slow phone does without. */
+  fine(on: boolean) {
+    const all = [...Object.values(this.mats.walls), this.mats.roof, ...Object.values(this.mats.ground), ...Object.values(this.mats.slope)] as THREE.MeshLambertMaterial[];
+    for (const m of all) if (m.userData.depth && Boolean(m.bumpMap) !== on) { m.bumpMap = on ? (m.userData.height ?? m.map) : null; m.needsUpdate = true; }
+  }
+
   /** Sun shadows around the player; only worth it by day. */
-  shadows(on: boolean) { this.sun.castShadow = on && this.mode === "day"; }
+  shadows(on: boolean, sharp = 2048) {
+    this.sun.castShadow = on && this.mode === "day";
+    if (this.sun.shadow.mapSize.x !== sharp) { this.sun.shadow.mapSize.set(sharp, sharp); this.sun.shadow.map?.dispose(); this.sun.shadow.map = null; }
+  }
 
   dispose() {
     this.scene.traverse((o) => { if (o instanceof THREE.Mesh) o.geometry.dispose(); });

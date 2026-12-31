@@ -21,7 +21,7 @@ import { endSession, keepSession, loadSession, type Session } from "./session.ts
 import { Sound } from "./sound.ts";
 import { Traffic } from "./traffic.ts";
 import { openBoard, sendScores } from "./board.ts";
-import { $, buzz, catchBack, choice, cleanName, closeTop, immerse, sheetOpen, isTouch, saveSettings, say, settings, type Quality } from "./ui.ts";
+import { $, buzz, catchBack, choice, cleanName, closeTop, immerse, markLongSheets, sheetOpen, isTouch, saveSettings, say, settings, type Quality } from "./ui.ts";
 import { MAPS, loadWorld, points, type World } from "./world.ts";
 
 const region = new URLSearchParams(location.search).get("region") ?? CONFIG.defaultRegion;
@@ -29,6 +29,7 @@ document.title = CONFIG.title;
 if (isTouch) document.body.classList.add("touch");
 // The title is in the page itself, to be there before the program is; this only matters when it was renamed.
 if ($("start").querySelector("h1")!.textContent !== CONFIG.title.replaceAll(" ", "")) $("start").querySelector("h1")!.replaceChildren(...CONFIG.title.split(" ").map((word) => Object.assign(document.createElement("span"), { textContent: word })));
+markLongSheets();
 const TIPS = ["Walk to blend in. Running gives you away.", "A rocket sticking out of a rucksack? That is a rascal.", "Yellow vest, cap and blue light: that is the patrol.", "Being chased? Run round a corner. Out of sight, the patrol loses you.", "Rascals tire sooner than the patrol.", "A bike is fast, but you cannot light or catch from it.", "The more festive the house, the easier to find it again."];
 let tip = Math.floor(Math.random() * TIPS.length);
 const nextTip = () => { $("tip").textContent = TIPS[tip++ % TIPS.length]; };
@@ -194,6 +195,11 @@ function play(world: World, mode: Mode, intro: Intro | null, start: Pt | null, r
   let riding = false, eye = me.z, shore = -1e9;
   const bicycle = new Bicycle(mode === "night");
   scenery.scene.add(bicycle.group);
+  // Start with a view down the street, not with the nose against a wall.
+  if (!resume) {
+    const open = (yaw: number) => { let far = 0; for (const side of [-0.35, 0, 0.35]) { let d = 2; while (d < 90 && gameMapData.walls.clear([me.x, me.y], [me.x - Math.sin(yaw + side) * d, me.y + Math.cos(yaw + side) * d])) d += 4; far += side ? d * 0.5 : d; } return far; };
+    controls.yaw = Array.from({ length: 16 }, (_, i) => (i * Math.PI) / 8).map((yaw) => [open(yaw), yaw]).sort((a, b) => b[0] - a[0])[0][1];
+  }
   const mission = new Mission(gameMapData, scenery.scene, mode, region, world.shortName, sound,
     online ? { round: online } : resume?.game ? { restore: resume.game, id: resume.round } : { role, name: settings.name, centre: { x: me.x, y: me.y }, wish: Boolean(start) }, (at, kind) => { if (!online) fireworksAt(at, kind); }, nearestName);
   if (online) {
@@ -230,7 +236,9 @@ function play(world: World, mode: Mode, intro: Intro | null, start: Pt | null, r
 
   const applyQuality = () => {
     scenery.detailRange = { low: 150, medium: 220, high: 300 }[settings.quality];
-    scenery.shadows(settings.quality === "high");
+    if (settings.quality !== "low") scenery.photos();
+    scenery.fine(settings.quality !== "low");
+    scenery.shadows(settings.quality !== "low", settings.quality === "high" ? 2048 : 1024);
     sharpen();
     resize();
   };
@@ -264,6 +272,7 @@ function play(world: World, mode: Mode, intro: Intro | null, start: Pt | null, r
   };
   // The whole street is built for one kind of light, so the page loads again and carries on with the same round.
   let light = mode;
+  renderer.toneMappingExposure = mode === "night" ? 1.55 : 1; // dark, but one has to see where to walk
   choice("light", mode, (v) => {
     if (v === mode) return;
     light = v as Mode;
@@ -385,7 +394,9 @@ function play(world: World, mode: Mode, intro: Intro | null, start: Pt | null, r
     mini.lineWidth = 3; mini.lineJoin = "round"; mini.strokeStyle = "#fff"; mini.fillStyle = "#1f3fae";
     mini.beginPath(); mini.moveTo(90, 78); mini.lineTo(99, 100); mini.lineTo(90, 95); mini.lineTo(81, 100); mini.closePath(); mini.stroke(); mini.fill();
     const targets = big.targets(), shown = big.target(mission.goal), way = shown && compass.towards(me, shown, now);
-    for (const t of targets) {
+    // At the edge of the round map only the three closest of each kind, or it would be full of arrows.
+    const rank = new Map<string, number>(), closest = [...targets].sort((p, q) => Math.hypot(p.x - me.x, p.y - me.y) - Math.hypot(q.x - me.x, q.y - me.y)).filter((t) => { const n = (rank.get(t.label) ?? 0) + 1; rank.set(t.label, n); return n <= 3; });
+    for (const t of closest) {
       const spot = onRadar(t.x - me.x, t.y - me.y, controls.yaw, 0.6, 76);
       mini.save();
       mini.translate(90 + spot.x, 90 + spot.y);

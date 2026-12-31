@@ -4,7 +4,7 @@
  * comes a little late. Reports every place where such a player gets stuck and everything else that looks wrong.
  * With LAG=120 the round runs in a real room and this player is connected through the real online code, with that
  * many milliseconds on the way there and again on the way back, and now and then a hiccup.
- * Usage: [LAG=ms] tools/playtest.ts [region] [rounds] [part] [parts]
+ * Usage: [LAG=ms] [BIKE=1] [EXPLORE=1] tools/playtest.ts [region] [rounds] [part] [parts]
  */
 import { readFileSync } from "node:fs";
 import { gunzipSync } from "node:zlib";
@@ -47,7 +47,7 @@ const chunks: any[] = Object.values(world.chunks), homes = chunks.flatMap((c) =>
 const lines = world.ways.filter((w: any) => w[0] === "foot" || w[0] === "car").map((w: any) => points(w[3]));
 const dice = (seed: number) => () => { seed = (seed + 0x6d2b79f5) | 0; let t = Math.imul(seed ^ (seed >>> 15), seed | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
 const open = [...map.open].map((k) => map.nav.nodes[k]), found: Record<string, string[]> = {}, note = (what: string, x: number, y: number) => (found[what] ??= []).push(`${Math.round(x)},${Math.round(y)}`);
-const sum = { rounds: 0, rascal: 0, patrol: 0, lit: 0, paid: 0, caught: 0, catches: 0, missed: 0, stuck: 0, metres: 0, chases: 0, lost: 0, carsOff: 0, cars: 0, firstBuy: [] as number[], noMoney: 0, corrections: 0, frames: 0, work: 0, slow: 0, slowest: 0, hunted: 0, shaken: 0, seized: 0 };
+const sum = { rounds: 0, rascal: 0, patrol: 0, lit: 0, paid: 0, caught: 0, catches: 0, missed: 0, stuck: 0, metres: 0, chases: 0, lost: 0, carsOff: 0, cars: 0, firstBuy: [] as number[], noMoney: 0, corrections: 0, frames: 0, work: 0, slow: 0, slowest: 0, hunted: 0, shaken: 0, seized: 0, stacked: 0, passers: 0 };
 const roads = new Map<string, Pt[][][]>();
 /** Pavements and cycle paths run on across side streets; a car on one is fine when the road goes on before and behind it. */
 const crossing = (m: any) => [1, -1].every((way) => [2, 4, 6, 8].some((d) => onRoad(m.x + Math.cos(m.heading) * d * way, m.y + Math.sin(m.heading) * d * way)));
@@ -64,6 +64,10 @@ for (let n = part; n < rounds; n += parts) {
     sim = await joined;
   } else sim = new Sim(map, { centre: { x: at.x, y: at.y }, humans: [{ id: "me", name: "Me", role, wish: true }] }, dice(n * 11 + 3));
   const me = sim.actor("me");
+  if (process.env.BIKE && !LAG) Object.assign(me, { hasBike: true, onBike: true }); // from the first second, to see what a bike does to the balance
+  // Somebody who would rather explore: starts far from where the round takes place, and stays there.
+  let hub = { x: at.x, y: at.y };
+  if (process.env.EXPLORE && !LAG) { const away = open.filter(([x, y]) => { const d = Math.hypot(x - at.x, y - at.y); return d > 550 && d < 1100; }); if (away.length) { const [x, y] = away[Math.floor(rand() * away.length)]; hub = { x, y }; me.pos = { x, y }; } }
   let show = 0;
   if (LAG) sim.onParty = (_: unknown, kind: any, view: string) => { if (view === "full") show = celebrationSeconds(kind); };
   if (LAG) sim.onPut = ([x, y, z]: number[]) => { note("put back", p.x, p.y); jumped += Math.hypot(p.x - x, p.y - y); Object.assign(p, { x, y, z }); sum.corrections++; };
@@ -86,7 +90,7 @@ for (let n = part; n < rounds; n += parts) {
       else { const list = me.carrying ? s.spots : s.pickups; to = list.reduce((a: any, b: any) => (Math.hypot(a.x - p.x, a.y - p.y) <= Math.hypot(b.x - p.x, b.y - p.y) ? a : b)); name = me.carrying ? "spot" : "dealer"; run = !me.carrying || rand() < 0.5; }
     } else if (chase) { to = chase.pos; name = "chase"; }
     else if (s.alerts.length) { to = s.alerts.at(-1).at; name = "alert"; }
-    else { name = "look"; if (!path.length) { const a = rand() * 6.28; to = { x: at.x + Math.cos(a) * 170 * rand(), y: at.y + Math.sin(a) * 170 * rand() }; } run = false; }
+    else { name = "look"; if (!path.length) { const a = rand() * 6.28; to = { x: hub.x + Math.cos(a) * 170 * rand(), y: hub.y + Math.sin(a) * 170 * rand() }; } run = false; }
     rethink -= DT;
     if (to && (name !== goal || rethink <= 0 || !path.length)) {
       if (name !== goal) freeAt = t + react;
@@ -150,6 +154,8 @@ for (let n = part; n < rounds; n += parts) {
     if (role === "rascal") { const after = sim.tracked(me).length > 0; if (after && !hunting) { hunting = true; sum.hunted++; } else if (!after && hunting) { hunting = false; sum.shaken++; } }
     if (traffic && t < 90) {
       traffic.update(DT, p);
+      // People in one and the same place: they once piled up behind a player who stood still.
+      if (Math.round(t * 20) % 20 === 0) for (const kind of ["foot", "bike"]) { const l = traffic.movers[kind].filter((m: any) => m.x < 1e8 && !Number.isNaN(m.heading)); l.forEach((a: any, i: number) => { sum.passers++; if (l.some((b: any, j: number) => j > i && Math.hypot(a.x - b.x, a.y - b.y) < 0.35 && Math.cos(a.heading - b.heading) > 0.3)) { sum.stacked++; note("people in one place", a.x, a.y); } }); }
       if (Math.round(t * 20) % 20 === 0) for (const m of traffic.movers.car) if (m.x < 1e8 && !Number.isNaN(m.heading) && m.now > 1) { sum.cars++; if (!onRoad(m.x, m.y) && !crossing(m)) { sum.carsOff++; note("car beside the road", m.x, m.y); } if (!map.walls.clear([m.x - Math.cos(m.heading) * 1.8, m.y - Math.sin(m.heading) * 1.8], [m.x + Math.cos(m.heading) * 1.8, m.y + Math.sin(m.heading) * 1.8])) note("car in a wall", m.x, m.y); }
     }
     if (traffic) { const ms = performance.now() - began; sum.frames++; sum.work += ms; if (ms > 8 && t > 5) sum.slow++; if (t > 5) sum.slowest = Math.max(sum.slowest, ms); }

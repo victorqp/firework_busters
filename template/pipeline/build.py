@@ -17,9 +17,9 @@ from collections import defaultdict
 from pathlib import Path
 
 from pyproj import Transformer
-from shapely import STRtree, clip_by_rect, make_valid, set_precision
+from shapely import STRtree, clip_by_rect, distance, make_valid, points, set_precision
 from shapely.geometry import LineString, Point, Polygon, box, shape
-from shapely.ops import transform, unary_union
+from shapely.ops import linemerge, transform, unary_union
 from shapely.prepared import prep
 
 import numpy as np
@@ -126,6 +126,7 @@ class Builder:
         edges = prep(self.area.boundary)
         dry = [g for kind in ("paving", "asphalt", "brickroad", "parking", "footway", "cycleway", "busway", "yard") for g in by_class[kind]]
         planks = self.crossings(by_class["water"], dry)
+        self.planks = planks
         by_class["paving"] += planks
         dry += planks
         dry_tree = STRtree(dry)
@@ -634,32 +635,34 @@ class Builder:
             self.chunks[self.key(p.x, p.y)]["props"][kind].append([*self.cm(p.x, p.y), round(math.degrees(math.atan2(q.y - p.y, q.x - p.x))), *extra])
 
     def bridge_rails(self):
-        """Railings on both sides of paths that cross water on a bridge."""
-        water = [make_valid(shape(f["geometry"])) for f in self.load("bgt_waterdeel") if not str(f["properties"].get("type", "")).startswith("greppel")]
-        tree, n = STRtree(water), 0
-        for e in self.load("osm")["elements"]:
-            tags = e.get("tags") or {}
-            if e["type"] != "way" or not tags.get("bridge") or "highway" not in tags or len(e["geometry"]) < 2:
+        """One railing on either side of a bridge over water. The national map often has the real ones; otherwise they follow
+        the edge of the whole bridge, not of every path on it, or a cycle path next to a footpath would get four."""
+        real = [shape(f["geometry"]) for f in self.load("bgt_scheiding_lijn") if f["properties"].get("relatieve_hoogteligging", 0) > 0 and f["properties"].get("type") == "hek"]
+        rails, n, known = STRtree(real or [Point(0, 0)]), 0, 0
+        pieces = [w for w in self.wide if not w.is_empty] or [Point(0, 0)]
+        wet = STRtree(pieces)
+        whole = unary_union([g.buffer(.12) for _, g in self.bridge_decks()])
+        for deck in polygons(whole):
+            own = [real[i] for i in rails.query(deck.buffer(.6), predicate="intersects")] if real else []
+            # Only the water around this bridge: that of a whole city takes seconds, for every one of its bridges.
+            near = deck.buffer(4).envelope
+            water = unary_union([pieces[i].intersection(near) for i in wet.query(near, predicate="intersects")])
+            over = deck.boundary.intersection(water.buffer(1.2))
+            if over.length < 3:
                 continue
-            line = LineString([self.to_rd.transform(p["lon"], p["lat"]) for p in e["geometry"]])
-            if self.raised.distance(line) < 1 and self.raised.length > 0 and self.raised.buffer(1).contains(line.centroid):
-                continue
-            wet = [water[i] for i in tree.query(line, predicate="intersects")]
-            if not wet:
-                continue
-            over = line.intersection(unary_union(wet).buffer(1))
-            half = {"footway": 1.3, "path": 1.2, "cycleway": 1.9, "pedestrian": 2}.get(tags["highway"], 3.6)
-            for part in getattr(over, "geoms", [over]):
-                if part.geom_type != "LineString" or part.length < 2:
-                    continue
-                for side in (half, -half):
-                    rail = part.offset_curve(side)
-                    for r in getattr(rail, "geoms", [rail]):
-                        if r.geom_type == "LineString" and r.length > 1.5 and self.inside.contains(r.centroid):
-                            x, y = r.coords[0][:2]
-                            self.chunks[self.key(x, y)]["props"]["fence"].append(["hek", self.flat(r.coords), 100])
-                            n += 1
-        print(f"bridges: {n} railings")
+            if sum(r.length for r in own) > over.length * .45:
+                edges, known = unary_union(own), known + 1
+            else:
+                # Not across the ends, where one walks on: only where there is water right outside.
+                edges = deck.buffer(-.15).boundary.intersection(water.buffer(.5))
+            if edges.geom_type == "MultiLineString":
+                edges = linemerge(edges)
+            for r in getattr(edges, "geoms", [edges]):
+                if r.geom_type == "LineString" and r.length > 1.2 and self.inside.contains(r.centroid):
+                    x, y = r.coords[0][:2]
+                    self.chunks[self.key(x, y)]["props"]["fence"].append(["hek", self.flat(r.simplify(.05).coords), 100])
+                    n += 1
+        print(f"bridges: {n} railings, {known} bridges as surveyed")
 
     def props(self):
         trees = []
@@ -1023,13 +1026,22 @@ class Builder:
         paved, bridges = STRtree(hard + list(self.solid)), STRtree(over)
         everything = hard + list(self.solid)
         whole, count = unary_union([w.buffer(.02) for w in self.wide if not w.is_empty]), 0
-        quays = []
-        for water in polygons(whole):
-            rim = water.boundary
+        # A bridge does not make two lakes out of one: what it stands on belongs together, with one level.
+        decks = unary_union([g.buffer(.15) for _, g in self.bridge_decks()])
+        quays, self.lakes, broad = [], [], decks.buffer(.3)
+        parts = polygons(whole)
+        sorted_parts = STRtree(parts or [Point(0, 0)])
+        for body in polygons(unary_union([whole, decks])):
+            water = unary_union([parts[i] for i in sorted_parts.query(body, predicate="intersects")]).intersection(body) if parts else Polygon()
+            if water.is_empty:
+                continue
+            rim = water.boundary.difference(broad)
             beside = [everything[i] for i in paved.query(rim, predicate="dwithin", distance=.8)]
             if not beside or rim.intersection(unary_union(beside).buffer(.8)).length < rim.length * .45 or water.area < 25:
+                if water.area > 25:
+                    self.lakes.append(body.intersection(unary_union([whole, decks.intersection(body.buffer(-.5))])))
                 continue
-            quays.append(water)
+            quays += polygons(water)
         self.quays = unary_union(quays) if quays else Polygon()
         for water in quays:
             depth = self.water_depth(water)
@@ -1144,6 +1156,8 @@ class Builder:
         paths = [LineString([(d[2] / 100 + self.origin[0], d[3] / 100 + self.origin[1]), (d[5] / 100 + self.origin[0], d[6] / 100 + self.origin[1])]).buffer(d[1] / 100)
                  for d in decks]
         h, n = relief(self.heights, self.load, self.solid, paths, self.quays), CHUNK // 2 + 1
+        self.sheets(h)
+        self.spans(h)
         cells = 0
         for key in list(self.chunks):
             cx, cy = map(int, key.split(","))
@@ -1164,6 +1178,116 @@ class Builder:
                 out.append(v)
             self.chunks[key]["relief"] = out
         print(f"relief: {cells * 4 / 1e4:.0f} hectares above or below street level")
+
+    def bridge_decks(self):
+        """Everything one walks or drives on over water, by what it is paved with."""
+        if not hasattr(self, "_decks"):
+            water = STRtree([w for w in self.wide if not w.is_empty] or [Point(0, 0)])
+            self._decks = [("paving", p) for p in self.planks]
+            for f in self.load("bgt_wegdeel"):
+                if f["properties"].get("relatieve_hoogteligging", 0) > 0 and not self.on_landmark(f["geometry"]):
+                    g = make_valid(shape(f["geometry"]))
+                    if len(water.query(g, predicate="dwithin", distance=1.5)):
+                        self._decks += [(road_class(f["properties"]), p) for p in polygons(g)]
+        return self._decks
+
+    def flat_ways(self, body):
+        """Roads and paths on the ground that touch a bridge."""
+        if not hasattr(self, "_flat_ways"):
+            self._flat_ways = [f for f in self.load("bgt_wegdeel") if f["properties"].get("relatieve_hoogteligging", 0) == 0]
+            self._flat_tree = STRtree([shape(f["geometry"]) for f in self._flat_ways])
+        return [self._flat_ways[i] for i in self._flat_tree.query(body, predicate="dwithin", distance=2)]
+
+    def sheets(self, h):
+        """The surface of a lake or pond is level. Its bed goes down with the banks, and the water lies in it as a sheet:
+        chunk "sheet" is [rings, height in cm]."""
+        n = 0
+        for lake in self.lakes:
+            inside = self.heights.mask(polygons(lake.buffer(-1.5)) or [lake])
+            seen = h[inside]
+            seen = seen[seen < -15]
+            rim = h[self.heights.mask([lake.buffer(2.5)]) & ~self.heights.mask([lake.buffer(.5)])]
+            if len(seen) < 6:
+                continue  # as high as everything around it: drawn as ground
+            level = int(round(min(float(np.percentile(seen, 25)), float(np.percentile(rim, 40)) - 30 if len(rim) else 0)))
+            deep = self.heights.mask([lake.buffer(-.4)])
+            h[deep] = np.minimum(h[deep], level - 70)
+            minx, miny, maxx, maxy = lake.bounds
+            for cx in range(int((minx - 3 - self.origin[0]) // CHUNK), int((maxx + 3 - self.origin[0]) // CHUNK) + 1):
+                for cy in range(int((miny - 3 - self.origin[1]) // CHUNK), int((maxy + 3 - self.origin[1]) // CHUNK) + 1):
+                    x, y = self.origin[0] + cx * CHUNK, self.origin[1] + cy * CHUNK
+                    if f"{cx},{cy}" in self.chunks:
+                        # A little beyond the bank, so that the shore is where the ground rises out of the water.
+                        for p in polygons(lake.buffer(1.2).intersection(box(x, y, x + CHUNK, y + CHUNK)).simplify(.15)):
+                            self.chunks[f"{cx},{cy}"].setdefault("sheet", []).append([[self.flat(r.coords[:-1]) for r in (p.exterior, *p.interiors)], level])
+            n += 1
+        print(f"lakes and ponds with a level surface: {n}")
+
+    def spans(self, h):
+        """Bridges are even. The ground below them is not, and a path that is laid over the bed of a pond looks like a crumpled
+        rug. So where the ground drops, the bridge becomes a floor of its own: chunk "span" is [paving, rings, plane], where the height
+        in cm is plane[0] + (plane[1] x + plane[2] y) / 1000 for x and y in metres, between plane[3] and plane[4]."""
+        n, all_decks = 0, self.bridge_decks()
+        bank = ~self.heights.mask([p for w in self.wide if not w.is_empty for p in polygons(w.buffer(-1.6))])
+        for body in polygons(unary_union([g.buffer(.4) for _, g in all_decks])):
+            spot = self.heights.mask([body.buffer(2.5)])
+            if not (np.abs(h[spot]) > 10).any():
+                continue
+            # Where roads and paths on the ground run onto it. There the two have to meet.
+            touching = unary_union([make_valid(shape(f["geometry"])) for f in self.flat_ways(body)] or [Polygon()])
+            mouths = [m for m in polygons(touching.buffer(.8).intersection(body.buffer(.8)).buffer(.01)) if m.area > .8]
+            if not mouths:
+                mouths = [body.boundary.interpolate(k / 8, normalized=True).buffer(1) for k in range(8)]
+            box_ = np.array(body.minimum_rotated_rectangle.exterior.coords)
+            along = max((box_[1] - box_[0], box_[2] - box_[1]), key=lambda v: float(np.hypot(*v)))
+            along = along / np.hypot(*along)
+            meet = []
+            for m in mouths:
+                front = self.heights.mask([p for p in polygons(m.buffer(5).difference(body.buffer(.6)).intersection(touching.buffer(1)))] or [m.buffer(3)])
+                z = h[front & bank]
+                if len(z):
+                    c = np.array(m.centroid.coords[0]) - self.origin
+                    meet.append((float(c @ along), float(np.median(z)), m.area))
+            if not meet:
+                continue
+            t, z, weight = (np.array(v) for v in zip(*meet))
+            if np.abs(z).max() > 380:
+                continue  # a flyover, with room for people underneath
+            slope = 0.0
+            if t.max() - t.min() > 4:  # one even slope from end to end, in cm per metre
+                slope = float(np.clip(np.polyfit(t, z, 1, w=np.sqrt(weight))[0], -12, 12))
+            c0 = float(np.average(z - slope * t, weights=weight))
+            reach = (np.array(body.exterior.coords) - self.origin) @ along
+            low, high = sorted((c0 + slope * float(reach.min()), c0 + slope * float(reach.max())))
+            plane = [round(c0), round(float(along[0]) * slope * 1000), round(float(along[1]) * slope * 1000), round(low), round(high)]
+
+            def deck(rows, cols):
+                xy = np.stack([cols + self.heights.x0 + .5, self.heights.y1 - rows - .5], 1)
+                return xy, np.clip(c0 + slope * ((xy - self.origin) @ along), low, high)
+            rows, cols = np.nonzero(self.heights.mask([body.buffer(.8)]))
+            h[rows, cols] = np.minimum(h[rows, cols], deck(rows, cols)[1] - 4)  # the ground does not stick out through it
+            # The land comes up or down to meet it: all the way at the bridge, not at all 9 metres off.
+            mouth = unary_union(mouths)
+            rows, cols = np.nonzero(self.heights.mask(polygons(mouth.buffer(9))))
+            if len(rows):
+                xy, level = deck(rows, cols)
+                spots = points(xy)
+                off = distance(spots, mouth)
+                keep = (off < 3) | bank[rows, cols]
+                pull = np.clip(1.35 - off / 6.7, 0, 1) * keep
+                h[rows, cols] = np.round(h[rows, cols] * (1 - pull) + (level - 2) * pull)
+            for kind, g in all_decks:
+                if not g.intersects(body):
+                    continue
+                minx, miny, maxx, maxy = g.bounds
+                for cx in range(int((minx - self.origin[0]) // CHUNK), int((maxx - self.origin[0]) // CHUNK) + 1):
+                    for cy in range(int((miny - self.origin[1]) // CHUNK), int((maxy - self.origin[1]) // CHUNK) + 1):
+                        x, y = self.origin[0] + cx * CHUNK, self.origin[1] + cy * CHUNK
+                        if f"{cx},{cy}" in self.chunks:
+                            for p in polygons(g.intersection(box(x, y, x + CHUNK, y + CHUNK)).simplify(.05)):
+                                self.chunks[f"{cx},{cy}"].setdefault("span", []).append([kind, [self.flat(r.coords[:-1]) for r in (p.exterior, *p.interiors)], plane])
+            n += 1
+        print(f"bridges with a floor of their own: {n}")
 
     def find_landmarks(self):
         """Landmarks that only have a name get their place from OpenStreetMap."""

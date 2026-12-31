@@ -38,7 +38,7 @@ def _photo_colour(walls):
         if 55 < h[0] < 175 and s[0] > 0.12 and not (w["views"] >= 2 and w["seen"] > 0.95 and s[0] < 0.25):
             continue
         if best is None or score > best[2]:
-            best = (colour, _rgb(w["base"]), score)
+            best = (np.asarray(shaded(colour)), np.asarray(shaded(_rgb(w["base"]))), score)
     return best
 
 
@@ -112,6 +112,16 @@ def aged(colour, x, y, year):
     light = c @ (.3, .59, .11)
     clean = np.clip(brick * light * 1.06 / (brick @ (.3, .59, .11)), 0, 255)
     return c + (clean - c) * min(1, .55 + off * 3)
+
+
+def shaded(colour):
+    """Undo hard sunlight when there was no other photo: pale orange or ochre is brick that is redder and darker."""
+    c = np.asarray(colour, float)
+    h, s, v = (float(x[0]) for x in hsv(c[None]))
+    if not (v > .72 and 16 < h < 44 and s > .18):
+        return colour
+    v, s, h = v * .74, min(.62, s * 1.3), h - 9
+    return np.array([v * 255 * (1 - s) + (v * 255 - v * 255 * (1 - s)) * max(0, min(1, abs((h / 60 + k) % 6 - 3) - 1)) for k in (0, 4, 2)])
 
 
 def paint(buildings, outlines, raw):

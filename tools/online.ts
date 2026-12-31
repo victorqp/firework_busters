@@ -30,7 +30,7 @@ console.log(`     joined in ${Date.now() - t0} ms`);
 const bob = await new Player(`bob-${id}-key`, "Bob", "patrol", room).connect();
 check("both are in the round", ann.last("round")?.role === "rascal" && bob.last("round")?.role === "patrol");
 check("ten players, two of them people", bob.last("rows")!.rows.length === 10 && bob.last("rows")!.rows.filter((r) => !r.bot).length === 2);
-check("only the rascal knows the dealers and spots", ann.last("places")!.pickups.length === 3 && bob.last("places")!.spots.length === 0);
+check("only the rascal knows the dealers and spots", ann.last("places")!.pickups.length >= 3 && bob.last("places")!.spots.length === 0);
 let [x, y, z] = ann.last("round")!.at;
 for (let i = 0; i < 20; i++) { x += 0.13; ann.post({ t: "m", x, y, z, s: 1.4, w: 0 }); await sleep(100); }
 check("walking is accepted", !ann.last("put"));

@@ -18,13 +18,13 @@ interface Mover { from: number; to: number; done: number; speed: number; now: nu
  * How many to keep around the player: [day at 10:00, night at 22:00]. On New Year's Eve many people walk
  * from party to party, and without a crowd nobody could blend in.
  */
-const COUNT: Record<Kind, [number, number]> = { car: [22, 12], bus: [2, 1], bike: [16, 9], foot: [44, 40] };
+const COUNT: Record<Kind, [number, number]> = { car: [22, 12], bus: [2, 1], bike: [8, 5], foot: [26, 24] };
 /** Offset to the right of the middle of the way, in metres. */
 const SIDE: Record<Kind, number> = { car: 1.7, bus: 0, bike: 0.7, foot: 0.4 };
 /** New ones appear between these distances and disappear beyond the last. People on foot stay closer, or they are lost in the distance. */
 const RANGE: Record<Kind, [near: number, far: number, gone: number]> = { car: [60, 190, 230], bus: [60, 190, 230], bike: [50, 150, 190], foot: [32, 95, 125] };
 /** Try to have at least this many people on foot in plain sight. */
-const SHOWN = 11;
+const SHOWN = 6;
 /** Marks streets in the walking network, where people keep to the pavement. */
 const STREET = 1;
 
@@ -151,11 +151,21 @@ export class Traffic {
         const dx = o.x - m.x, dy = o.y - m.y, f = dx * cx + dy * cy;
         return f > 0.3 && f < reach + extra && Math.abs(-dx * cy + dy * cx) < wide && Math.abs(o.z - m.z) < 2;
       };
-      if (kind === "foot") {
-        // People walk around somebody who stands in their way.
-        const near = Math.hypot(me.x - m.x, me.y - m.y) < 3.2 && (me.x - m.x) * cx + (me.y - m.y) * cy > -0.4, left = -(me.x - m.x) * cy + (me.y - m.y) * cx > 0;
+      if (kind === "foot" || kind === "bike") {
+        // The player never holds anybody up: people walk and ride around them. And they keep their distance from
+        // whoever goes the same way in front, or they would all end up in one spot.
+        const gap = kind === "bike" ? 3.4 : 1.3;
+        for (const o of this.movers[kind]) {
+          if (o === m || o.x > 1e8) continue;
+          const dx = o.x - m.x, dy = o.y - m.y;
+          if (Math.abs(dx) > gap || Math.abs(dy) > gap) continue;
+          const f = dx * cx + dy * cy, d = Math.hypot(dx, dy);
+          // Two in the very same place: the one with the higher number waits.
+          if (d < gap && Math.abs(-dx * cy + dy * cx) < 0.7 && Math.cos(o.heading - m.heading) > 0.3 && (f > 0.05 || (f > -0.05 && o.seed > m.seed))) goal = Math.min(goal, d < gap * 0.55 ? 0 : o.now * 0.85);
+        }
+        const near = Math.hypot(me.x - m.x, me.y - m.y) < (kind === "bike" ? 7 : 3.2) && (me.x - m.x) * cx + (me.y - m.y) * cy > -0.4, left = -(me.x - m.x) * cy + (me.y - m.y) * cx > 0;
         m.dodge += ((near && Math.abs(me.z - m.z) < 2 ? (left ? 1.1 : -1.1) : 0) - m.dodge) * Math.min(1, dt * 3);
-      } else if (ahead(me, kind === "bus" ? 5 : kind === "car" ? 2 : 0)) goal = 0;
+      } else if (ahead(me, kind === "bus" ? 5 : 2)) goal = 0;
       else if (kind === "car" || kind === "bus") for (const o of heavy) if (o !== m && ahead(o, 4) && Math.cos(o.heading - m.heading) > 0.3) { goal = Math.min(goal, o.now * 0.8); break; }
     }
     m.now += Math.max(-7 * dt, Math.min(2.5 * dt, goal - m.now));

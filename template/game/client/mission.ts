@@ -129,8 +129,10 @@ export class Mission {
     this.crew.update(dt, this.sim, this.me, camera);
     this.crew.hunt(this.chase, this.me, camera);
     this.sound.chase(this.chase.length > 0);
+    // There are dealers all over the map; only the closest ones can be seen anyway.
+    const closest = (list: Vec[]) => [...list].sort((p, q) => distance(p, this.me.pos) - distance(q, this.me.pos)), near = { pickup: closest(this.sim.state.pickups), spot: closest(this.sim.state.spots) };
     for (const b of this.beacons) {
-      const at = this.sim.state[b.kind === "pickup" ? "pickups" : "spots"][b.i];
+      const at = near[b.kind][b.i];
       if (!at) { b.mesh.visible = false; continue; }
       const wanted = this.me.carrying ? "spot" : "pickup";
       b.mesh.position.set(at.x, 0, -at.y);
@@ -215,7 +217,7 @@ export class Mission {
     this.changes();
     // Say so when a dealer has moved on.
     const now = JSON.stringify(s.pickups), moved = this.dealers && now !== this.dealers ? s.pickups.find((p) => !this.dealers.includes(JSON.stringify(p))) : null;
-    if (moved && me.role === "rascal" && !me.carrying && !me.pending) say(`A dealer moved to ${this.nameAt(moved.x, moved.y)}`);
+    if (moved && distance(moved, me.pos) < 300 && me.role === "rascal" && !me.carrying && !me.pending) say(`A dealer moved to ${this.nameAt(moved.x, moved.y)}`);
     this.dealers = s.pickups.length ? now : "";
     if (me.role === "rascal" && !me.pending) {
       const places = me.carrying ? s.spots : s.pickups, color = me.carrying ? VIOLET : GOLD, label = me.carrying ? "Launch spot" : "Dealer";

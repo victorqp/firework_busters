@@ -30,7 +30,7 @@ export const CONFIG = {
   /** Seconds of walking until fully rested, and the speed while out of breath. */
   restSeconds: 12,
   tiredSpeed: 4.8,
-  bikePrice: 80,
+  bikePrice: 100,
   /** Above this speed someone on foot counts as running and loses the disguise. */
   disguiseMaxSpeed: 3.7,
   recognise: { disguised: 12, running: 40, ally: 60 },
@@ -66,6 +66,8 @@ export const CONFIG = {
   zoneRadius: 260,
   pickups: 3,
   launchSpots: 3,
+  /** Dealers on the rest of the map, for whoever goes exploring: metres between them, and how many in all. */
+  outposts: { apart: 260, most: 30 },
   /** Seconds a dealer stays in one place: between these two. */
   dealerStays: { least: 150, most: 240 },
   /** Launch spots are new for every purchase, this far from the buyer. */

@@ -73,6 +73,12 @@ Please do not use Google Street View or other sources that forbid taking data fr
 building the map again. Brick from before 1950 is cleared of the blue and green cast that street photos
 have in narrow streets; light stone may need a note by hand, see `regions/amsterdam.looks.json`.
 
+## Photo materials
+
+Brick, roof tiles, paving, grass and bark come from [ambientCG](https://ambientcg.com) (CC0 1.0) and are the same
+for every region; the results are in `template/game/client/photos`. A new region needs nothing here. Only to change
+the materials, run `python template/pipeline/materials.py <folder for the downloads>`.
+
 ## Landmarks
 
 `"kind": "name"` only shows a name on the map and in the street. Give `osm` if OpenStreetMap spells the

@@ -146,15 +146,15 @@
     <button id="invite"><svg viewBox="0 0 24 24"><use href="#i-team"/></svg>Invite</button>
     <button id="ranking"><svg viewBox="0 0 24 24"><use href="#i-trophy"/></svg>Leaders</button>
     <button id="rules"><svg viewBox="0 0 24 24"><use href="#i-book"/></svg>Rules</button>
+    <button id="leave"><svg viewBox="0 0 24 24"><use href="#i-exit"/></svg>Leave</button>
     <button id="preview"><svg viewBox="0 0 24 24"><use href="#i-spark"/></svg>Fireworks</button>
   </div>
   <div class="row"><span>Time</span><div class="choice" id="light"><button data-v="night">Night</button><button data-v="day">Day</button></div></div>
   <div class="row"><span>Graphics</span><div class="choice" id="quality"><button data-v="low">Low</button><button data-v="medium">Medium</button><button data-v="high">High</button></div></div>
   <div class="row"><span>Sound</span><div class="choice" id="sound"><button data-v="on">On</button><button data-v="off">Off</button></div></div>
   <div class="row"><span>Music</span><div class="choice" id="music"><button data-v="on">On</button><button data-v="off">Off</button></div></div>
-  <div class="row"><span>Turning around</span><label class="scale">Slow<input id="sense" type="range" min="0.4" max="2" step="0.1" aria-label="How fast you turn around when you swipe">Fast</label></div>
+  <div class="row"><span>Turning</span><label class="scale">Slow<input id="sense" type="range" min="0.4" max="2" step="0.1" aria-label="How fast you turn around when you swipe">Fast</label></div>
   <div class="pair"><button class="quiet" data-open="about"><svg viewBox="0 0 24 24"><use href="#i-info"/></svg>About</button><button class="quiet" data-open="credits"><svg viewBox="0 0 24 24"><use href="#i-heart"/></svg>Credits</button></div>
-  <button id="leave" class="quiet"><svg viewBox="0 0 24 24"><use href="#i-exit"/></svg>Leave game</button>
 </section></div>
 
 <div id="guide" class="sheet" hidden role="dialog" aria-label="How to play"><section>
@@ -182,7 +182,7 @@
   <h3>How does a rascal get away?</h3>
   <ul><li><b>Turn corners.</b> Bots that lose sight of you stop to look around, sometimes run the wrong way, and give up after 6 seconds.</li><li><b>Or get 80 m away.</b> That also shakes off real players. A bike is faster than anybody on foot.</li><li><b>Save your breath.</b> Rascals can run for 30 seconds. Walk when nobody is near.</li></ul>
   <h3>Good to know</h3>
-  <ul><li>Runners are recognised from 40 m, a rascal who walks only from 12 m. Then their name appears.</li><li>Running tires you out. Rascals get tired sooner.</li><li>Once a rascal is found out, both sides see each other as a red dot on the map until the rascal gets away.</li><li>People on your team are blue dots on the map, wherever they are.</li><li>Dealers move now and then, and every purchase brings new launch spots.</li><li>The map shows the patrol where fireworks went off.</li><li>Five warnings cost a rascal half their money and a minute of litter duty.</li><li>Out of money? The smallest fireworks then cost whatever you have left.</li><li>A bike costs €80. You cannot light or catch from it.</li><li>A round takes 10 minutes. The clock at the top right shows how much is left. The team that earns most wins.</li></ul>
+  <ul><li>Runners are recognised from 40 m, a rascal who walks only from 12 m. Then their name appears.</li><li>Running tires you out. Rascals get tired sooner.</li><li>Once a rascal is found out, both sides see each other as a red dot on the map until the rascal gets away.</li><li>People on your team are blue dots on the map, wherever they are.</li><li>There are dealers all over the map, so go wherever you like. They move now and then, and every purchase brings new launch spots nearby. The patrol meets rascals everywhere too.</li><li>The map shows the patrol where fireworks went off.</li><li>Five warnings cost a rascal half their money and a minute of litter duty.</li><li>Out of money? The smallest fireworks then cost whatever you have left.</li><li>A bike costs €100. You cannot light or catch from it.</li><li>A round takes 10 minutes. The clock at the top right shows how much is left. The team that earns most wins.</li></ul>
   <button class="chunky gold" data-close>Got it</button>
 </section></div>
 
@@ -226,6 +226,7 @@
     <li><b>House numbers and streets</b><a href="https://www.pdok.nl/" target="_blank" rel="noopener noreferrer">BAG, Kadaster via PDOK</a><i>Public domain</i><p>Addresses on the houses, and where houseboats lie.</p></li>
     <li><b>Neighbourhoods</b><a href="https://www.pdok.nl/" target="_blank" rel="noopener noreferrer">CBS and Kadaster via PDOK</a><i>CC BY 4.0</i><p>Neighbourhood borders.</p></li>
     <li><b>Address search</b><a href="https://www.pdok.nl/" target="_blank" rel="noopener noreferrer">PDOK Locatieserver</a><p>Only used while you type a start address.</p></li>
+    <li><b>Brick, paving, grass and roof tiles</b><a href="https://ambientcg.com/" target="_blank" rel="noopener noreferrer">ambientCG</a><i>CC0 1.0</i><p>Photos of real surfaces, adapted.</p></li>
     <li><b>Font</b><a href="https://github.com/hafontia/Fredoka-One" target="_blank" rel="noopener noreferrer">Fredoka by The Fredoka Project Authors</a><i>SIL OFL 1.1</i></li>
     <li><b>3D engine</b><a href="https://threejs.org/" target="_blank" rel="noopener noreferrer">three.js authors</a><i>MIT</i></li>
   </ul>

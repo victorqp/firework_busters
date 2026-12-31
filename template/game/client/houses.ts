@@ -31,7 +31,7 @@ export class HouseParts {
 /** Hand-made brick of the old towns: browns, purples and greys, now and then painted white. */
 const OLD_BRICKS = ["#6e4636", "#7a5040", "#5c3c34", "#84604c", "#6a4a44", "#8f7058", "#54403a", "#d8d2c4"];
 const BRICKS = ["#6b4a3e", "#7d5444", "#8f6a55", "#a58a72", "#b9a78f", "#5a4a45", "#cfc8ba", "#9a5b45"];
-const PANES = ["#33424e", "#3f505c", "#4a5862"].map((c) => new THREE.Color(c)), CURTAIN = ["#efece4", "#e4ddd0", "#d9dcdc", "#c9b9a4"].map((c) => new THREE.Color(c)), SILL = 0.045, STOREY = 2.9, CLAD = 6.5, ATTIC = new THREE.Color("#4a4b4e");
+const PANES = ["#33424e", "#3f505c", "#4a5862"].map((c) => new THREE.Color(c)), CURTAIN = ["#efece4", "#e4ddd0", "#d9dcdc", "#c9b9a4"].map((c) => new THREE.Color(c)), REVEAL = new THREE.Color("#1b2026"), LEDGE = new THREE.Color("#b9b4a9"), SILL = 0.045, STOREY = 2.9, CLAD = 6.5, ATTIC = new THREE.Color("#4a4b4e");
 const GLOW = ["#ffcf8a", "#ffdfae", "#f5bd74", "#fff0d6"].map((c) => new THREE.Color(c));
 
 export function house(b: Building, world: World, parts: HouseParts, night: boolean, plain: Mesher | null, block: (a: THREE.Vector3, b: THREE.Vector3) => void) {
@@ -59,6 +59,7 @@ export function house(b: Building, world: World, parts: HouseParts, night: boole
 
   // Only homes are dressed up; an office or a hall has no tree in the window.
   // Before the war houses were narrower and higher, with tall sash windows.
+  const under = wall.clone().multiplyScalar(0.62);
   const aged = b.y > 1000 && b.y < 1925 && top > 4;
   const use = b.t ?? 0, party = use ? { ...decor.plan(b), level: 0 } : decor.plan(b);
   let shops: Front[] = [];
@@ -90,12 +91,15 @@ export function house(b: Building, world: World, parts: HouseParts, night: boole
       shops = places.map(([, x, y, w, kind, name]): Front => ({ from: (x / 100) * ux - (y / 100) * uz - w / 200, width: w / 100, kind: kind as Kind, name }));
       shops.forEach((f, i) => storefront(parts, at, n, Math.max(0, low), high, f, seed + k * 31 + i * 7, night));
     } else shops = [];
-    if (b.e[k] && top > 3.6 && Math.abs(n.y) < 0.2) openings(rings[0], n, along, ux, uz, low, high, k === b.d ? "front" : facing && Math.abs(facing.dot(n)) > 0.7 ? "back" : "side", seed + k * 17);
+    if (b.e[k] && top > 3.6 && Math.abs(n.y) < 0.2) openings(rings[0], n, along, ux, uz, low, high, k === b.d ? "front" : (facing && Math.abs(facing.dot(n)) > 0.7) || (top > 15 && use === 0) ? "back" : "side", seed + k * 17);
   });
   const flat = shade(3, "#77777a"), tile = shade(2, rand(seed + 1) > 0.25 ? "#3f3f43" : "#8a4a38");
   for (const face of b.r) {
     const rings = face.map((r) => r.map((i) => v[i])), n = newell(rings[0]);
-    triangulate(rings, n, (p, q, r) => parts.roofs.tri(p, q, r, n, (w) => [w.x / 2, w.z / 2], n.y > 0.97 ? flat : tile));
+    // Tiles run along the slope; a flat roof is felt or gravel and has none.
+    const side = new THREE.Vector3(n.z, 0, -n.x).normalize(), steep = Math.max(0.2, Math.hypot(n.x, n.z));
+    if (n.y > 0.97) triangulate(rings, n, (p, q, r) => parts.walls.plaster.tri(p, q, r, n, (w) => [w.x / 2, w.z / 2], flat));
+    else triangulate(rings, n, (p, q, r) => parts.roofs.tri(p, q, r, n, (w) => [w.dot(side) / 2, w.y / steep / 2], tile));
   }
 
   if (front && facing && b.g > 0) garden(front, facing);
@@ -136,6 +140,7 @@ export function house(b: Building, world: World, parts: HouseParts, night: boole
   function openings(ring: THREE.Vector3[], n: THREE.Vector3, along: (p: THREE.Vector3) => number, ux: number, uz: number, low: number, high: number, side: "front" | "back" | "side", s: number) {
     const flatRing = ring.map((p) => [along(p), p.y] as Pt), from = Math.min(...flatRing.map((p) => p[0])), width = Math.max(...flatRing.map((p) => p[0])) - from;
     if (width < 1.6 || high - low < 2.2) return;
+    if (top > 15 && width < 3.7) return; // a fin or the side of a stack of balconies
     const o = ring[0], oa = along(o);
     const at = (a: number, y: number, out: number) => new THREE.Vector3(o.x + (a - oa) * ux + n.x * out, y, o.z + (a - oa) * uz + n.z * out);
     const rect = (m: Mesher, a: number, y: number, w: number, h: number, out: number, c: THREE.Color) => m.quad([at(a, y, out), at(a + w, y, out), at(a + w, y + h, out), at(a, y + h, out)], n, c);
@@ -145,6 +150,18 @@ export function house(b: Building, world: World, parts: HouseParts, night: boole
       rect(parts.frames, a - 0.07, y - 0.07, w + 0.14, h + 0.14, SILL, frame);
       const on = night && rand(key * 7 + 1) < 0.42, sheet = on ? parts.lit : parts.glass, c = on ? GLOW[Math.floor(rand(key + 2) * GLOW.length)] : PANES[Math.floor(rand(key + 6) * PANES.length)];
       for (let i = 0; i < split; i++) rect(sheet, a + (i * w) / split + (i ? 0.03 : 0), y, w / split - (i ? 0.03 : 0) - (i < split - 1 ? 0.03 : 0), h, SILL + 0.035, c);
+      // The wall throws a shadow into the opening, from above and from the side of the sun, and the sill one below it.
+      // A window with the light on shines on its own sill instead.
+      if (on) {
+        rect(parts.lit, a - 0.1, y - 0.15, w + 0.2, 0.08, SILL + 0.03, c.clone().multiplyScalar(0.5));
+        rect(parts.lit, a - 0.06, y - 0.4, w + 0.12, 0.25, 0.012, wall.clone().multiply(c).multiplyScalar(0.42));
+        rect(parts.frames, a, y + h - Math.min(0.1, h * 0.1), w, Math.min(0.1, h * 0.1), SILL + 0.055, REVEAL);
+      } else {
+        rect(parts.frames, a, y + h - Math.min(0.16, h * 0.14), w, Math.min(0.16, h * 0.14), SILL + 0.055, REVEAL);
+        rect(parts.frames, a, y, 0.07, h, SILL + 0.055, REVEAL);
+        rect(parts.frames, a - 0.12, y - 0.15, w + 0.24, 0.08, SILL + 0.03, LEDGE);
+        rect(parts.frames, a - 0.1, y - 0.27, w + 0.2, 0.12, 0.012, under);
+      }
       // Behind some windows hang curtains or a blind; they show through the glass.
       if (!on && w > 0.6 && h > 1) {
         const r = rand(key * 3 + 8), cloth = CURTAIN[Math.floor(rand(key + 9) * CURTAIN.length)], pw = w / split;

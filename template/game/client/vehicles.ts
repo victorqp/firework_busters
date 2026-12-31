@@ -81,7 +81,31 @@ export const BUS = finish([
   ...[-5.2, -2.6, 0, 2.6, 4.9].map((x) => dye(box(0.12, 1.7, 2.47, x, 1.03), "#fff")), ...wheels(0.48, [4, -3.4], 2.5, 0.3), dye(box(0.02, 0.3, 1.8, 6.01, 2.72), "#ffb020"),
 ], [box(0.06, 0.18, 0.35, 6, 0.6, 0.95), box(0.06, 0.18, 0.35, 6, 0.6, -0.95)], [box(0.06, 0.3, 0.25, -6, 0.7, 1.05), box(0.06, 0.3, 0.25, -6, 0.7, -1.05)]);
 
+/** What makes a painted box a car: doors that fit in their frame, a skirt with road dirt, paint that mirrors more at a slant, and windows darker than the sky in them. */
+function lacquer(m: THREE.MeshPhongMaterial) {
+  m.onBeforeCompile = (shader) => {
+    shader.vertexShader = shader.vertexShader.replace("#include <common>", "#include <common>\nvarying vec3 vPart;\nvarying vec3 vFace;").replace("#include <begin_vertex>", "#include <begin_vertex>\nvPart = position; vFace = normal;");
+    shader.fragmentShader = shader.fragmentShader.replace("#include <common>", `#include <common>
+varying vec3 vPart; varying vec3 vFace;
+float seam(float at, float wide) { float d = abs(at), w = max(wide, fwidth(at)); return 1.0 - smoothstep(w * 0.4, w, d); }`)
+      .replace("#include <color_fragment>", `#include <color_fragment>
+      float dark = step(max(diffuseColor.r, max(diffuseColor.g, diffuseColor.b)), 0.075), beside = step(0.7, abs(vFace.z)), body = (1.0 - dark) * beside * step(0.34, vPart.y) * step(vPart.y, 0.98);
+      float gap = max(max(seam(vPart.x - 0.02, 0.012), seam(vPart.x - 0.98, 0.012)), max(seam(vPart.x + 0.92, 0.012), seam(vPart.y - 0.42, 0.012) * step(abs(vPart.x), 0.98)));
+      // Handles, and the fold that runs along the side of every car.
+      float grip = step(abs(vPart.y - 0.80), 0.016) * max(step(abs(vPart.x - 0.18), 0.075), step(abs(vPart.x + 0.76), 0.075));
+      diffuseColor.rgb *= 1.0 - body * (gap * 0.72 + grip * 0.55);
+      diffuseColor.rgb *= 1.0 + body * 0.16 * smoothstep(0.66, 0.70, vPart.y) * (1.0 - smoothstep(0.70, 0.86, vPart.y));
+      diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.20, 0.18, 0.155), (1.0 - dark) * 0.42 * (1.0 - smoothstep(0.22, 0.62, vPart.y)));`)
+      .replace("#include <envmap_fragment>", `#ifdef USE_ENVMAP
+      vec3 look = normalize(vWorldPosition - cameraPosition), up = inverseTransformDirection(normal, viewMatrix), back = reflect(look, up);
+      float slant = pow(1.0 - clamp(-dot(look, up), 0.0, 1.0), 3.0), shine = mix(0.05 + 0.55 * slant, 0.22 + 0.6 * slant, dark * step(0.75, vPart.y)) * smoothstep(0.2, 0.7, vPart.y);
+      outgoingLight = mix(outgoingLight, textureCube(envMap, vec3(-back.x, back.yz)).rgb, shine * specularStrength * reflectivity * 3.2);
+      #endif`);
+  };
+  m.customProgramCacheKey = () => "lacquer";
+  return m;
+}
 export const vehicleMaterials = (night: boolean, around: THREE.Texture | null = null) => ({
-  body: new THREE.MeshPhongMaterial({ vertexColors: true, shininess: 60, specular: night ? "#1a2030" : "#5a636c", ...(around ? { envMap: around, combine: THREE.MixOperation, reflectivity: night ? 0.1 : 0.2 } : {}) }),
+  body: lacquer(new THREE.MeshPhongMaterial({ vertexColors: true, shininess: 60, specular: night ? "#1a2030" : "#5a636c", ...(around ? { envMap: around, combine: THREE.MixOperation, reflectivity: night ? 0.1 : 0.22 } : {}) })),
   front: new THREE.MeshBasicMaterial({ color: night ? "#fff6df" : "#e8ecee" }), rear: new THREE.MeshBasicMaterial({ color: night ? "#ff2a22" : "#8a1c1c" }),
 });

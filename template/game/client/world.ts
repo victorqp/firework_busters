@@ -1,4 +1,5 @@
 import type { Material } from "./houses.ts";
+import type { Plane } from "../shared/relief.ts";
 import type { Landmark } from "./landmarks.ts";
 
 /** The world file written by template/pipeline/build.py. Integers are centimetres. */
@@ -9,7 +10,7 @@ export interface Building { id: string; y: number; f: number; o: [number, number
   /** What it is used for: 0 homes, 1 shops, 2 offices, 3 industry, 4 school, 5 sport, 6 meeting, 7 care, 8 hotel, 9 church. */ t?: number;
   /** Places with a front of their own: wall, middle x and y, width, kind, name. */ p?: [number, number, number, number, string, string][] }
 export interface Style { wall: string; material: Material; base: string | null; baseMaterial: Material | null; frame: string; door: string }
-export interface Chunk { ground: Record<string, number[][][]>; buildings: Building[]; props: Record<string, any[][]>; /** Heights of slopes, see shared/relief.ts. */ relief?: number[]; /** Water too wide to step over. */ wide?: number[][][]; /** Water between quays, see canal.ts. */ deep?: [number[][], number, number[]][]; /** Level ground around it, for squares that have such water. */ floor?: number[][][] }
+export interface Chunk { ground: Record<string, number[][][]>; buildings: Building[]; props: Record<string, any[][]>; /** Heights of slopes, see shared/relief.ts. */ relief?: number[]; /** Water too wide to step over. */ wide?: number[][][]; /** Water between quays, see canal.ts. */ deep?: [number[][], number, number[]][]; /** Level ground around it, for squares that have such water. */ floor?: number[][][]; /** Bridges with a floor of their own: what they are paved with, and their outline. */ span?: [string, number[][], Plane][]; /** Lakes and ponds: outline and level of the water in cm. */ sheet?: [number[][], number][] }
 export interface World {
   id: string; name: string; shortName: string; /** City whose own data was used as well, for the credits. */ city?: string; origin: [number, number]; /** Longitude and latitude of the origin. */ center: [number, number]; chunkSize: number; groundOrder: string[];
   outline: number[][]; neighbourhoods: { name: string; rings: number[][] }[];

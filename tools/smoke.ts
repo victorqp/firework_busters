@@ -30,7 +30,7 @@ w.Element.prototype.setPointerCapture = () => {};
 w.Element.prototype.hasPointerCapture = () => true;
 w.matchMedia = (q: string) => ({ matches: q.includes("coarse") && touch, addEventListener() {} });
 const world = readFileSync(`data/regions/${process.env.REGION ?? "meerhoven"}/world.json.gz`);
-for (const k of ["window", "document", "localStorage", "sessionStorage", "history", "location", "Event", "HTMLElement", "Element", "getComputedStyle", "FormData", "innerWidth", "innerHeight", "matchMedia"]) Object.defineProperty(G, k, { value: k === "window" ? w : typeof w[k] === "function" && !w[k].prototype ? w[k].bind(w) : w[k], configurable: true, writable: true });
+for (const k of ["window", "document", "localStorage", "sessionStorage", "history", "location", "Event", "HTMLElement", "Element", "getComputedStyle", "FormData", "MutationObserver", "innerWidth", "innerHeight", "matchMedia"]) Object.defineProperty(G, k, { value: k === "window" ? w : typeof w[k] === "function" && !w[k].prototype ? w[k].bind(w) : w[k], configurable: true, writable: true });
 for (const k of ["addEventListener", "removeEventListener", "dispatchEvent"]) G[k] = w[k].bind(w);
 Object.defineProperty(G, "navigator", { value: { vibrate() {} }, configurable: true });
 G.devicePixelRatio = 2;
@@ -199,27 +199,29 @@ if (G.teleport) {
     check(`told about being caught: ${$("headline").textContent}`, me.warnings === 1 && $("headline").textContent.includes("You were caught!") && $("headline").textContent.includes("took your fireworks") && $("headline").className === "on bad");
   } else {
     const r = sim.state.actors.find((a: any) => a.role === "rascal");
-    r.pos = { x: me.pos.x + 0.6, y: me.pos.y }; run(0.4);
+    // Worst case: this one happens to be in an underpass. Bringing somebody here means the height as well.
+    r.z = -4;
+    r.pos = { x: me.pos.x + 0.6, y: me.pos.y }; r.z = me.z; run(0.4);
     check("and the name is grey", Boolean([...w.document.querySelectorAll("#tags .foe.idle")].find((t: any) => t.textContent.includes(r.name))));
     check(`without proof the button says so: ${$("act").textContent}`, $("act").textContent.includes("No proof") && !$("act").classList.contains("ready"));
     r.carrying = "large";
-    r.pos = { x: me.pos.x + 0.6, y: me.pos.y };
+    r.pos = { x: me.pos.x + 0.6, y: me.pos.y }; r.z = me.z;
     run(0.4);
     check("with fireworks it is red", Boolean([...w.document.querySelectorAll("#tags .foe.loaded:not(.idle)")].find((t: any) => t.textContent.includes(r.name))));
     check("the name tag appears", [...w.document.querySelectorAll("#tags .foe")].some((t: any) => t.textContent.includes(r.name)));
     check(`told what to do: ${$("task").textContent}`, $("task").textContent.includes(r.name));
     // Pressed while the rascal is still three metres away, who then comes within reach.
-    r.pos = { x: me.pos.x + 3, y: me.pos.y }; run(0.2);
+    r.pos = { x: me.pos.x + 3, y: me.pos.y }; r.z = me.z; run(0.2);
     key("keydown", "KeyE"); key("keyup", "KeyE"); run(0.2);
     check("a press just too early is remembered", me.catches === 0 && $("act").classList.contains("armed"));
-    r.pos = { x: me.pos.x + 1.9, y: me.pos.y }; run(0.3);
+    r.pos = { x: me.pos.x + 1.9, y: me.pos.y }; r.z = me.z; run(0.3);
     check(`caught: ${$("trophy").textContent.trim()}`, me.catches === 1 && $("trophy").textContent.includes("Thank you for protecting"));
   }
 }
 if (role === "patrol" && G.teleport) {
   // Somebody else lights fireworks 150 m away: the patrol has to hear what that means for them.
   const r = sim.state.actors.find((a: any) => a.role === "rascal");
-  Object.assign(r, { carrying: "small", grace: 0, pos: { ...sim.state.spots[0] }, igniting: 7.9, hold: true, speed: 0 });
+  Object.assign(r, { carrying: "small", grace: 0, pos: { ...sim.state.spots[0] }, z: 0, igniting: 7.9, hold: true, speed: 0 });
   G.teleport(sim.state.spots[0].x + 150, sim.state.spots[0].y);
   run(0.3); check("the celebration comes first", $("hud").classList.contains("cinema"));
   run(6);

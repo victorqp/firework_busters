@@ -1,4 +1,5 @@
 import { insideRing, type Pt } from "../shared/places.ts";
+import type { Plane } from "../shared/relief.ts";
 import { unpackRules, type RulesFile } from "../shared/rulesfile.ts";
 import type { GameMap } from "../shared/sim.ts";
 import { points, type World } from "./world.ts";
@@ -24,6 +25,7 @@ export function toRules(world: World): RulesFile {
   const centres = world.neighbourhoods.map((n) => homes.filter((h) => insideRing(h, points(n.rings[0])))).filter((h) => h.length > 150)
     .map((h) => [Math.round(h.reduce((s, p) => s + p[0], 0) / h.length), Math.round(h.reduce((s, p) => s + p[1], 0) / h.length)] as Pt);
   return { ways: world.ways.filter((w) => w[0] !== "bus").map(([kind, , , flat]) => [kind, flat]), walls, decks: world.decks.map(([, half, ...c]) => [...c, half]), centres: centres.length ? centres : [[0, 0]], area: world.neighbourhoods.flatMap((n) => n.rings), chunkSize: world.chunkSize, barriers, water,
-    relief: Object.fromEntries(Object.entries(world.chunks).filter(([, c]) => c.relief).map(([k, c]) => [k, c.relief!])) };
+    relief: Object.fromEntries(Object.entries(world.chunks).filter(([, c]) => c.relief).map(([k, c]) => [k, c.relief!])),
+    spans: Object.fromEntries(Object.entries(world.chunks).filter(([, c]) => c.span).map(([k, c]) => [k, c.span!.map(([, rings, plane]) => [rings, plane] as [number[][], Plane])])) };
 }
 export const toGameMap = (world: World): GameMap => unpackRules(toRules(world)).map;

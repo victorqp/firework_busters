@@ -100,3 +100,14 @@ export function catchBack(back: () => boolean) {
   arm();
   addEventListener("popstate", () => { if (back()) arm(); else history.back(); });
 }
+
+/** Every sheet that is longer than the screen shows that there is more, until its end has been reached. */
+export function markLongSheets() {
+  const all = [...document.querySelectorAll<HTMLElement>(".sheet section")];
+  const look = (el: HTMLElement) => el.classList.toggle("more", el.scrollHeight - el.clientHeight - el.scrollTop > 28);
+  for (const el of all) {
+    el.addEventListener("scroll", () => look(el), { passive: true });
+    if (el.parentElement) new MutationObserver(() => { if (!el.parentElement!.hidden) { el.scrollTop = 0; look(el); } }).observe(el.parentElement, { attributes: true, attributeFilter: ["hidden"] });
+  }
+  addEventListener("resize", () => all.forEach(look));
+}

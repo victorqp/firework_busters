@@ -424,6 +424,22 @@
    "baseMaterial": "brick",
    "frame": "#55595c",
    "door": "#44484c"
+  },
+  "red brick, light windows": {
+   "wall": "#7d4234",
+   "material": "brick",
+   "base": null,
+   "baseMaterial": null,
+   "frame": "#c9c4ba",
+   "door": "#4a4c4e"
+  },
+  "orange red tower": {
+   "wall": "#a35a3e",
+   "material": "brick",
+   "base": "#55595c",
+   "baseMaterial": "plaster",
+   "frame": "#5a5d5f",
+   "door": "#33383a"
   }
  },
  "rows": {
@@ -445,7 +461,7 @@
   "0772100001002781": "golden brick",
   "0772100001002325": "golden brick",
   "0772100001002747": "golden brick",
-  "0772100001003885": "golden brick",
+  "0772100001003885": "red brick, light windows",
   "0772100001021603": "dark red",
   "0772100001021560": "dark red",
   "0772100000299614": "dark red",
@@ -724,6 +740,8 @@
  "houses": {
   "0772100000355359": "black brick dark frames",
   "0772100000355369": "black brick dark frames",
-  "0772100000355788": "white plaster"
+  "0772100000355788": "white plaster",
+  "0772100001003846": "red brick, light windows",
+  "0772100001003885": "orange red tower"
  }
 }

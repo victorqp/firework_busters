@@ -5,6 +5,7 @@ Usage: python looks.py regions/<region>.json   -> data/raw/<id>/looks.json
 import json
 import sys
 from collections import defaultdict
+from multiprocessing import Pool
 from pathlib import Path
 
 import numpy as np
@@ -28,6 +29,42 @@ def unusable(a):
     h, s, v = hsv(a)
     plant = (h > 55) & (h < 165) & (s > 0.16) & (v < 0.75)
     return plant | (a.sum(-1) == 0) | ((v > 0.93) & (s < 0.12))
+
+
+WHITE = np.array([1, .975, .93])  # what a white window frame looks like in neutral light
+
+
+def neutral(a):
+    """The picture as it would be in neutral light. White frames and doors tell what the light was like: blue in the shade,
+    golden in low sun. Whatever cannot be daylight, such as a pink panel taken for white, changes nothing."""
+    p = a.reshape(-1, 3).astype(float)
+    h, s, v = hsv(p)
+    main, _ = main_colour(p[~unusable(p)])
+    if main is None:
+        return a
+    white = (p.max(1) < 252) & (p.max(1) > max(main.max() * 1.3, 140)) & (s < .45)
+    if white.sum() < max(12, len(p) * .012):
+        return a
+    q = p[white]
+    q = np.median(q[q.max(1) >= np.percentile(q.max(1), 55)], 0)
+    r, g, b = q / q.max()
+    if not (r >= g - .02 >= b - .04 or b >= g - .02 >= r - .04):
+        return a
+    gain = WHITE / (r, g, b)
+    gain = np.clip(gain / (gain @ (.3, .59, .11)), .75, 1.35)
+    out = np.clip(p * gain, 0, 255)
+    out[p.sum(1) == 0] = 0  # missing stays missing
+    return out.reshape(a.shape)
+
+
+def glaring(a):
+    """Hard sunlight washes red brick out to a pale orange or ochre."""
+    p = a.reshape(-1, 3).astype(float)
+    main, _ = main_colour(p[~unusable(p)])
+    if main is None:
+        return False
+    h, s, v = hsv(main[None])
+    return bool(v[0] > .74 and 12 < h[0] < 50 and s[0] > .16)
 
 
 def shift_to(ref, img, reach=9):
@@ -113,6 +150,9 @@ def regions(mask, least):
 
 
 def look(views):
+    views = [neutral(a) for a in views]
+    calm = [a for a in views if not glaring(a)]
+    views = calm or views  # photos in soft light show the real colour
     pic, seen = combine(views)
     h, w = seen.shape
     ok = seen > 0
@@ -161,13 +201,19 @@ def load(region):
     return walls
 
 
+def one(job):
+    (key, wall), files = job
+    found = look([np.asarray(Image.open(f).convert("RGB")) for f in files])
+    return key, wall, found and found[0]
+
+
 def main():
     region = json.loads(Path(sys.argv[1]).read_text())["id"]
     out = defaultdict(dict)
-    for (key, wall), files in load(region).items():
-        found = look([np.asarray(Image.open(f).convert("RGB")) for f in files])
-        if found:
-            out[key][wall] = found[0]
+    with Pool() as workers:
+        for key, wall, found in workers.imap(one, load(region).items(), chunksize=40):
+            if found:
+                out[key][wall] = found
     (ROOT / "data" / "raw" / region / "looks.json").write_text(json.dumps(out))
     print(f"{len(out)} buildings")
 

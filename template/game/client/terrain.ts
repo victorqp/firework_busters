@@ -68,7 +68,7 @@ export function terrain(key: string, relief: Relief, size: number, chunk?: Chunk
   mesh(shared, mats.grass, index);
 
   for (const kind of order) {
-    if (kind === "grass" || !chunk.ground[kind]) continue;
+    if (kind === "grass" || !chunk.ground[kind] || (kind === "water" && chunk.sheet)) continue;
     const p: number[] = [], q: number[] = [], t: number[] = [], whole: number[] = [];
     const put = (shape: P[]) => {
       const [i, j] = [shape.reduce((s, c) => s + c[0], 0) / shape.length, shape.reduce((s, c) => s + c[1], 0) / shape.length], s = slope(Math.round((i - x0) / STEP), Math.round((j - y0) / STEP));
@@ -79,7 +79,7 @@ export function terrain(key: string, relief: Relief, size: number, chunk?: Chunk
       }
     };
     // Inside this chunk even on its very edge.
-    const height = (x: number, y: number) => relief.height(Math.min(x, x0 + size - 1e-4), Math.min(y, y0 + size - 1e-4));
+    const height = (x: number, y: number) => relief.bed(Math.min(x, x0 + size - 1e-4), Math.min(y, y0 + size - 1e-4));
     for (const rings of chunk.ground[kind]) {
       const shape = rings.map((r) => points(r)), xs = shape[0].map((c) => c[0]), ys = shape[0].map((c) => c[1]);
       const low = (v: number, o: number) => Math.max(0, Math.floor((v - o) / STEP)), high = (v: number, o: number) => Math.min(n - 2, Math.floor((v - o) / STEP));

@@ -8,10 +8,12 @@ export async function view(region: string, x: number, y: number, h: number, yaw:
   const canvas = document.querySelector("canvas")!, renderer = ((window as any).renderer ??= new THREE.WebGLRenderer({ canvas, antialias: true, preserveDrawingBuffer: true }));
   renderer.setSize(width, height, false);
   if (made?.key !== region + mode) made = { key: region + mode, scenery: new Scenery(await loadWorld(region), mode) };
+  if (!(made as any).photos) { (made as any).photos = true; made.scenery.photos(); await new Promise((r) => setTimeout(r, 2500)); }
   const s = made.scenery, camera = new THREE.PerspectiveCamera(70, width / height, 0.1, 1500);
   while (s.buildNext(x, y, 260));
   for (let i = 0; i < 40; i++) s.update(x, y);
   s.reflect(3 + later, renderer);
+  s.shadows?.(true); renderer.shadowMap.enabled = true; renderer.toneMapping = THREE.NeutralToneMapping;
   camera.position.set(x, h, -y); camera.rotation.order = "YXZ"; camera.rotation.set((pitch * Math.PI) / 180, (yaw * Math.PI) / 180, 0);
   renderer.render(s.scene, camera);
   return renderer.info.render.calls;
@@ -28,4 +30,15 @@ export async function firework(effect: string, t: number, width: number, height:
   show.launch(0, 0, 60, 0.95, colors[0], shape(), style, effect as any);
   for (let i = 0; i < t * 60; i++) show.update(1 / 60);
   renderer.render(scene, camera);
+}
+
+/** All kinds of winter trees next to each other. */
+export async function trees(width: number, height: number) {
+  const { TREES, winterTree, barkTint } = await import("../template/game/client/trees.ts");
+  const canvas = document.querySelector("canvas")!, renderer = ((window as any).renderer ??= new THREE.WebGLRenderer({ canvas, antialias: true, preserveDrawingBuffer: true }));
+  renderer.setSize(width, height, false);
+  const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(30, width / height, 0.1, 500); scene.background = new THREE.Color("#a9c6e6");
+  scene.add(new THREE.HemisphereLight("#dde5ee", "#9a8c78", 2)); const sun = new THREE.DirectionalLight("#ffe6c0", 5); sun.position.set(0.6, 0.5, 0.7); scene.add(sun);
+  TREES.forEach((k, i) => [0, 1].forEach((v) => { const m = new THREE.Mesh(winterTree(k, v), new THREE.MeshLambertMaterial({ color: barkTint("", k, i).multiply(new THREE.Color("#7d7468")) })); m.position.set((i - 3) * 1.05, v ? 0 : 1.12, 0); scene.add(m); }));
+  camera.position.set(0, 1.05, 7.6 * (16 / 9) / (width / height) * 0.72); camera.lookAt(0, 1.08, 0); renderer.render(scene, camera);
 }
