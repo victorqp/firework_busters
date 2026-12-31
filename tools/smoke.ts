@@ -19,6 +19,7 @@ registerHooks({
   },
 });
 (globalThis as any).__TEST_TOOLS__ = !process.env.RELEASE; // needed to move the player about
+const { CONFIG } = await import("../template/game/shared/config.ts"); // only now, because it looks at the line above
 const errors: string[] = [], dom = new JSDOM(readFileSync("template/game/client/index.html", "utf8").replace(/<script.*<\/script>/, ""), { url: `${server || "http://localhost"}/${process.env.REGION ? `?region=${process.env.REGION}` : process.env.INVITED ? "?room=abcd23" : ""}`, pretendToBeVisual: true });
 const w = dom.window as any, G = globalThis as any;
 // The rules that decide what lies on top; without them the wrong page would close.
@@ -87,7 +88,7 @@ if (server) {
   }
   await wait(4);
   say(`in the online game, notice "${q("notice").textContent}"`, q("start").hidden && !q("hud").hidden);
-  say(`money ${q("money").textContent}, clock ${q("clock").textContent}, task: ${q("task").textContent}`, q("money").textContent === "€50" && /^(9|10):/.test(q("clock").textContent));
+  say(`money ${q("money").textContent}, clock ${q("clock").textContent}, task: ${q("task").textContent}`, q("money").textContent === `€${CONFIG.startMoney}` && /^(9|10):/.test(q("clock").textContent));
   const before = q("clock").textContent;
   w.dispatchEvent(new w.KeyboardEvent("keydown", { code: "KeyW" }));
   await wait(3);
@@ -158,6 +159,7 @@ key("keydown", "KeyW"); run(2); key("keyup", "KeyW");
 check("walking moves the player", Math.hypot(me.pos.x - start.x, me.pos.y - start.y) > 0.5);
 // The client owns the player's position, so teleport by diving there from the map.
 const go = (x: number, y: number) => { const s = JSON.parse(JSON.stringify(sim.state)); G.teleport(x, y); run(0.2); return s; };
+check("the part with buying, lighting and catching is played as well", Boolean(G.teleport) || Boolean(process.env.RELEASE));
 if (G.teleport) {
   for (const a of sim.state.actors) if (a.brain) { a.brain.think = 1e9; a.brain.path = []; a.pos = { x: 5000, y: 5000 }; }
   if (role === "rascal") {
@@ -177,7 +179,7 @@ if (G.teleport) {
     key("keydown", "KeyE"); key("keyup", "KeyE");
     check("the shop opens with the keyboard", !$("shop").hidden);
     $("shop").querySelector("[data-kind=small]").click();
-    check("fireworks bought", me.carrying === "small" && me.money === 30);
+    check("fireworks bought", me.carrying === "small" && me.money === CONFIG.startMoney - CONFIG.fireworks.small.price);
     run(0.3);
     check(`then to a launch spot: ${$("goal").textContent}`, $("goal").textContent.includes("Launch spot"));
     go(sim.state.spots[0].x, sim.state.spots[0].y);
@@ -188,7 +190,7 @@ if (G.teleport) {
     run(8);
     go(me.pos.x + 120, me.pos.y);
     run(1);
-    check(`reward paid out: €${me.money}`, me.money === 90 && me.earned === 60);
+    check(`reward paid out: €${me.money}`, me.money === CONFIG.startMoney - CONFIG.fireworks.small.price + CONFIG.fireworks.small.reward && me.earned === CONFIG.fireworks.small.reward);
     await new Promise((r) => setTimeout(r, 100));
     // Caught with new fireworks: that has to be told in so many words, also right after another message.
     me.carrying = "medium";
@@ -236,6 +238,7 @@ $("pause").click();
 check("the menu opens and stops the clock", !$("menu").hidden && (() => { const l = sim.state.left; run(1); return sim.state.left === l; })());
 for (const [button, sheet] of [["rules", "guide"], ["ranking", "board"]]) { $(button).click(); check(`${sheet} opens over the menu`, !$(sheet).hidden); w.document.querySelector(`#${sheet} [data-close]`).click(); check(`${sheet} closes, the menu is still there`, $(sheet).hidden && !$("menu").hidden); }
 for (const [group, value] of [["sound", "off"], ["sound", "on"], ["music", "off"], ["music", "on"], ["quality", "low"], ["quality", "medium"]]) w.document.querySelector(`#${group} [data-v=${value}]`).click();
+check("day and night are only in the menu of the game, not on the start screen", w.document.querySelector("#menu #light [aria-pressed=true]")?.dataset.v === "night" && !w.document.querySelector("#start [data-v=day]"));
 check("settings are remembered", JSON.parse(w.localStorage.getItem("firework-busters.settings")).quality === "medium");
 $("invite").click(); run(0.2);
 $("leave").click(); check("leaving asks first", !$("confirm").hidden); w.document.querySelector("#confirm [data-close]").click(); check("one can stay", $("confirm").hidden);

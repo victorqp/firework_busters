@@ -1,12 +1,12 @@
 export type Quality = "low" | "medium" | "high";
-export interface Settings { name: string; quality: Quality; sound: boolean; music: boolean; look: number }
+export interface Settings { name: string; quality: Quality; sound: boolean; music: boolean; look: number; /** Only how it looks for this player; everybody plays the same round. */ light: "night" | "day" }
 
 const KEY = "firework-busters.settings";
 export const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 export const isTouch = matchMedia("(pointer: coarse)").matches;
 
 function read(): Settings {
-  const base: Settings = { name: "", quality: isTouch ? "medium" : "high", sound: true, music: true, look: 1 };
+  const base: Settings = { name: "", quality: isTouch ? "medium" : "high", sound: true, music: true, look: 1, light: "night" };
   try { return { ...base, ...JSON.parse(localStorage.getItem(KEY) ?? "{}") }; } catch { return base; }
 }
 export const settings = read();

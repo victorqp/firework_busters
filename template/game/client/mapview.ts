@@ -100,14 +100,23 @@ export abstract class MapView {
         taken.push(p);
         this.text(c, s.name, p, "12px Fredoka, system-ui, sans-serif", "#444");
       }
-    } else for (const n of this.hoods) this.text(c, n.name, this.to(n.at), "700 16px Fredoka, system-ui, sans-serif", "#23406e");
+    }
+    // No name on top of another; the rest appears when there is room. Sights go first.
+    const boxes: [number, number, number, number][] = [], room = (s: string, [x, y]: [number, number], size: number) => {
+      const w = s.length * size * 0.29 + 4, h = size * 0.62;
+      if (boxes.some(([a, b, u, v]) => Math.abs(a - x) < u + w && Math.abs(b - y) < v + h)) return false;
+      boxes.push([x, y, w, h]);
+      return true;
+    };
+    const named = this.sights.filter((l) => { const [x, y] = this.to(l.at); return room(l.name, [x, y - 17], 13); });
+    if (this.scale <= 1.6) for (const n of this.hoods) { const p = this.to(n.at); if (room(n.name, p, 16)) this.text(c, n.name, p, "700 16px Fredoka, system-ui, sans-serif", "#23406e"); }
     for (const l of this.sights) {
       const [x, y] = this.to(l.at);
       c.save(); c.translate(x, y); c.rotate(Math.PI / 4);
       c.fillStyle = "#0d7a6f"; c.strokeStyle = "#fff"; c.lineWidth = 2;
       c.fillRect(-6, -6, 12, 12); c.strokeRect(-6, -6, 12, 12);
       c.restore();
-      this.text(c, l.name, [x, y - 17], "700 13px Fredoka, system-ui, sans-serif", "#0d5c54");
+      if (named.includes(l)) this.text(c, l.name, [x, y - 17], "700 13px Fredoka, system-ui, sans-serif", "#0d5c54");
     }
     // Shops and the like, once there is room for their names.
     if (this.scale > 2.4) {

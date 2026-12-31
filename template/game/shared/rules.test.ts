@@ -21,12 +21,12 @@ test("the reward is paid only after escaping", () => {
   assert.ok(r.startIgniting(rascal));
   assert.equal(r.tick(rascal, 7), null);
   assert.equal(r.tick(rascal, 1), "launched");
-  assert.equal(rascal.money, 30);
-  rascal.pos = at(99);
+  assert.equal(rascal.money, CONFIG.startMoney - CONFIG.fireworks.small.price);
+  rascal.pos = at(CONFIG.escapeRadius - 1);
   assert.equal(r.tick(rascal, 1), null);
-  rascal.pos = at(100);
+  rascal.pos = at(CONFIG.escapeRadius);
   assert.equal(r.tick(rascal, 1), "escaped");
-  assert.equal(rascal.money, 90);
+  assert.equal(rascal.money, CONFIG.startMoney - CONFIG.fireworks.small.price + CONFIG.fireworks.small.reward);
 });
 
 test("a catch needs range and evidence", () => {
@@ -35,9 +35,9 @@ test("a catch needs range and evidence", () => {
   assert.deepEqual(r.attemptCatch(patrol, rascal), { ok: false, reason: "too-far" });
   rascal.pos = at(1);
   assert.deepEqual(r.attemptCatch(patrol, rascal), { ok: true, confiscated: "firework", penalised: false });
-  assert.equal(patrol.money, 50 + CONFIG.catchReward);
+  assert.equal(patrol.money, CONFIG.startMoney + CONFIG.catchReward);
   assert.deepEqual(r.attemptCatch(patrol, rascal), { ok: false, reason: "innocent" });
-  assert.equal(patrol.money, 50 + CONFIG.catchReward - CONFIG.falseCatchFine);
+  assert.equal(patrol.money, CONFIG.startMoney + CONFIG.catchReward - CONFIG.falseCatchFine);
 });
 
 test("the fifth warning costs half the money and time", () => {
@@ -47,7 +47,7 @@ test("the fifth warning costs half the money and time", () => {
     const result = r.attemptCatch(patrol, rascal);
     assert.equal(result.ok && result.penalised, i === 5);
   }
-  assert.deepEqual([rascal.money, rascal.warnings, rascal.penalty], [25, 0, 60]);
+  assert.deepEqual([rascal.money, rascal.warnings, rascal.penalty], [CONFIG.startMoney / 2, 0, 60]);
   assert.equal(r.buyFirework(rascal, "small"), false);
 });
 
@@ -76,4 +76,11 @@ test("a broke rascal can still get a small firework", () => {
   assert.equal(r.buyFirework(rascal, "medium"), false);
   assert.equal(r.buyFirework(rascal, "small"), true);
   assert.equal(rascal.money, 0);
+});
+
+test("the first money is enough for three small fireworks", () => {
+  const rascal = r.newPlayer("r", "rascal", at(0));
+  for (let i = 0; i < 3; i++) { assert.equal(r.priceFor(rascal, "small"), CONFIG.fireworks.small.price); assert.ok(r.buyFirework(rascal, "small")); rascal.carrying = null; }
+  assert.equal(rascal.money, 0);
+  assert.ok(r.buyFirework(rascal, "small"), "and after that one more for nothing");
 });

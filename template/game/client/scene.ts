@@ -8,7 +8,9 @@ import { surroundings } from "./reflection.ts";
 import { sky } from "./sky.ts";
 import { Mesher, triangulate } from "./mesher.ts";
 import { barsTexture, groundTexture, lightPool, rand, wallTexture, type Ground } from "./textures.ts";
-import { canals } from "./canal.ts";
+import { ripple, TIDE } from "./water.ts";
+import { boats, type Berth } from "./boats.ts";
+import { canals, drop } from "./canal.ts";
 import { FURNITURE, furniture, modelFor } from "./furniture.ts";
 import { canopy, signLook, signTexture, type Sign } from "./storefront.ts";
 import { terrain } from "./terrain.ts";
@@ -241,6 +243,7 @@ export class Scenery {
       bulb: new THREE.MeshBasicMaterial({ color: night ? "#ffe2ae" : "#d8dadc" }),
       pool: new THREE.MeshBasicMaterial({ map: lightPool(), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: false, polygonOffset: true, polygonOffsetFactor: -20, polygonOffsetUnits: -60 }),
     };
+    for (const m of [this.mats.ground.water, this.mats.slope.water]) ripple(m, night);
     const pool = new THREE.PlaneGeometry(16, 16).rotateX(-Math.PI / 2);
     this.shapes = {
       tree: bareTree(), conifer: mergeGeometries([[0.17, 0.42, 0.42], [0.135, 0.36, 0.62], [0.09, 0.3, 0.84]].map(([r, h, y]) => new THREE.ConeGeometry(r, h, 8).translate(0, y, 0)))!,
@@ -360,6 +363,12 @@ export class Scenery {
       group.add(mesh);
     }
     group.add(terrain(key, this.relief, this.world.chunkSize, undefined, undefined, undefined, chunk.floor)!);
+    if (chunk.props.boat) {
+      const solid = new Mesher(), lit = new Mesher();
+      boats(chunk.props.boat as Berth[], (x, y) => { const c = chunk.deep?.find(([rings]) => insideRing([x, y], points(rings[0]))); return c ? -drop(c[1]) : this.ground(x, y); }, this.mode === "night", solid, lit);
+      group.add(new THREE.Mesh(solid.geometry(), this.mats.object));
+      if (lit.pos.length) group.add(new THREE.Mesh(lit.geometry(), this.mats.lit));
+    }
     if (chunk.deep) group.add(canals(chunk.deep, { water: this.mats.slope.water, brick: this.mats.brickwall, stone: this.mats.quay, dark: this.mats.under }));
     const parts = new HouseParts(), night = this.mode === "night";
     const block = (a: THREE.Vector3, b: THREE.Vector3) => this.obstacles.addOpen(a.x, -a.z, b.x, -b.z);
@@ -606,6 +615,7 @@ export class Scenery {
   /** Reflections need the renderer; call this once per frame. */
   reflect(dt: number, renderer: THREE.WebGLRenderer) {
     this.festive.time.value += dt;
+    TIDE.value += dt;
     for (const { mirror, own } of this.mirrors) {
       // Wait until the surroundings exist, or the glass would show an empty field.
       if (this.settled) mirror.update(dt, renderer, own);

@@ -1,0 +1,163 @@
+{
+  "id": "amsterdam",
+  "name": "Amsterdam city centre",
+  "shortName": "Amsterdam",
+  "area": {
+    "type": "buurten",
+    "codes": [
+      "BU0363AE02",
+      "BU0363AE04",
+      "BU0363AE03",
+      "BU0363AD05",
+      "BU0363AE05",
+      "BU0363AD07",
+      "BU0363AD04",
+      "BU0363AF08",
+      "BU0363AD06",
+      "BU0363AF05",
+      "BU0363AE01",
+      "BU0363AD03",
+      "BU0363AF02",
+      "BU0363AD08",
+      "BU0363AD02",
+      "BU0363AC02",
+      "BU0363AC03",
+      "BU0363AG03",
+      "BU0363AF06",
+      "BU0363AF09",
+      "BU0363AC01",
+      "BU0363AF03",
+      "BU0363AG02",
+      "BU0363AD01",
+      "BU0363AG01",
+      "BU0363AC04",
+      "BU0363AA06",
+      "BU0363AF07",
+      "BU0363AG04",
+      "BU0363AF01",
+      "BU0363AG06",
+      "BU0363AG05",
+      "BU0363AB05",
+      "BU0363AB07",
+      "BU0363AF04",
+      "BU0363AB10",
+      "BU0363AB03",
+      "BU0363AB11",
+      "BU0363AH01",
+      "BU0363AJ01",
+      "BU0363AH02",
+      "BU0363AB02",
+      "BU0363AH04",
+      "BU0363AB04",
+      "BU0363AB09",
+      "BU0363AH03"
+    ]
+  },
+  "bufferMeters": 40,
+  "cityAdapter": "amsterdam",
+  "landmarks": [
+    {
+      "kind": "name",
+      "name": "Dam Square",
+      "lonlat": [
+        4.8932,
+        52.3731
+      ]
+    },
+    {
+      "kind": "name",
+      "name": "Royal Palace",
+      "osm": "Koninklijk Paleis"
+    },
+    {
+      "kind": "name",
+      "name": "Central Station",
+      "lonlat": [
+        4.9003,
+        52.3789
+      ]
+    },
+    {
+      "kind": "name",
+      "name": "Westerkerk"
+    },
+    {
+      "kind": "name",
+      "name": "Anne Frank House",
+      "osm": "Anne Frank Huis"
+    },
+    {
+      "kind": "name",
+      "name": "Oude Kerk"
+    },
+    {
+      "kind": "name",
+      "name": "Nieuwe Kerk"
+    },
+    {
+      "kind": "name",
+      "name": "De Waag"
+    },
+    {
+      "kind": "name",
+      "name": "Zuiderkerk"
+    },
+    {
+      "kind": "name",
+      "name": "Rembrandt House",
+      "osm": "Rembrandthuis"
+    },
+    {
+      "kind": "name",
+      "name": "Munttoren"
+    },
+    {
+      "kind": "name",
+      "name": "Begijnhof"
+    },
+    {
+      "kind": "name",
+      "name": "Bloemenmarkt"
+    },
+    {
+      "kind": "name",
+      "name": "Magere Brug"
+    },
+    {
+      "kind": "name",
+      "name": "Theater Carré",
+      "osm": "Koninklijk Theater Carré"
+    },
+    {
+      "kind": "name",
+      "name": "Montelbaanstoren"
+    },
+    {
+      "kind": "name",
+      "name": "St Nicholas Basilica",
+      "osm": "Co-kathedrale Basiliek van Sint Nicolaas"
+    },
+    {
+      "kind": "name",
+      "name": "Rembrandtplein"
+    },
+    {
+      "kind": "name",
+      "name": "Leidseplein",
+      "lonlat": [
+        4.8829,
+        52.3641
+      ]
+    },
+    {
+      "kind": "name",
+      "name": "Noorderkerk"
+    },
+    {
+      "kind": "name",
+      "name": "NEMO",
+      "osm": "NEMO Science Museum"
+    }
+  ],
+  "waterLevel": -0.4
+}

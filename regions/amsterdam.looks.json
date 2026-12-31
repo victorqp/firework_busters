@@ -1,0 +1,17 @@
+{
+ "note": "Famous buildings of light stone, which street photos show too dark. Noted by hand.",
+ "styles": {
+  "sandstone": {
+   "wall": "#a9a294",
+   "material": "plaster",
+   "base": "#979082",
+   "baseMaterial": "plaster",
+   "frame": "#e6e0d0",
+   "door": "#3c3128"
+  }
+ },
+ "rows": {},
+ "houses": {
+  "0363100012167579": "sandstone"
+ }
+}

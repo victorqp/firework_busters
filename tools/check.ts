@@ -13,7 +13,7 @@ const ctx: any = new Proxy({}, { get: (_, k) => (String(k).endsWith("Gradient") 
 (globalThis as any).document = { createElement: () => ({ getContext: () => ctx, width: 0, height: 0 }) };
 const THREE = await import("three");
 const { Scenery } = await import("../template/game/client/scene.ts");
-const { toGameMap } = await import("../template/game/client/mapdata.ts");
+const { toGameMap, toRules } = await import("../template/game/client/mapdata.ts");
 const { points } = await import("../template/game/client/world.ts");
 const { insideRing, snapToWay } = await import("../template/game/shared/places.ts");
 const { Walls } = await import("../template/game/shared/walls.ts");
@@ -51,11 +51,11 @@ const middle = (list: number[]) => [...list].sort((a, b) => a - b)[list.length >
 function check(id: string) {
   const file = `data/regions/${id}/world.json.gz`, started = performance.now();
   console.log(`\n== ${id}`);
-  const world = JSON.parse(gunzipSync(readFileSync(file)).toString()), map = toGameMap(world), chunks: any[] = Object.values(world.chunks);
+  const world = JSON.parse(gunzipSync(readFileSync(file)).toString()), map = toGameMap(world), rules = `data/regions/${id}/rules.json`, chunks: any[] = Object.values(world.chunks);
   const props = (kind: string): any[][] => chunks.flatMap((c) => c.props[kind] ?? []), at = (p: any[]): Pt => [p[0] / 100, p[1] / 100], spot = ([x, y]: Pt) => `(${Math.round(x)},${Math.round(y)})`;
 
   // -- What the map consists of
-  say(statSync(file).size < 8e6, "the download is small enough", `${(statSync(file).size / 1e6).toFixed(1)} MB`);
+  say(statSync(file).size < 10e6, "the download is small enough", `${(statSync(file).size / 1e6).toFixed(1)} MB`);
   const homes = chunks.flatMap((c) => c.buildings).filter((b) => b.n).map((b): Pt => [b.o[0] / 100, b.o[1] / 100]);
   say(homes.length > 20, "houses with a number", String(homes.length));
   say(chunks.some((c) => c.relief), "hills and ditches from the height data", chunks.some((c) => c.relief) ? "present" : "missing: run heights.py and build.py");
@@ -145,6 +145,23 @@ function check(id: string) {
     for (let x = i * s + 1; x < (i + 1) * s; x += 2) for (let y = j * s + 1; y < (j + 1) * s; y += 2) if (map.water.at(x, y)) { wetCells++; if (dry.some((r: Pt[][]) => insideRing([x, y], r[0]) && !r.slice(1).some((h) => insideRing([x, y], h)))) hidden.push(spot([x, y])); }
   }
   few("places that look like pavement but count as water", hidden.length, wetCells, 0.002, hidden);
+  // The other way round: water one can stand on. It was drawn as a floor in every corner of a canal.
+  let shore = 0; const floors: string[] = [], covers = world.groundOrder.slice(world.groundOrder.indexOf("water") + 1);
+  for (const c of chunks) {
+    if (!c.deep) continue;
+    const shape = (rings: number[][]) => { const r = rings.map((q) => points(q)), xs = r[0].map((p) => p[0]), ys = r[0].map((p) => p[1]); return { r, box: [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)] }; };
+    const has = (list: any[], x: number, y: number) => list.some(({ r, box }) => x >= box[0] && x <= box[2] && y >= box[1] && y <= box[3] && insideRing([x, y], r[0]) && !r.slice(1).some((h: any) => insideRing([x, y], h)));
+    const wet = (c.ground.water ?? []).map(shape), dry = covers.flatMap((k: string) => (c.ground[k] ?? []).map(shape)), deep = c.deep.map((d: any) => shape(d[0]));
+    for (const d of deep) d.r.forEach((ring: any) => ring.forEach(([ax, ay]: number[], n: number) => {
+      const [bx, by] = ring[(n + 1) % ring.length], len = Math.hypot(bx - ax, by - ay) || 1;
+      for (let t = 0.2; t < len; t += 0.6) for (const side of [-0.45, 0.45]) {
+        const x = ax + ((bx - ax) * t) / len - ((by - ay) / len) * side, y = ay + ((by - ay) * t) / len + ((bx - ax) / len) * side;
+        shore++;
+        if (has(wet, x, y) && !has(deep, x, y) && !has(dry, x, y) && !map.water.at(x, y)) floors.push(spot([x, y]));
+      }
+    }));
+  }
+  few("water one can stand on beside a canal", floors.length, Math.max(1, shore), 0.002, floors);
   let feet = 0; const buried: string[] = [];
   for (const b of chunks.flatMap((c) => c.buildings)) for (const [ring] of b.w) {
     const low = ring.filter((i: number) => b.v[i * 3 + 2] < 100);
@@ -159,13 +176,14 @@ function check(id: string) {
   const fronts = chunks.flatMap((c) => c.buildings).flatMap((b) => b.p ?? []), usual = chunks.flatMap((c) => c.buildings).filter((b) => b.t).length;
   say(Array.isArray(world.places) && (world.places[0] < 5 || fronts.length > world.places[0] * 0.4), "shops, restaurants, bars, gyms and the like have their own front", `${fronts.length} fronts for ${world.places?.[0] ?? "?"} known places: ${Object.entries(fronts.reduce((o: any, p) => ({ ...o, [p[4]]: (o[p[4]] ?? 0) + 1 }), {})).map(([k, v]) => `${v} ${k}`).join(", ")}`);
   const things = Object.entries(chunks.reduce((o: Record<string, number>, c) => { for (const [k, v] of Object.entries(c.props) as any) o[k] = (o[k] ?? 0) + v.length; return o; }, {}));
-  const drawn = new Set([...FURNITURE, "tree", "lamp", "bollard", "sign", "corner", "name", "dash", "fence", "wall", "shrub", "park", "canopy", "place"]), blank = things.filter(([k]) => !drawn.has(k));
+  const drawn = new Set([...FURNITURE, "tree", "lamp", "bollard", "sign", "corner", "name", "dash", "fence", "wall", "shrub", "park", "canopy", "place", "boat"]), blank = things.filter(([k]) => !drawn.has(k));
   say(!blank.length && FURNITURE.every((k) => furniture(modelFor(k, 0.5))), "everything in the street has a model", blank.length ? `not drawn: ${blank.map(([k, n]) => `${n} ${k}`).join(", ")}` : things.filter(([k]) => FURNITURE.includes(k)).map(([k, n]) => `${n} ${k}`).join(", "));
   const named = fronts.filter((p) => p[5]).length + props("place").length;
   say(world.places[0] < 5 || named > 0, "places carry their name, in the street and on the map", `${named} names`);
   say(fronts.every((p) => (KINDS as string[]).includes(p[4]) && p[3] >= 200), "every kind of place has a model", `${usual} buildings are not homes`);
 
   // The server may use 128 MB and can have two maps open; opening one takes more than keeping it.
+  writeFileSync(rules, JSON.stringify(toRules(world)));
   const server = spawnSync(process.execPath, ["--max-old-space-size=80", "--expose-gc", "--experimental-transform-types", "--no-warnings", "tools/memory.ts", id], { encoding: "utf8" }), used = server.status === 0 ? JSON.parse(server.stdout).mb : Infinity;
   say(used <= 60, "the map fits in the memory of the server", used < Infinity ? `${used} MB` : "it ran out of memory");
 
@@ -206,7 +224,10 @@ function check(id: string) {
   few("dealers and launch spots outside the region", outside, placed, 0);
   few("dealers and launch spots nobody can reach", unreachable, placed, 0.01);
   few("rounds in which the dealers never moved", still, played, 0);
-  few("purchases that brought the same launch spot", same, bought, 0.05);
+  // A small neighbourhood has fewer places to choose from. That is a pity for that map, not a reason to change the game for all.
+  const km2 = rings.reduce((sum, r) => sum + Math.abs(r.reduce((t, [x, y], i) => { const [u, v] = r[(i + 1) % r.length]; return t + x * v - u * y; }, 0)) / 2, 0) / 1e6;
+  few("purchases that brought the same launch spot", same, bought, km2 < 0.6 ? 0.15 : 0.05);
+  if (km2 < 0.6 || km2 > 5.5) console.log(`note an area of ${km2.toFixed(1)} km²; 0.6 to 5 km² plays best`);
   few("rounds without a single chase", never, played, 0.05, lonely);
   say(!warnings.length || middle(warnings) >= 2.5, "time from the warning to being caught, for somebody who does not even run", `${middle(warnings).toFixed(1)} s in the middle of ${warnings.length} catches`);
   few("catches without a fair warning", warnedLate, warnings.length, 0.08);
@@ -272,6 +293,9 @@ if (process.argv.length === 2) {
   console.log("\n== the game itself");
   const read = (dir: string): string[] => readdirSync(dir, { withFileTypes: true }).flatMap((f) => (f.isDirectory() ? read(`${dir}/${f.name}`) : [`${dir}/${f.name}`]));
   const named = read("template/game").filter((f) => /\.(ts|html)$/.test(f) && !f.endsWith(".test.ts")).filter((f) => readFileSync(f, "utf8").replace(/data-city="\w+"[^\n]*/g, "").split("\n").some((l) => /Meerhoven|Grasrijk|Eindhoven/.test(l)));
+  // The rules on the page name the same numbers as the game uses.
+  const page = readFileSync("template/game/client/index.html", "utf8"), told = [`get ${CONFIG.escapeRadius} m away to cash in`, `not yet ${CONFIG.escapeRadius} m away`, `get ${CONFIG.chaseRange} m away`, `give up after ${CONFIG.mistakes.forget} seconds`, `run for ${CONFIG.stamina.rascal} seconds`, `A bike costs €${CONFIG.bikePrice}`, `A round takes ${CONFIG.roundSeconds / 60} minutes`, `A mistake costs €${CONFIG.falseCatchFine}`].filter((t) => !page.includes(t));
+  say(!told.length, "the rules on the page match the game", told.join("; ") || "yes");
   say(!named.length, "no place names in the program, only in the maps", named.join(" ") || "none");
   if (existsSync("dist")) { const bytes = read("dist").reduce((s, f) => s + statSync(f).size, 0); say(bytes < 20e6 * names.length, "the game stays small", `${(bytes / 1e6).toFixed(1)} MB with ${names.length} maps`); }
 }

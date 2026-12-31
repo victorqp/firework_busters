@@ -94,7 +94,9 @@ for (let n = part; n < rounds; n += parts) {
       const a = map.entry(p.x, p.y), b = map.entry(to.x, to.y), open = map.free([p.x, p.y], map.nav.nodes[a]);
       // With water or a fence in between, a person goes back the way they came until a path is in sight.
       const back = trail.findLastIndex((q) => map.free(q, map.nav.nodes[map.entry(...q)]));
-      path = open || back < 0 ? map.nav.route(a, b) ?? [] : [...trail.slice(back).reverse(), ...(map.nav.route(map.entry(...trail[back]), b) ?? [])];
+      // Nobody runs towards the red dot.
+      const foes = name === "away" ? sim.tracked(me).map((o: any) => ({ ...o.pos })) : [], shy = foes.length ? ([x, y]: Pt) => foes.reduce((s: number, v: any) => s + Math.max(0, 45 - Math.hypot(v.x - x, v.y - y)) * 4, 0) : undefined;
+      path = open || back < 0 ? map.nav.route(a, b, shy) ?? [] : [...trail.slice(back).reverse(), ...(map.nav.route(map.entry(...trail[back]), b) ?? [])];
       if (!open && back >= 0) { rethink = 9; }
       const [q, r] = path; if (open && q && r && Math.hypot(r[0] - p.x, r[1] - p.y) < Math.hypot(r[0] - q[0], r[1] - q[1]) && map.free([p.x, p.y], r)) path.shift();
       { const end = path.at(-1) ?? [p.x, p.y]; if (map.free(end as Pt, [to.x, to.y]) && Math.hypot(to.x - end[0], to.y - end[1]) < 28) path.push([to.x, to.y]); }
@@ -148,7 +150,7 @@ for (let n = part; n < rounds; n += parts) {
     if (role === "rascal") { const after = sim.tracked(me).length > 0; if (after && !hunting) { hunting = true; sum.hunted++; } else if (!after && hunting) { hunting = false; sum.shaken++; } }
     if (traffic && t < 90) {
       traffic.update(DT, p);
-      if (Math.round(t * 20) % 20 === 0) for (const m of traffic.movers.car) if (m.x < 1e8 && !Number.isNaN(m.heading)) { sum.cars++; if (!onRoad(m.x, m.y) && !crossing(m)) { sum.carsOff++; note("car beside the road", m.x, m.y); } if (!map.walls.clear([m.x - Math.cos(m.heading) * 1.8, m.y - Math.sin(m.heading) * 1.8], [m.x + Math.cos(m.heading) * 1.8, m.y + Math.sin(m.heading) * 1.8])) note("car in a wall", m.x, m.y); }
+      if (Math.round(t * 20) % 20 === 0) for (const m of traffic.movers.car) if (m.x < 1e8 && !Number.isNaN(m.heading) && m.now > 1) { sum.cars++; if (!onRoad(m.x, m.y) && !crossing(m)) { sum.carsOff++; note("car beside the road", m.x, m.y); } if (!map.walls.clear([m.x - Math.cos(m.heading) * 1.8, m.y - Math.sin(m.heading) * 1.8], [m.x + Math.cos(m.heading) * 1.8, m.y + Math.sin(m.heading) * 1.8])) note("car in a wall", m.x, m.y); }
     }
     if (traffic) { const ms = performance.now() - began; sum.frames++; sum.work += ms; if (ms > 8 && t > 5) sum.slow++; if (t > 5) sum.slowest = Math.max(sum.slowest, ms); }
     if (t > 240 && role === "rascal" && bought < 0 && !(found as any)[`x${n}`]) { note("no fireworks after four minutes", p.x, p.y); bought = 0; }

@@ -17,7 +17,7 @@ from collections import defaultdict
 from pathlib import Path
 
 from pyproj import Transformer
-from shapely import STRtree, make_valid, set_precision
+from shapely import STRtree, clip_by_rect, make_valid, set_precision
 from shapely.geometry import LineString, Point, Polygon, box, shape
 from shapely.ops import transform, unary_union
 from shapely.prepared import prep
@@ -125,7 +125,11 @@ class Builder:
         minx, miny, maxx, maxy = self.area.bounds
         edges = prep(self.area.boundary)
         dry = [g for kind in ("paving", "asphalt", "brickroad", "parking", "footway", "cycleway", "busway", "yard") for g in by_class[kind]]
+        planks = self.crossings(by_class["water"], dry)
+        by_class["paving"] += planks
+        dry += planks
         dry_tree = STRtree(dry)
+        # Only where a path really crosses the water can one stand over it, and there the bridge is drawn as well.
         for kind, geoms in [(k, g) for k, g in by_class.items() if g]:
             tree = STRtree(geoms)
             for cx in range(int((minx - self.origin[0]) // CHUNK), int((maxx - self.origin[0]) // CHUNK) + 1):
@@ -143,10 +147,49 @@ class Builder:
                     if rings:
                         self.chunks[f"{cx},{cy}"]["ground"][kind] = rings
                     if kind == "water":
-                        # One steps over a narrow ditch; only wider water stops people.
-                        wide = part.buffer(-1.3).buffer(1.4).intersection(part)
+                        wide = self.wide_part(tree, geoms, dry_tree, dry, x, y).intersection(part)
                         self.wide.append(wide)
                         self.chunks[f"{cx},{cy}"]["wide"] = [[self.flat(r.coords[:-1]) for r in (p.exterior, *p.interiors)] for p in polygons(wide)]
+
+    def crossings(self, water, dry):
+        """Decks for paths over water where the map shows no bridge."""
+        water, out = [w for w in water if w.area > 8], []
+        if not water:
+            return out
+        wet, land = STRtree(water), STRtree(dry)
+        for e in self.load("osm")["elements"]:
+            tags = e.get("tags") or {}
+            if e["type"] != "way" or "highway" not in tags or tags.get("area") == "yes" or tags.get("tunnel") not in (None, "no") or tags["highway"] in ("construction", "proposed", "platform"):
+                continue
+            line = LineString([self.to_rd.transform(p["lon"], p["lat"]) for p in e["geometry"]])
+            hit = [water[i] for i in wet.query(line, predicate="intersects")]
+            if not hit:
+                continue
+            over = line.intersection(unary_union(hit)).difference(unary_union([dry[i] for i in land.query(line, predicate="intersects")]))
+            for part in getattr(over, "geoms", [over]):
+                if part.geom_type == "LineString" and part.length > .4:
+                    out.append(part.buffer(1.7 if tags["highway"] in ("footway", "path", "steps", "cycleway", "pedestrian") else 3, cap_style="square"))
+        print(f"bridges added where a path crosses water: {len(out)}")
+        return out
+
+    @staticmethod
+    def wide_part(tree, geoms, dry_tree, dry, x, y):
+        """Water that stops people. One steps over a narrow ditch in the grass, but not into a channel between walls. The
+        corners belong to the water too: measured by width alone they would be left over, as floor that looks like water."""
+        cell = box(x - 8, y - 8, x + CHUNK + 8, y + CHUNK + 8)  # beyond the edge, or every border of a square would be such a corner
+        water = unary_union([geoms[i].intersection(cell) for i in tree.query(cell, predicate="intersects")])
+        if water.is_empty:
+            return water
+        around = water.buffer(1, quad_segs=2).intersection(cell)  # what lies farther away does not matter, and there is a lot of it
+        hard = unary_union([make_valid(clip_by_rect(dry[i], *cell.bounds)).intersection(around) for i in dry_tree.query(around, predicate="intersects")])
+        water = water.difference(hard.buffer(.05, quad_segs=2))
+        open_water = water.buffer(-1.3).buffer(1.4).intersection(water)
+        rest, near_hard = [], hard.buffer(.4, quad_segs=2)
+        for p in polygons(water.difference(open_water)):
+            narrow = p.buffer(-.35).is_empty
+            if p.area < 5 and p.distance(open_water) < .05 or not narrow and p.boundary.intersection(near_hard).length > p.length * .4:
+                rest.append(p.buffer(.02))
+        return unary_union([open_water, *rest])
 
     def buildings(self):
         count = 0
@@ -324,7 +367,8 @@ class Builder:
         for e in self.load("osm")["elements"] + (self.load("osm_places") or {"elements": []})["elements"]:
             tags = e.get("tags") or {}
             kind = self.category(tags)
-            if not kind or tags.get("disused") or "highway" in tags:
+            church = tags.get("building") in ("church", "cathedral", "chapel")  # also when it is only a sight by now
+            if not (kind or church) or tags.get("disused") or "highway" in tags:
                 continue
             if e["type"] == "node":
                 spot = Point(self.to_rd.transform(e["lon"], e["lat"]))
@@ -335,9 +379,11 @@ class Builder:
             else:
                 continue
             # A church stays one when it became a theatre, and when somebody lives in a corner of it.
-            built = tags.get("building") in ("church", "cathedral", "chapel") or re.search(r"kerk$", tags.get("name", ""), re.I) and kind == "culture"
+            built = church or re.search(r"kerk$", tags.get("name", ""), re.I) and kind == "culture"
             if tags.get("religion", "christian") == "christian" and (built or tags.get("amenity") == "place_of_worship"):
                 churches.append((spot, 3 if built else 0))
+            if not kind:
+                continue
             if self.inside.contains(spot) and not any(spot.distance(q) < 6 and (n == tags.get("name", "") or k == kind) for q, k, n in found):
                 found.append((spot, kind, tags.get("name", "")))
         self.known_places = len(found)
@@ -652,7 +698,7 @@ class Builder:
                         top = self.heights.above(c.x, c.y, 1.5) if self.heights else 0
                         self.chunks[self.key(c.x, c.y)]["props"]["canopy"].append([self.flat(p.exterior.coords[:-1]), round(min(max(top if top == top else 0, 2.5), 6) * 100)])
         # What a city lists on top of the national map; `object` leaves out what stands there already.
-        for name, kind in {"banken": "bench", "fietsenrekken": "bikerack", }.items():
+        for name, kind in {"banken": "bench", "fietsenrekken": "bikerack", "afvalbakken": "bin"}.items():
             for r in self.load(f"city_things_{name}"):
                 self.object(kind, *self.to_rd.transform(r["geo_point_2d"]["lon"], r["geo_point_2d"]["lat"]))
         lamps = [Point(p[0] / 100 + self.origin[0], p[1] / 100 + self.origin[1]) for c in self.chunks.values() for p in c["props"].get("lamp", [])]
@@ -1006,6 +1052,29 @@ class Builder:
                         count += 1
         print(f"canals: {len(quays)} pieces of water between quays")
 
+    def boats(self):
+        """Houseboats, at the berths of the address register: "boat" is x, y, direction, length and width."""
+        water, n = STRtree(self.wide), 0
+        for f in self.load("bag_ligplaats") or []:
+            berth = make_valid(shape(f["geometry"]))
+            if berth.area < 12 or not self.inside.contains(berth.centroid):
+                continue
+            (ax, ay), (bx, by), (cx, cy), *_ = berth.minimum_rotated_rectangle.exterior.coords
+            one, two = math.dist((ax, ay), (bx, by)), math.dist((bx, by), (cx, cy))
+            long, wide, way = (one, two, math.atan2(by - ay, bx - ax)) if one >= two else (two, one, math.atan2(cy - by, cx - bx))
+            long, wide, c = min(long * .95, 32), min(wide * .92, 6), berth.minimum_rotated_rectangle.centroid
+            if long < 5 or wide < 2:
+                continue
+            ux, uy = math.cos(way), math.sin(way)
+            hull = Polygon([(c.x + ux * l * long / 2 - uy * w * wide / 2, c.y + uy * l * long / 2 + ux * w * wide / 2) for l, w in ((-1, -1), (1, -1), (1, 1), (-1, 1))])
+            around = [self.wide[i] for i in water.query(hull, predicate="intersects")]
+            # On land, or under a bridge: the register and the map do not always agree.
+            if not around or hull.intersection(unary_union(around)).area < hull.area * .9:
+                continue
+            self.chunks[self.key(c.x, c.y)]["props"]["boat"].append([round((c.x - self.origin[0]) * 100), round((c.y - self.origin[1]) * 100), round(math.degrees(way)), round(long * 100), round(wide * 100)])
+            n += 1
+        print(f"houseboats: {n}")
+
     def floors(self):
         """Level ground of squares with canals, exact to the quay: without the canals and without the slopes."""
         n = CHUNK // 2 + 1
@@ -1058,9 +1127,15 @@ class Builder:
             i, j = int(self.heights.y1 - p.y), int(p.x - self.heights.x0)
             v = self.heights.dtm[max(0, i - 3):i + 4, max(0, j - 3):j + 4]
             high += [int(q) for q in v.ravel() if q != -32768]
-        if len(low) < 8 or len(high) < 8:
-            return 1.0
-        return min(2.4, max(.6, (float(np.median(high)) - float(np.percentile(low, 20))) / 100))
+        if len(high) < 8:
+            return 1.1
+        street = float(np.median(high)) / 100
+        # Water hardly returns the laser, and what does come back is boats and bridges. The level that the water board keeps is exact.
+        known = self.cfg.get("waterLevel")
+        if known is not None and .4 <= street - known <= 3:
+            return street - known
+        seen = street - float(np.percentile(low, 5)) / 100 if len(low) >= 8 else 0
+        return min(2.6, seen) if seen > .7 else 1.1
 
     def slopes(self, decks):
         """Ground that is not level with the streets, per chunk: one height per 2 m in steps of 5 cm; 1000 + n is a run of n zeros."""
@@ -1126,6 +1201,7 @@ class Builder:
         self.props()
         self.fences()
         self.canals()
+        self.boats()
         self.slopes(decks)
         self.floors()
         self.cycle_lines()

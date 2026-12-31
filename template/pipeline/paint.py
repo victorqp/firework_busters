@@ -94,6 +94,26 @@ def styles(buildings, outlines, path):
     return out, book["styles"]
 
 
+BRICKS = [(1, .62, .54), (1, .70, .60), (1, .78, .67), (1, .80, .70), (1, .86, .73)]  # red, red-brown, brown, grey-brown, yellowish
+
+
+def aged(colour, x, y, year):
+    """The brick of an old house without the light it was photographed in. Narrow streets are lit by the blue sky and by
+    trees, and half an old town came out blue, purple or olive; brick of before 1950 never is. Light walls are plaster or
+    paint, which may have any colour."""
+    r, g, b = c = np.asarray(colour, float)
+    if year >= 1950 or c.max() > 175:
+        return colour
+    off = max(0, b / max(r, 1) - .82, g / max(r, 1) - .92)
+    if not off:
+        return colour
+    # Houses built together share a brick.
+    brick = np.array(BRICKS[(year * 7 + int(x // 18) * 3 + int(y // 18) * 5) % len(BRICKS)])
+    light = c @ (.3, .59, .11)
+    clean = np.clip(brick * light * 1.06 / (brick @ (.3, .59, .11)), 0, 255)
+    return c + (clean - c) * min(1, .55 + off * 3)
+
+
 def paint(buildings, outlines, raw):
     """buildings: id -> (x, y, year, height); outlines: id -> points. Returns id -> (wall, base, roof, flat roof, source)."""
     def read(name):
@@ -145,6 +165,8 @@ def paint(buildings, outlines, raw):
                     if shed or (abs(buildings[n][2] - year) <= 1 and abs(buildings[n][3] - height) < 1.6)]
             d, n = min(near, default=(1e9, None))
             found = (walls[n][0], walls[n][0], "shed" if shed else "similar house") if d < (40 if shed else 110) else (None, None, "guess")
+        if found[0] is not None:
+            found = (aged(found[0], x, y, year), aged(found[1], x, y, year), found[2])
         roof = roofs.get(k, {})
         out[k] = (found[0], found[1], roof.get("slope") or roof.get("flat"), roof.get("flat") or roof.get("slope"), found[2])
     return out

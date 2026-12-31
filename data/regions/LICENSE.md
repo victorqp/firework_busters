@@ -11,11 +11,12 @@ The MIT licence of this repository covers the **code**. The files in this folder
 | Roof colours | Luchtfoto RGB, Beeldmateriaal Nederland via PDOK | CC BY 4.0 |
 | Ground, water, gardens and street furniture | BGT, Kadaster via PDOK | CC0 1.0 |
 | Slopes, and heights of walls and fences | AHN via PDOK | CC0 1.0 |
-| House numbers and streets | BAG, Kadaster via PDOK | Public domain |
+| House numbers, streets and berths of houseboats | BAG, Kadaster via PDOK | Public domain |
 | Neighbourhood borders | CBS Wijken en Buurten via PDOK | CC BY 4.0 |
 | Trees, hedges and shrubs (Eindhoven) | Gemeente Eindhoven | Public domain |
 | Traffic signs (Eindhoven) | NDW via Gemeente Eindhoven | CC BY 4.0 |
 | Trees, hedges and planting (Delft) | Gemeente Delft | CC BY 4.0 |
+| Trees, hedges, planting and litter bins (Amsterdam) | Gemeente Amsterdam | CC0 1.0 |
 | Benches, bicycle stands and lamp posts (The Hague) | Gemeente Den Haag | CC0 1.0 |
 
 All sources were changed: selected, simplified, combined and rounded to centimetres.

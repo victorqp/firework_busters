@@ -6,11 +6,14 @@ const UP = new THREE.Vector3(0, 1, 0);
 /** Water between quays: [rings, depth in cm, per edge 0 quay, 1 side of a bridge, 2 border of the map square]. */
 export type Canal = [number[][], number, number[]];
 
+/** Metres from the street down to the water. Some quays are lower than this, but then a canal looks like part of the road. */
+export const drop = (cm: number) => Math.max(0.85, cm / 100);
+
 /** Sunken water with brick quay walls, a stone rim, and arches where a bridge crosses. */
 export function canals(list: Canal[], mats: { water: THREE.Material; brick: THREE.Material; stone: THREE.Material; dark: THREE.Material }) {
   const water = new Mesher(), brick = new Mesher(), stone = new Mesher(), dark = new Mesher(), group = new THREE.Group();
   for (const [flat, cm, sides] of list) {
-    const depth = cm / 100, rings = flat.map((r) => points(r)), v = (x: number, y: number, h: number) => new THREE.Vector3(x, h, -y);
+    const depth = drop(cm), rings = flat.map((r) => points(r)), v = (x: number, y: number, h: number) => new THREE.Vector3(x, h, -y);
     triangulate(rings.map((r) => r.map(([x, y]) => v(x, y, -depth))), UP, (a, b, c) => water.tri(a, b, c, UP, (p) => [p.x, p.z]));
     let k = 0;
     for (const ring of rings) {

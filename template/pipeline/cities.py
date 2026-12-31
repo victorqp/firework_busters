@@ -53,4 +53,33 @@ def the_hague(bbox_ll):
     return out
 
 
-ADAPTERS = {"delft": delft, "the-hague": the_hague}
+def amsterdam(bbox_ll):
+    """Trees with their height, hedges, planting and litter bins, all CC0 1.0."""
+    w, s, e, n = bbox_ll
+
+    def layer(dataset, name):
+        out, step = [], 2000
+        while True:
+            rows = get(f"https://api.data.amsterdam.nl/v1/wfs/{dataset}?" + urllib.parse.urlencode({
+                "service": "WFS", "version": "2.0.0", "request": "GetFeature", "typeNames": name, "outputFormat": "geojson", "srsName": "EPSG:4326",
+                "count": step, "startIndex": len(out), "bbox": f"{s},{w},{n},{e},urn:ogc:def:crs:EPSG::4326"}))["features"]
+            out += rows
+            if len(rows) < step:
+                return [(f["properties"], f["geometry"]) for f in out if f.get("geometry")]
+
+    trees = []
+    for p, g in layer("bomen", "stamgegevens"):
+        height = p.get("boomhoogteklasse_actueel") or ""
+        if p.get("type_object") != "Stobbe" and "vellen" not in height:  # a stump, or about to be felled
+            trees.append({"geo_shape": {"geometry": g}, "hoogte": "" if "Niet" in height else height, "boomsoort": p.get("soortnaam") or ""})
+    green, kinds = [], {"Heesters": "Bloeiheesters", "Bosplantsoen": "Bosplantsoen", "Planten": "Vaste planten extensief"}
+    for p, g in layer("objectenopenbareruimte", "groenobjecten"):
+        if p.get("type_object") == "Haag":
+            green.append({"geo_shape": {"geometry": g}, "categorie": "Haag", "streef_hoogte": round((p.get("hoogte") or 1) * 100)})
+        elif p.get("type_object") in kinds:
+            green.append({"geo_shape": {"geometry": g}, "categorie": kinds[p["type_object"]]})
+    bins = [{"geo_point_2d": {"lon": g["coordinates"][0], "lat": g["coordinates"][1]}} for p, g in layer("objectenopenbareruimte", "afvalbakken") if str(p.get("actief")) != "0"]
+    return {"city_bomen": trees, "city_openbaar-groen0": green, "city_things_afvalbakken": bins}
+
+
+ADAPTERS = {"delft": delft, "the-hague": the_hague, "amsterdam": amsterdam}

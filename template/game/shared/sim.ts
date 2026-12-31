@@ -11,7 +11,7 @@ import { Water } from "./water.ts";
 export interface GameMap { nav: Network; /** Crossings where dealers, launch spots and players may be placed. */ open: Set<number>; walls: Walls; surface: Surface; water: Water;
   /** Whether somebody can walk in a straight line over open ground, so not through a fence, a hedge or water. */
   free: (from: Pt, to: Pt) => boolean;
-  /** The crossing to walk to first from anywhere: the closest that is not behind a house or a fence. */
+  /** The crossing to walk to first from anywhere: the closest that is not behind a house, a fence or a canal. */
   entry: (x: number, y: number) => number }
 
 interface Brain {
@@ -19,6 +19,8 @@ interface Brain {
   path: Pt[]; think: number; until: number; cool: number; target: string | null; seen: Vec | null; noticed: number; run: boolean;
   /** In a chase after a player: seconds since that player was last in view, and how long to stand and look around. */
   hidden?: number; look?: number;
+  /** Seconds this chaser can still run; below zero they are panting. */
+  breath?: number;
 }
 export interface Actor extends Player {
   name: string; bot: boolean; z: number; yaw: number;
@@ -64,9 +66,7 @@ export function gameMap(ways: { kind: string; line: Pt[] }[], walls: Iterable<nu
   const within = (p: Pt) => !area.length || area.some((r) => insideRing(p, r)), inside = (n: number) => within(nav.nodes[n]);
   const closed = new Walls();
   for (const [ax, ay, bx, by] of barriers) closed.add(ax, ay, bx, by);
-  const lines = new Walls();
-  for (const { line } of ways) for (let i = 0; i + 1 < line.length; i++) lines.add(...line[i], ...line[i + 1]);
-  const wet = new Water(water, lines);
+  const wet = new Water(water);
   surface.wet = (x, y) => wet.at(x, y);
   const free = (from: Pt, to: Pt) => within(to) && blocks.clear(from, to) && closed.clear(from, to) && wet.clear(from, to);
   const open = new Set([...nav.mainland()].filter(inside)), cells = new Map<string, number[]>();
@@ -75,7 +75,7 @@ export function gameMap(ways: { kind: string; line: Pt[] }[], walls: Iterable<nu
     const i = Math.floor(x / 30), j = Math.floor(y / 30), close: [number, number][] = [];
     for (let a = i - 2; a <= i + 2; a++) for (let b = j - 2; b <= j + 2; b++) for (const n of cells.get(`${a},${b}`) ?? []) close.push([Math.hypot(nav.nodes[n][0] - x, nav.nodes[n][1] - y), n]);
     close.sort((p, q) => p[0] - q[0]);
-    return (close.slice(0, 24).find(([d, n]) => d < 1 || (blocks.clear([x, y], nav.nodes[n]) && closed.clear([x, y], nav.nodes[n]))) ?? close[0])?.[1] ?? nav.nearest(x, y, open);
+    return (close.slice(0, 24).find(([d, n]) => d < 1 || (blocks.clear([x, y], nav.nodes[n]) && closed.clear([x, y], nav.nodes[n]) && wet.clear([x, y], nav.nodes[n]))) ?? close[0])?.[1] ?? nav.nearest(x, y, open);
   };
   return { nav, entry, open, walls: blocks, surface, free, water: wet };
 }
@@ -455,9 +455,14 @@ export class Sim {
     }
     if (b.goal === "light") { a.speed = 0; return; }
     const target = b.goal === "chase" && b.target ? this.actor(b.target) : null;
-    if (target && !target.bot) { if (this.puzzled(a, b, target, dt)) return; } else b.hidden = b.look = 0;
-    const { least, most } = CONFIG.mistakes.pace, own = least + (most - least) * ((a.name.length * 7 + a.name.charCodeAt(0)) % 10) / 9;
-    const speed = b.run ? Math.min(this.topSpeed(a), CONFIG.runSpeed * (a.role !== "patrol" ? 0.95 : target && !target.bot ? own : 0.97)) : CONFIG.walkSpeed * (0.9 + (a.name.length % 5) * 0.06);
+    const { pace: { least, most }, breath, puff } = CONFIG.mistakes, fresh = () => breath.least + this.random() * (breath.most - breath.least);
+    if (target && !target.bot) {
+      if (this.puzzled(a, b, target, dt)) return;
+      b.breath = (b.breath ?? fresh()) - dt;
+      if (b.breath < -puff) b.breath = fresh();
+    } else { b.hidden = b.look = 0; b.breath = undefined; }
+    const own = least + (most - least) * ((a.name.length * 7 + a.name.charCodeAt(0)) % 10) / 9;
+    const speed = b.run ? Math.min(this.topSpeed(a), CONFIG.runSpeed * (a.role !== "patrol" ? 0.95 : target && !target.bot ? ((b.breath ?? 0) < 0 ? CONFIG.tiredSpeed / CONFIG.runSpeed : own) : 0.97)) : CONFIG.walkSpeed * (0.9 + (a.name.length % 5) * 0.06);
     if (target && b.seen && dist(a.pos, target.pos) < 25 && this.map.walls.clear([a.pos.x, a.pos.y], [target.pos.x, target.pos.y]) && this.map.water.clear([a.pos.x, a.pos.y], [target.pos.x, target.pos.y])) {
       this.step(a, target.pos, speed, dt);
       if (b.cool <= 0 && dist(a.pos, target.pos) <= CONFIG.catchRange && Math.abs(a.z - target.z) < 1.5) { b.cool = 1.2; this.catch(a.id); }
@@ -470,7 +475,12 @@ export class Sim {
   /** What a chaser does who has lost sight of a player: look around, and perhaps run the wrong way. True while standing still. */
   private puzzled(a: Actor, b: Brain, target: Actor, dt: number): boolean {
     const { look, wrongWay, forget } = CONFIG.mistakes;
-    if (dist(a.pos, target.pos) < CONFIG.recognise.running && this.inView(a, target)) { b.hidden = b.look = 0; return false; }
+    if (dist(a.pos, target.pos) < CONFIG.recognise.running && this.inView(a, target)) {
+      b.hidden = b.look = 0;
+      // Nobody gives up on somebody who is running right in front of them.
+      if (guilty(target) && target.grace <= 0) { b.until = Math.max(b.until, 1); b.seen = { ...target.pos }; if (!b.path.length) this.go(a, target.pos); }
+      return false;
+    }
     if (!b.hidden) {
       b.look = look.least + this.random() * (look.most - look.least);
       if (this.random() < wrongWay) { const at = b.seen ?? a.pos; b.path = []; this.wander(a, at, 45); }
@@ -558,6 +568,11 @@ export class Sim {
   private patrol(a: Actor, b: Brain) {
     const suspects = this.state.actors.filter((o) => this.suspects(a, o)).sort((p, q) => dist(p.pos, a.pos) - dist(q.pos, a.pos));
     if (suspects.length) {
+      // A player gets their head start as well when this bot was after somebody else.
+      if (b.goal === "chase" && !suspects[0].bot && b.target !== suspects[0].id) {
+        const now = b.target ? this.actor(b.target) : null;
+        if (now && suspects.includes(now)) suspects.unshift(now); else { this.shout(a, b, suspects[0]); return; }
+      }
       // It takes a moment to react.
       if (b.goal !== "chase") {
         const first = suspects[0];

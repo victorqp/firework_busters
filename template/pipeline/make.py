@@ -24,7 +24,7 @@ def step(name, region):
 
 
 def main():
-    if len(sys.argv) != 2 or not Path(sys.argv[1]).exists():
+    if len(sys.argv) < 2 or not Path(sys.argv[1]).exists():
         raise SystemExit(__doc__)
     region = sys.argv[1]
     json.loads(Path(region).read_text())
@@ -34,7 +34,6 @@ def main():
     step("fetch", region)
     step("heights", region)
     step("build", region)  # the next steps need the shapes
-    step("commons", region)
     if photos:
         for name in ("mapillary", "facades", "looks"):
             step(name, region)
@@ -42,6 +41,9 @@ def main():
         print("\nNo MAPILLARY_TOKEN: wall colours are guessed from the age of the buildings.")
     step("roofs", region)
     step("build", region)
+    # A list of free photos to compare with. It is not needed for the map and takes long in a city, so it can be skipped.
+    if "--photos" in sys.argv:
+        step("commons", region)
     print("\n== check", flush=True)
     npm = shutil.which("npm")
     if not npm:

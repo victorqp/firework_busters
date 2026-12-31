@@ -20,7 +20,7 @@ export const CONFIG = {
   maxPerRole: 15,
   /** One player per role for every this many square metres of active zone. */
   zoneAreaPerPlayer: 50_000,
-  startMoney: 50,
+  startMoney: 60,
   /** A brisk walk; passers-by keep the same pace, or walking would not be a disguise. */
   walkSpeed: 2.9,
   runSpeed: 7.8,
@@ -49,9 +49,9 @@ export const CONFIG = {
   /**
    * Bots that chase a player are only human. Out of sight they stop to look around for a moment (seconds), sometimes
    * take the wrong turn (chance), and give up when they have not seen the player for `forget` seconds. Each of them
-   * runs at its own share of full speed.
+   * runs at its own share of full speed, and after a while (`breath`) needs `puff` seconds to catch their breath.
    */
-  mistakes: { look: { least: 0.5, most: 1.6 }, wrongWay: 0.45, forget: 5, pace: { least: 0.85, most: 0.95 } },
+  mistakes: { look: { least: 0.5, most: 1.6 }, wrongWay: 0.4, forget: 6, pace: { least: 0.87, most: 0.96 }, breath: { least: 12, most: 20 }, puff: 3 },
   /** From how far a bot that was sent to a rascal shouts out. */
   shoutRange: 24,
   /** Within reach of a bot, and of a person, who needs time to press a button and sees the other a little later. */
@@ -59,9 +59,9 @@ export const CONFIG = {
   catchReach: 2.2,
   /** Seconds a press on Catch keeps counting, for whoever presses just before getting close. */
   catchEarly: 1.5,
-  catchReward: 50,
+  catchReward: 75,
   falseCatchFine: 10,
-  escapeRadius: 100,
+  escapeRadius: 80,
   /** The round takes place within this distance of its centre. */
   zoneRadius: 260,
   pickups: 3,

@@ -101,6 +101,9 @@ export class Traffic {
     const [ax, ay] = this.nets.car.nodes[from], [bx, by] = this.nets.car.nodes[to], len = Math.hypot(bx - ax, by - ay) || 1, rx = (by - ay) / len, ry = -(bx - ax) / len;
     let side = 0;
     for (const d of [SIDE.car, 1.3, 0.9, 0.5]) if ([0.15, 0.5, 0.85].every((t) => this.on(["asphalt", "brickroad"], ax + (bx - ax) * t + rx * (d + 0.9), ay + (by - ay) * t + ry * (d + 0.9)))) { side = d; break; }
+    // The line on the map may run along the pavement, with the road right next to it.
+    const roads = (d: number) => [0.15, 0.5, 0.85].filter((t) => this.on(["asphalt", "brickroad", "parking", "busway"], ax + (bx - ax) * t + rx * d, ay + (by - ay) * t + ry * d)).length;
+    if (!side) { let best = roads(0); for (const d of [0.9, -0.9, 1.8, -1.8, 2.7, -2.7, 3.6, -3.6]) if (roads(d) > best) { best = roads(d); side = d; } }
     this.pavement.set(key, side);
     return side;
   }

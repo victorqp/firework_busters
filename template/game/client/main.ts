@@ -12,6 +12,7 @@ import { toGameMap } from "./mapdata.ts";
 import { Mission } from "./mission.ts";
 import { OnlineRound, claimName, findRoom, newRoomCode, savePin } from "./online.ts";
 import type { Role } from "../shared/rules.ts";
+import { Guide } from "./guide.ts";
 import { mapOf } from "./mapimage.ts";
 import { Controls } from "./controls.ts";
 import { Scenery, type Mode } from "./scene.ts";
@@ -261,6 +262,15 @@ function play(world: World, mode: Mode, intro: Intro | null, start: Pt | null, r
     if (!$("bigmap").hidden) big.toggle(false); else pause(true);
     return true;
   };
+  // The whole street is built for one kind of light, so the page loads again and carries on with the same round.
+  let light = mode;
+  choice("light", mode, (v) => {
+    if (v === mode) return;
+    light = v as Mode;
+    saveSettings({ light });
+    say(light === "day" ? "The sun is coming up…" : "It is getting dark…", 6);
+    setTimeout(() => location.reload(), 150);
+  });
   choice("quality", settings.quality, (v) => { saveSettings({ quality: v as Quality }); ease = 1; applyQuality(); });
   choice("music", settings.music ? "on" : "off", (v) => { saveSettings({ music: v === "on" }); sound.music(v === "on"); });
   choice("sound", settings.sound ? "on" : "off", (v) => { saveSettings({ sound: v === "on" }); sound.mute(v === "off"); });
@@ -269,7 +279,7 @@ function play(world: World, mode: Mode, intro: Intro | null, start: Pt | null, r
   sense.oninput = () => { saveSettings({ look: Number(sense.value) }); controls.sensitivity = settings.look; };
   big.waypoint = resume?.waypoint?.label ? resume.waypoint : null;
   let leaving = false;
-  keepSession(() => ({ region, mode, x: me.x, y: me.y, z: me.z, yaw: controls.yaw, pitch: controls.pitch, game: online ? null : mission.sim.state, room: online?.room ?? null, role: mission.me.role, round: mission.id || undefined, waypoint: big.waypoint }), () => leaving || (!online && mission.sim.state.over));
+  keepSession(() => ({ region, mode: light, x: me.x, y: me.y, z: me.z, yaw: controls.yaw, pitch: controls.pitch, game: online ? null : mission.sim.state, room: online?.room ?? null, role: mission.me.role, round: mission.id || undefined, waypoint: big.waypoint }), () => leaving || (!online && mission.sim.state.over));
   $("leave").onclick = () => { $("confirm").hidden = false; };
   $("really").onclick = () => { leaving = true; endSession(); online?.leave(); location.href = home(region); };
   // Until the missions exist, this button previews the effect 60 m ahead: small, medium, large in turn.
@@ -288,6 +298,7 @@ function play(world: World, mode: Mode, intro: Intro | null, start: Pt | null, r
     if (e.code === "KeyP" && !dive) { if (sheetOpen()) closeTop(); else pause(true); }
     if (e.code === "Escape") closeTop();
   });
+  const compass = new Guide(gameMapData);
   const goal = $("goal"), goalText = goal.querySelector("span")!, goalArrow = goal.querySelector("svg")!, speed = $("speed"), speedText = speed.querySelector("span")!;
   let moved = 0, last = performance.now(), slow = 0, frames = 0, since = 0, zone = "";
   if (!resume) mission.brief();
@@ -373,7 +384,7 @@ function play(world: World, mode: Mode, intro: Intro | null, start: Pt | null, r
     mini.fillStyle = beam; mini.beginPath(); mini.moveTo(90, 90); mini.arc(90, 90, 62, -Math.PI / 2 - 0.55, -Math.PI / 2 + 0.55); mini.fill();
     mini.lineWidth = 3; mini.lineJoin = "round"; mini.strokeStyle = "#fff"; mini.fillStyle = "#1f3fae";
     mini.beginPath(); mini.moveTo(90, 78); mini.lineTo(99, 100); mini.lineTo(90, 95); mini.lineTo(81, 100); mini.closePath(); mini.stroke(); mini.fill();
-    const targets = big.targets(), shown = big.target(mission.goal);
+    const targets = big.targets(), shown = big.target(mission.goal), way = shown && compass.towards(me, shown, now);
     for (const t of targets) {
       const spot = onRadar(t.x - me.x, t.y - me.y, controls.yaw, 0.6, 76);
       mini.save();
@@ -405,7 +416,7 @@ function play(world: World, mode: Mode, intro: Intro | null, start: Pt | null, r
     mini.fillText("N", 90 + north.x, 90.5 + north.y);
     if (goal.hidden === Boolean(shown)) goal.hidden = !shown;
     if (shown) {
-      const east = shown.x - me.x, up = shown.y - me.y, text = `${shown.label} ${Math.round(Math.hypot(east, up))} m`;
+      const east = way!.x - me.x, up = way!.y - me.y, text = `${shown.label} ${Math.round(way!.metres)} m`;
       if (goalText.textContent !== text) goalText.textContent = text;
       goalArrow.style.transform = `rotate(${onRadar(east, up, controls.yaw, 1, 1).angle}rad)`;
       goal.style.setProperty("--mark", shown.color);
@@ -438,11 +449,11 @@ Promise.all([loadWorld(region, (part) => { if (part < 1) fuse(0.12 + part * 0.6,
   // Somebody shared this room. That goes before a game this browser still remembers.
   const invited = new URLSearchParams(location.search).get("room")?.toLowerCase() ?? "", room = /^(pub-)?[a-z0-9]{4,8}$/.test(invited) ? invited : "";
   const last = loadSession(region), saved = room && last?.room !== room ? null : last;
-  if (saved?.game) return play(world, "night", null, null, saved.role, saved);
+  if (saved?.game) return play(world, saved.mode ?? "night", null, null, saved.role, saved);
   if (saved?.room) {
     $("region").textContent = "Back to your game…";
     return OnlineRound.connect(region, saved.room, { name: settings.name, role: saved.role, wish: null })
-      .then((round) => play(world, "night", null, null, round.me.role, saved, round), () => { endSession(); location.reload(); });
+      .then((round) => play(world, saved.mode ?? "night", null, null, round.me.role, saved, round), () => { endSession(); location.reload(); });
   }
   const intro = new Intro(renderer, new Scenery(world, "night"), spawn(world, null), $("start"));
   let start: Pt | null = null, places: PlacePage | null = null;
@@ -487,7 +498,7 @@ Promise.all([loadWorld(region, (part) => { if (part < 1) fuse(0.12 + part * 0.6,
     if (card.classList.contains("busy")) return;
     const name = cleanName(nickname.value), field = nickname.closest<HTMLElement>(".field")!;
     const again = (why: string) => { field.classList.remove("wrong"); void field.offsetWidth; field.classList.add("wrong"); notice(why, true); nickname.focus(); };
-    const form = new FormData(card), mode: Mode = "night", role = form.get("role") as Role, how = (e.submitter as HTMLButtonElement | null)?.value || $<HTMLButtonElement>("go").value;
+    const form = new FormData(card), mode: Mode = settings.light, role = form.get("role") as Role, how = (e.submitter as HTMLButtonElement | null)?.value || $<HTMLButtonElement>("go").value;
     // Everybody needs a name before the first game.
     if (!name) return again("Pick a nickname first. Letters and numbers work best.");
     const pin = $<HTMLInputElement>("pin"), asked = claimName(region, name, $("pin-row").hidden ? "" : pin.value.trim()), choosing = !room || how === "solo";
@@ -545,7 +556,7 @@ Promise.all([loadWorld(region, (part) => { if (part < 1) fuse(0.12 + part * 0.6,
       })]);
       keepLobby(null);
       $("lobby").hidden = true;
-      play(world, "night", intro, wish && [wish.x, wish.y], round.me.role, null, round);
+      play(world, settings.light, intro, wish && [wish.x, wish.y], round.me.role, null, round);
       places?.close();
     } catch (err) {
       keepLobby(null);

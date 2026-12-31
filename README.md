@@ -67,6 +67,7 @@ Choose one on the start screen:
 | Meerhoven, Eindhoven | New neighbourhoods with parks and the Hovenring | [`meerhoven.json`](regions/meerhoven.json) | 2.5 MB |
 | Lombok, Utrecht | The simplest example: one address and a radius | [`utrecht-lombok.json`](regions/utrecht-lombok.json) | 0.6 MB |
 | Delft city centre | Canals between brick quays, old gables, two great churches | [`delft.json`](regions/delft.json) | 6.6 MB |
+| Amsterdam city centre | The canal belt, 650 houseboats, 21 landmarks | [`amsterdam.json`](regions/amsterdam.json) | 8.6 MB |
 | The Hague city centre | Squares, palaces, towers and 2,700 named shops and places | [`the-hague.json`](regions/the-hague.json) | 7.5 MB |
 
 ## 🚀 Try it on your own computer
@@ -114,7 +115,21 @@ npm start
 The first command also checks the result: blocked paths, unreachable places, unfair rounds and more.
 
 Choose your neighbourhood on the start screen, or set `defaultRegion` in
-[`config.ts`](template/game/shared/config.ts). A radius of 300 to 600 m plays well. See
+[`config.ts`](template/game/shared/config.ts).
+
+**How large should the area be?** With the rules as they are, between **0.6 and 5 km²**, which is a radius of 450 to 1,250 m:
+
+| Area | Radius | How it plays |
+|---|---|---|
+| under 0.3 km² | under 300 m | Not recommended: smaller than the part of the map one round uses |
+| 0.3 – 0.6 km² | 300 – 450 m | Works, but launch spots are closer together and come back more often (Lombok is one of these) |
+| **0.6 – 5 km²** | **450 – 1,250 m** | **Recommended.** Every round can start somewhere else |
+| over 5 km² | over 1,250 m | Rounds do not get better. In a dense city the download passes 10 MB and building needs more than 4 GB of memory |
+
+A round always takes place within 260 m of its starting point, so a larger map brings more variety, not longer walks. Expect
+0.6 MB per km² in a suburb and up to 1.8 MB in an old city centre.
+
+See
 [docs/REGIONS.md](docs/REGIONS.md) for other kinds of areas, landmarks and real wall colours.
 
 ## ☁️ Put it online

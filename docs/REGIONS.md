@@ -8,7 +8,8 @@ A region is one JSON file in `regions/`. `template/pipeline/make.py` does everyt
 | `name`, `shortName` | Shown in the game. The short one appears in "Thank you for protecting …!" |
 | `area` | Which part of the map, see below |
 | `bufferMeters` | Optional extra margin around the area |
-| `cityAdapter` | `"eindhoven"`, `"delft"` or `"the-hague"` adds the data of that city. Leave it out elsewhere |
+| `cityAdapter` | `"eindhoven"`, `"delft"`, `"the-hague"` or `"amsterdam"` adds the data of that city. Leave it out elsewhere |
+| `waterLevel` | Optional level of the canals in metres NAP, as kept by the water board (Amsterdam −0.40). Without it the pipeline estimates how far the water lies below the street |
 | `landmarks` | Optional special buildings, see below |
 
 ## Areas
@@ -17,8 +18,11 @@ A region is one JSON file in `regions/`. `template/pipeline/make.py` does everyt
 - `{ "type": "radius", "center": [5.4097, 51.4449], "radiusMeters": 350 }` (longitude, latitude)
 - `{ "type": "buurten", "codes": ["BU07726330"] }` for whole neighbourhoods, by their CBS code
 
-A round takes place within 260 m of a starting point, so smaller areas than that feel cramped.
-Large areas work too: Meerhoven is 5 km² and 2.5 MB.
+Between 0.6 and 5 km² (a radius of 450 to 1,250 m) plays best. A round takes place within 260 m of a
+starting point and launch spots lie 110 to 230 m from the dealer, so in less than 0.6 km² they are closer
+together and come back more often; the check allows for that. These numbers were measured by playing on
+cut-outs of 0.2 to 4.5 km² of three maps. If you change `zoneRadius`, `spotAway` or `escapeRadius` in
+`config.ts`, the best size changes along with them.
 
 ## The check
 
@@ -65,6 +69,10 @@ one house of each row by its BAG number, and `houses` lists exceptions.
 
 Please do not use Google Street View or other sources that forbid taking data from their images.
 
+`python template/pipeline/recolour.py regions/<id>.json` applies a change to the looks in seconds, without
+building the map again. Brick from before 1950 is cleared of the blue and green cast that street photos
+have in narrow streets; light stone may need a note by hand, see `regions/amsterdam.looks.json`.
+
 ## Landmarks
 
 `"kind": "name"` only shows a name on the map and in the street. Give `osm` if OpenStreetMap spells the
@@ -83,11 +91,11 @@ and name the city in `data/regions/LICENSE.md` and on the Credits page (`data-ci
 
 ## Old city centres
 
-Canals between quays, bridges with railings, tall churches, old houses with sash windows and shops with
+Canals between quays, houseboats at their berths, bridges with railings, tall churches, old houses with sash windows and shops with
 their names are recognised from the data; there is nothing to set. A centre of about 5 km² takes some 20
 minutes to build and needs about 4 GB of memory.
 
-`commons.py` lists free photos on Wikimedia Commons near each building, with their licences, to look at
+With `--photos` at the end of the command, `commons.py` lists free photos on Wikimedia Commons near each building, with their licences, to look at
 when you check or refine a model. The photos are not part of the map.
 
 ## Outside the Netherlands
