@@ -517,6 +517,7 @@ Promise.all([loadWorld(region, (part) => { if (part < 1) fuse(0.12 + part * 0.6,
     try {
       const round = await Promise.race([left, OnlineRound.connect(region, code, { name, role, wish }, (r, people) => {
         current = r;
+        places?.close(); // the room comes next, not the game
         keepLobby({ region, room: code, role, wish });
         gather(people, () => r.begin(), () => share(code));
       })]);

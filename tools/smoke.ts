@@ -2,7 +2,7 @@
  * Starts the whole game in a simulated browser without graphics and plays through both roles.
  * Usage: node --experimental-transform-types tools/smoke.ts [rascal|patrol] [touch]
  */
-import { readFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { registerHooks } from "node:module";
 import { JSDOM } from "jsdom";
 
@@ -21,6 +21,8 @@ registerHooks({
 (globalThis as any).__TEST_TOOLS__ = !process.env.RELEASE; // needed to move the player about
 const errors: string[] = [], dom = new JSDOM(readFileSync("template/game/client/index.html", "utf8").replace(/<script.*<\/script>/, ""), { url: `${server || "http://localhost"}/${process.env.REGION ? `?region=${process.env.REGION}` : process.env.INVITED ? "?room=abcd23" : ""}`, pretendToBeVisual: true });
 const w = dom.window as any, G = globalThis as any;
+// The rules that decide what lies on top; without them the wrong page would close.
+{ const sheet = dom.window.document.createElement("style"); sheet.textContent = readFileSync("template/game/client/style.css", "utf8").split("\n").filter((l) => /^[#.][\w#., -]+ \{[^}]*z-index/.test(l)).join("\n"); dom.window.document.head.append(sheet); }
 const ctx = new Proxy({}, { get: (_, k) => (String(k).endsWith("Gradient") ? () => ({ addColorStop() {} }) : k === "getImageData" ? (x: number, y: number, a: number, b: number) => ({ data: new Uint8ClampedArray(a * b * 4).fill(255) }) : () => {}), set: () => true });
 w.HTMLCanvasElement.prototype.getContext = () => ctx;
 w.Element.prototype.setPointerCapture = () => {};
@@ -53,6 +55,8 @@ w.addEventListener("error", (e: any) => { errors.push(e.error?.stack ?? e.messag
 // An unfinished game from before must not get in the way of an invitation.
 if (process.env.INVITED) w.localStorage.setItem("firework-busters.session", JSON.stringify({ region: "meerhoven", mode: "night", x: 0, y: 0, z: 0, yaw: 0, pitch: 0, game: null, room: "oldold", role: "patrol", waypoint: null, saved: Date.now() }));
 
+if (process.env.RESUME) w.localStorage.setItem("firework-busters.session", readFileSync(process.env.RESUME, "utf8"));
+
 // Keep a hold on the round, to be able to move the player about.
 const { Sim } = await import("../template/game/shared/sim.ts");
 let sim: any;
@@ -74,7 +78,7 @@ if (server) {
   q("place-random").click();
   if (friends) {
     await wait(3);
-    say(`waiting room: ${q("lobby-people").textContent} | ${q("lobby-note").textContent}`, !q("lobby").hidden && q("hud").hidden && !q("lobby-start").hidden && q("lobby-people").children.length === 1);
+    say(`waiting room: ${q("lobby-people").textContent} | ${q("lobby-note").textContent}`, !q("lobby").hidden && q("place").hidden && q("hud").hidden && !q("lobby-start").hidden && q("lobby-people").children.length === 1);
     const kept = JSON.parse(w.localStorage.getItem("firework-busters.lobby")), pal = new NodeSocket[0](`${server.replace("http", "ws")}/api/play?region=meerhoven&room=${kept.room}`) as any;
     pal.onopen = () => pal.send(JSON.stringify({ t: "hi", key: `pal-${Date.now()}-key`, name: "Pal", role: "patrol", wish: null, lobby: true }));
     await wait(1.5);
@@ -101,6 +105,12 @@ if (server) {
   finished = true;
   process.exit();
 }
+if (process.env.RESUME) {
+  await new Promise((r) => setTimeout(r, 400));
+  const el = (id: string) => w.document.getElementById(id); let t = 1000; for (let i = 0; i < 40; i++) { t += 50; G.loop(t); }
+  const ok = el("start").hidden && !el("hud").hidden && /^[0-9]:/.test(el("clock").textContent) && !errors.length;
+  console.log(`${ok ? "ok  " : "FAIL"} an interrupted round goes on: clock ${el("clock").textContent}, ${el("task").textContent}`); finished = true; process.exit(ok ? 0 : 1);
+}
 if (process.env.INVITED) {
   await new Promise((r) => setTimeout(r, 300));
   const text = w.document.getElementById("go").textContent, ok = text.includes("Join your friends") && !w.document.getElementById("start").hidden;
@@ -121,6 +131,19 @@ w.document.querySelector(`input[name=role][value=${role}]`).checked = true;
 $("card").requestSubmit(w.document.querySelector("#card button[value=solo]"));
 await new Promise((r) => setTimeout(r, 60)); // the nickname is looked up first
 check("then the page to choose a place", !$("place").hidden && $("hud").hidden && $("place-go").disabled);
+// Second thoughts: back to the start screen, look around there, choose the other team and come back.
+$("place-back").click(); await new Promise((r) => setTimeout(r, 30));
+check("back on the start screen with the nickname still there", $("place").hidden && !$("start").hidden && $("nickname").value === "Tester" && !$("card").classList.contains("busy"));
+for (const [open, sheet] of [["#help", "guide"], ["[data-open=about]", "about"], ["[data-open=credits]", "credits"]]) {
+  w.document.querySelector(open).click(); const was = !$(sheet).hidden;
+  w.document.querySelector(`#${sheet} [data-close]`).click();
+  check(`${sheet} opens and closes`, was && $(sheet).hidden);
+}
+w.document.querySelector(`input[name=role][value=${role === "rascal" ? "patrol" : "rascal"}]`).checked = true;
+w.document.querySelector(`input[name=role][value=${role}]`).checked = true;
+$("card").requestSubmit(w.document.querySelector("#card button[value=solo]"));
+await new Promise((r) => setTimeout(r, 60));
+check("and on to the map again", !$("place").hidden);
 const chart = $("place").querySelector("canvas"), touch2 = (x: number, y: number) => { for (const t of ["pointerdown", "pointerup"]) chart.dispatchEvent(new w.MouseEvent(t, { bubbles: true, clientX: x, clientY: y })); };
 touch2(2, 2); check(`outside the area: ${$("place-note").textContent}`, $("place-go").disabled);
 for (let i = 1; i < 60 && $("place-go").disabled; i++) touch2(w.innerWidth * (0.3 + (i % 8) * 0.05), w.innerHeight * (0.2 + Math.floor(i / 8) * 0.08));
@@ -201,11 +224,23 @@ if (role === "patrol" && G.teleport) {
   check(`then, on the left, the order: ${$("hint").textContent}`, $("hint").textContent.includes("catch whoever is running") && $("hint").classList.contains("on"));
   check(`task: ${$("task").textContent} | ${$("goal").textContent}`, $("task").textContent.startsWith("Go to") && !$("goal").hidden);
 }
+// A phone drops the page now and then: what is stored has to be enough to go on.
+w.dispatchEvent(new w.Event("pagehide"));
+const stored = JSON.parse(w.localStorage.getItem("firework-busters.session"));
+if (process.env.STORE) writeFileSync(process.env.STORE, JSON.stringify(stored));
+check("the round is stored for later", stored?.game?.actors.length === 10 && stored.role === role && Math.abs(stored.game.left - sim.state.left) < 2);
 $("purse").click(); run(0.1);
 check(`standings open, purse shows ${$("money").textContent}`, !$("live").hidden && $("live-players").children.length === 1 && $("money").textContent === `€${me.money}`);
 w.document.querySelector("#live [data-close]").click();
 $("pause").click();
 check("the menu opens and stops the clock", !$("menu").hidden && (() => { const l = sim.state.left; run(1); return sim.state.left === l; })());
+for (const [button, sheet] of [["rules", "guide"], ["ranking", "board"]]) { $(button).click(); check(`${sheet} opens over the menu`, !$(sheet).hidden); w.document.querySelector(`#${sheet} [data-close]`).click(); check(`${sheet} closes, the menu is still there`, $(sheet).hidden && !$("menu").hidden); }
+for (const [group, value] of [["sound", "off"], ["sound", "on"], ["music", "off"], ["music", "on"], ["quality", "low"], ["quality", "medium"]]) w.document.querySelector(`#${group} [data-v=${value}]`).click();
+check("settings are remembered", JSON.parse(w.localStorage.getItem("firework-busters.settings")).quality === "medium");
+$("invite").click(); run(0.2);
+$("leave").click(); check("leaving asks first", !$("confirm").hidden); w.document.querySelector("#confirm [data-close]").click(); check("one can stay", $("confirm").hidden);
+w.dispatchEvent(new w.PopStateEvent("popstate")); check("the back button of the phone closes the menu", $("menu").hidden && !$("hud").hidden);
+$("pause").click();
 $("ranking").click(); check("leaderboard opens", !$("board").hidden);
 w.document.querySelector("#board [data-close]").click(); $("resume").click();
 check("back in the game", $("menu").hidden);
