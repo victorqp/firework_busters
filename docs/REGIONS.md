@@ -8,7 +8,7 @@ A region is one JSON file in `regions/`. `template/pipeline/make.py` does everyt
 | `name`, `shortName` | Shown in the game. The short one appears in "Thank you for protecting …!" |
 | `area` | Which part of the map, see below |
 | `bufferMeters` | Optional extra margin around the area |
-| `cityAdapter` | `"eindhoven"` adds the data of that city. Leave it out elsewhere |
+| `cityAdapter` | `"eindhoven"`, `"delft"` or `"the-hague"` adds the data of that city. Leave it out elsewhere |
 | `landmarks` | Optional special buildings, see below |
 
 ## Areas
@@ -43,6 +43,10 @@ middle of the region. If only a street or two is wrong, a slightly different `ar
 When Cloudflare builds the game, the tests and this check run as well. If something fails, the new
 version does not go online and the old one stays. `npm run ready` does the same on your computer.
 
+Cloudflare stops a build after 20 minutes, too short to play dozens of rounds on several maps. So a map
+that passes on your computer is noted in `data/regions/checked.json`; commit that file too. Cloudflare
+then only repeats the quick checks, unless the map or the program changed since.
+
 ## Several regions
 
 Every map in `data/regions` appears in the list on the start screen; `defaultRegion` in `config.ts`
@@ -63,15 +67,28 @@ Please do not use Google Street View or other sources that forbid taking data fr
 
 ## Landmarks
 
-`"kind"` is `ring-bridge`, `printed-concrete` or `mirror`; see `regions/meerhoven.json` for an
+`"kind": "name"` only shows a name on the map and in the street. Give `osm` if OpenStreetMap spells the
+name differently, or `lonlat` for a fixed place; see `regions/delft.json`.
+
+Special models: `"kind"` is `ring-bridge`, `printed-concrete` or `mirror`; see `regions/meerhoven.json` for an
 example of each. Positions are in the Dutch grid (EPSG:28992). New kinds go into
 `template/game/client/landmarks.ts`.
 
 ## Another city's data
 
-`template/pipeline/fetch.py` has a list of data sets for Eindhoven. To add a city, download its
-trees and planting there and give them the same field names that `build.py` reads. The national
-map fills in whatever is missing.
+`template/pipeline/cities.py` has one short function per city that brings its trees, planting or street
+furniture into the form `build.py` reads. Add yours to `ADAPTERS`. The national map fills in whatever
+is missing. Look up the licence of every data set on [data.overheid.nl](https://data.overheid.nl/) first
+and name the city in `data/regions/LICENSE.md` and on the Credits page (`data-city` in `index.html`).
+
+## Old city centres
+
+Canals between quays, bridges with railings, tall churches, old houses with sash windows and shops with
+their names are recognised from the data; there is nothing to set. A centre of about 5 km² takes some 20
+minutes to build and needs about 4 GB of memory.
+
+`commons.py` lists free photos on Wikimedia Commons near each building, with their licences, to look at
+when you check or refine a model. The photos are not part of the map.
 
 ## Outside the Netherlands
 

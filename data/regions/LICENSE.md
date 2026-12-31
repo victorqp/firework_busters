@@ -15,6 +15,8 @@ The MIT licence of this repository covers the **code**. The files in this folder
 | Neighbourhood borders | CBS Wijken en Buurten via PDOK | CC BY 4.0 |
 | Trees, hedges and shrubs (Eindhoven) | Gemeente Eindhoven | Public domain |
 | Traffic signs (Eindhoven) | NDW via Gemeente Eindhoven | CC BY 4.0 |
+| Trees, hedges and planting (Delft) | Gemeente Delft | CC BY 4.0 |
+| Benches, bicycle stands and lamp posts (The Hague) | Gemeente Den Haag | CC0 1.0 |
 
 All sources were changed: selected, simplified, combined and rounded to centimetres.
 

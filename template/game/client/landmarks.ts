@@ -3,6 +3,8 @@ import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js
 
 /** Defined per region in regions/<id>.json; positions are metres from the region's origin. */
 export type Landmark =
+  /** Well known, but drawn like any other building: only a name on the map. */
+  | { kind: "name"; name: string; at: [number, number]; footprint: [number, number][] }
   | { kind: "ring-bridge"; name: string; at: [number, number]; radius: number; width: number; deck: number; mast: number; cables: number }
   | { kind: "printed-concrete"; name: string; at: [number, number]; building: string }
   /** Footprint counter-clockwise; the entrance recess is cut into the start of the second wall. */

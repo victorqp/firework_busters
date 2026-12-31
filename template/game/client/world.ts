@@ -6,10 +6,10 @@ export interface Building { id: string; y: number; f: number; o: [number, number
   /** Index into styles or -1; per wall 1 when it is in the open; the wall that faces the street. */ s: number; e: number[]; d: number;
   /** Depth of the front garden in centimetres, or 0. */ g: number;
   /** House number, or a range for a block of flats, and the street as an index into names. */ n: string; q: number;
-  /** What it is used for: 0 homes, 1 shops, 2 offices, 3 industry, 4 school, 5 sport, 6 meeting, 7 care, 8 hotel. */ t?: number;
+  /** What it is used for: 0 homes, 1 shops, 2 offices, 3 industry, 4 school, 5 sport, 6 meeting, 7 care, 8 hotel, 9 church. */ t?: number;
   /** Places with a front of their own: wall, middle x and y, width, kind, name. */ p?: [number, number, number, number, string, string][] }
 export interface Style { wall: string; material: Material; base: string | null; baseMaterial: Material | null; frame: string; door: string }
-export interface Chunk { ground: Record<string, number[][][]>; buildings: Building[]; props: Record<string, any[][]>; /** Heights of slopes, see shared/relief.ts. */ relief?: number[]; /** Water too wide to step over. */ wide?: number[][][] }
+export interface Chunk { ground: Record<string, number[][][]>; buildings: Building[]; props: Record<string, any[][]>; /** Heights of slopes, see shared/relief.ts. */ relief?: number[]; /** Water too wide to step over. */ wide?: number[][][]; /** Water between quays, see canal.ts. */ deep?: [number[][], number, number[]][]; /** Level ground around it, for squares that have such water. */ floor?: number[][][] }
 export interface World {
   id: string; name: string; shortName: string; /** City whose own data was used as well, for the credits. */ city?: string; origin: [number, number]; /** Longitude and latitude of the origin. */ center: [number, number]; chunkSize: number; groundOrder: string[];
   outline: number[][]; neighbourhoods: { name: string; rings: number[][] }[];

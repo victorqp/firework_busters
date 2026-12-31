@@ -73,6 +73,9 @@ async function solo(req: Request, env: Env, region: string): Promise<Response> {
   return taken ? Response.json({ ok: true }) : new Response("Too many rounds", { status: 429 });
 }
 
+/** The last map that was opened. Rooms in the same process share it, because memory there is limited to 128 MB. */
+let latest: ({ region: string } & ReturnType<typeof unpackRules>) | null = null;
+
 /** One room of players. Lives as long as somebody is in it. */
 export class GameRoom extends DurableObject<Env> {
   private room: Promise<Room> | null = null;
@@ -80,9 +83,12 @@ export class GameRoom extends DurableObject<Env> {
 
   private open(region: string, code: string): Promise<Room> {
     return (this.room ??= (async () => {
-      const res = await this.env.ASSETS.fetch(new Request(`https://assets/${region}/rules.json`));
-      if (!res.ok) throw new Error(`No rules for ${region}`);
-      const { map, centres } = unpackRules((await res.json()) as RulesFile), board = this.env.BOARD.get(this.env.BOARD.idFromName(CONFIG.leaderboard));
+      if (latest?.region !== region) {
+        const res = await this.env.ASSETS.fetch(new Request(`https://assets/${region}/rules.json`));
+        if (!res.ok) throw new Error(`No rules for ${region}`);
+        latest = { region, ...unpackRules((await res.json()) as RulesFile) };
+      }
+      const { map, centres } = latest, board = this.env.BOARD.get(this.env.BOARD.idFromName(CONFIG.leaderboard));
       return new Room(code, map, centres, (r) => this.ctx.waitUntil(board.record(r)));
     })().catch((err) => { this.room = null; throw err; }));
   }

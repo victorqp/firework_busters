@@ -24,10 +24,15 @@ function cut(shape: P[], f: (p: P) => number): P[] {
 }
 
 /** The floor of one chunk with holes for its slopes, or with `chunk` the slopes themselves, with grass, paths, water and so on draped over them. */
-export function terrain(key: string, relief: Relief, size: number, chunk?: Chunk, order: string[] = [], mats: Record<string, THREE.Material> = {}): THREE.Object3D | null {
+export function terrain(key: string, relief: Relief, size: number, chunk?: Chunk, order: string[] = [], mats: Record<string, THREE.Material> = {}, level?: number[][][]): THREE.Object3D | null {
   const [ci, cj] = key.split(",").map(Number), x0 = ci * size, y0 = cj * size, grid = relief.grid(key), n = relief.nodes, hills = new THREE.Group();
   const flat: number[] = [], quad = (ax: number, ay: number, bx: number, by: number) => flat.push(ax, -0.03, -ay, bx, -0.03, -ay, bx, -0.03, -by, ax, -0.03, -ay, bx, -0.03, -by, ax, -0.03, -by);
   const floor = () => { const g = new THREE.BufferGeometry(); g.setAttribute("position", new THREE.Float32BufferAttribute(flat, 3)); const m = new THREE.Mesh(g, FLOOR); m.renderOrder = -60; return m; };
+  if (level && !chunk) {
+    // With canals the edges have to be exact, so the outline comes from the map file.
+    for (const rings of level) triangulate(rings.map((r) => points(r).map(([x, y]) => new THREE.Vector3(x, -0.03, -y))), UP, (a, b, c) => { const up = (b.z - a.z) * (c.x - a.x) - (b.x - a.x) * (c.z - a.z) > 0; for (const p of up ? [a, b, c] : [a, c, b]) flat.push(p.x, p.y, p.z); });
+    return floor();
+  }
   if (!grid) { if (chunk) return null; quad(x0, y0, x0 + size, y0 + size); return floor(); }
 
   const at = (i: number, j: number) => grid[j * n + i], active = (i: number, j: number) => Boolean(at(i, j) || at(i + 1, j) || at(i, j + 1) || at(i + 1, j + 1));

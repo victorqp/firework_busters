@@ -55,18 +55,18 @@ const dist = rules.distance;
 const newBrain = (): Brain => ({ goal: "idle", path: [], think: 0, until: 0, cool: 0, target: null, seen: null, noticed: 0, run: false });
 
 /** Build the map data from a world file; coordinates in metres. Roads run on past `area`, but nothing is placed outside it. */
-export function gameMap(ways: { kind: string; line: Pt[] }[], walls: [number, number, number, number][], decks: DeckSegment[], area: Pt[][] = [], ground?: (x: number, y: number) => number, barriers: number[][] = [], water: Pt[][][] = []): GameMap {
+export function gameMap(ways: { kind: string; line: Pt[] }[], walls: Iterable<number[]>, decks: DeckSegment[], area: Pt[][] = [], ground?: (x: number, y: number) => number, barriers: Iterable<number[]> = [], water: Pt[][][] = []): GameMap {
   const nav = new Network(), surface = new Surface(decks, ground), blocks = new Walls();
-  for (const w of walls) blocks.add(...w);
+  for (const [ax, ay, bx, by] of walls) blocks.add(ax, ay, bx, by);
   for (const { kind, line } of ways) if (kind !== "bus") nav.add(line, false, 0);
   const within = (p: Pt) => !area.length || area.some((r) => insideRing(p, r)), inside = (n: number) => within(nav.nodes[n]);
   const closed = new Walls();
-  for (const [ax, ay, bx, by] of [...walls, ...barriers]) closed.add(ax, ay, bx, by);
+  for (const [ax, ay, bx, by] of barriers) closed.add(ax, ay, bx, by);
   const lines = new Walls();
   for (const { line } of ways) for (let i = 0; i + 1 < line.length; i++) lines.add(...line[i], ...line[i + 1]);
   const wet = new Water(water, lines);
   surface.wet = (x, y) => wet.at(x, y);
-  const free = (from: Pt, to: Pt) => within(to) && closed.clear(from, to) && wet.clear(from, to);
+  const free = (from: Pt, to: Pt) => within(to) && blocks.clear(from, to) && closed.clear(from, to) && wet.clear(from, to);
   const open = new Set([...nav.mainland()].filter(inside)), cells = new Map<string, number[]>();
   for (const n of open) { const [x, y] = nav.nodes[n], k = `${Math.floor(x / 30)},${Math.floor(y / 30)}`; if (!cells.has(k)) cells.set(k, []); cells.get(k)!.push(n); }
   const entry = (x: number, y: number) => {

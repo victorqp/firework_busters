@@ -58,6 +58,17 @@ in [`regions/meerhoven.looks.json`](regions/meerhoven.looks.json). A second, muc
 [`regions/utrecht-lombok.json`](regions/utrecht-lombok.json): an address and a radius, nothing else.
 Open it with `?region=utrecht-lombok`.
 
+### More regions to play
+
+Choose one on the start screen:
+
+| Region | What is special | Settings | Download |
+|---|---|---|---|
+| Meerhoven, Eindhoven | New neighbourhoods with parks and the Hovenring | [`meerhoven.json`](regions/meerhoven.json) | 2.5 MB |
+| Lombok, Utrecht | The simplest example: one address and a radius | [`utrecht-lombok.json`](regions/utrecht-lombok.json) | 0.6 MB |
+| Delft city centre | Canals between brick quays, old gables, two great churches | [`delft.json`](regions/delft.json) | 6.6 MB |
+| The Hague city centre | Squares, palaces, towers and 2,700 named shops and places | [`the-hague.json`](regions/the-hague.json) | 7.5 MB |
+
 ## 🚀 Try it on your own computer
 
 You need [Node.js](https://nodejs.org/) 22.7 or newer.

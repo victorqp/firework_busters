@@ -10,14 +10,15 @@ Finished files are kept, so an interrupted run can simply be started again.
 import json
 import sys
 import time
-import urllib.error
 import urllib.parse
-import urllib.request
 from pathlib import Path
 
 from pyproj import Transformer
 from shapely.geometry import Point, mapping, shape
 from shapely.ops import unary_union
+
+from cities import ADAPTERS
+from net import get
 
 ROOT = Path(__file__).resolve().parents[2]
 RD = "http://www.opengis.net/def/crs/EPSG/0/28992"
@@ -38,21 +39,6 @@ EINDHOVEN_SETS = [
     "bomen", "data-openbare-verlichting", "ndw-verkeersborden-eindhoven", "zitbanken0",
     "afvalbakken0", "openbaar-groen0", "speeltoestellen", "oplaadpalen", "locaties-verkeerlichten",
 ]
-
-
-def get(url, data=None, tries=6):
-    for attempt in range(tries):
-        try:
-            req = urllib.request.Request(url, data=data, headers={"User-Agent": "region-pipeline/1.0"})
-            with urllib.request.urlopen(req, timeout=120) as res:
-                return json.load(res)
-        except urllib.error.HTTPError as err:
-            if err.code not in (429, 500, 502, 503, 504) or attempt == tries - 1:
-                raise
-        except (urllib.error.URLError, TimeoutError, ConnectionError):
-            if attempt == tries - 1:
-                raise
-        time.sleep(2 ** attempt)
 
 
 def resolve_area(cfg):
@@ -194,6 +180,9 @@ def main():
     if cfg.get("cityAdapter") == "eindhoven":
         for dataset in EINDHOVEN_SETS:
             save(f"city_{dataset}", lambda: fetch_eindhoven(dataset, bbox_ll))
+    if cfg.get("cityAdapter") in ADAPTERS:
+        for name, rows in ADAPTERS[cfg["cityAdapter"]](bbox_ll).items():
+            save(name, lambda: rows)
     save("osm", lambda: fetch_osm(bbox_ll))
     save("osm_places", lambda: fetch_places(bbox_ll))
     save("3dbag", lambda: fetch_3dbag(bbox))

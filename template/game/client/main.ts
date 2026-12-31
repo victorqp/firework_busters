@@ -314,9 +314,8 @@ function play(world: World, mode: Mode, intro: Intro | null, start: Pt | null, r
     // Small steps, so a runner cannot pass through a wall on a slow device.
     const steps = Math.max(1, Math.ceil((input.speed * dt) / 0.2));
     for (let i = 0; i < steps; i++) {
-      const bank = surface.move(me, ((input.x * cos - input.y * sin) * input.speed * dt) / steps, ((input.x * sin + input.y * cos) * input.speed * dt) / steps);
+      const bank = surface.step(me, ((input.x * cos - input.y * sin) * input.speed * dt) / steps, ((input.x * sin + input.y * cos) * input.speed * dt) / steps, (p) => scenery.obstacles.resolve(p, 0.35));
       if (bank && now - shore > 6000) { shore = now; say("You cannot walk through water. Look for a bridge", 4); }
-      if (me.z - surface.ground(me.x, me.y) < 1.5) scenery.obstacles.resolve(me, 0.35);
     }
     // One sound per step; running steps are longer.
     const stride = input.speed > CONFIG.disguiseMaxSpeed ? 1.25 : 0.78;
@@ -353,7 +352,7 @@ function play(world: World, mode: Mode, intro: Intro | null, start: Pt | null, r
       if (dive.t >= 1) { say(whereabouts(me.x, me.y), 3); land(); }
     }
     bicycle.group.visible = riding && !dive;
-    scenery.buildNext(me.x, me.y);
+    scenery.buildNext(me.x, me.y, 720);
     if ((slow -= dt) < 0) {
       slow = 0.25;
       scenery.update(me.x, me.y);

@@ -10,9 +10,7 @@ export interface RulesFile { ways: [string, number[]][]; walls: number[]; decks:
 export function unpackRules(f: RulesFile): { map: GameMap; centres: Vec[]; relief: Relief } {
   const relief = new Relief(f.relief, f.chunkSize);
   const line = (flat: number[]) => { const out: Pt[] = []; let x = 0, y = 0; for (let i = 0; i < flat.length; i += 2) out.push([(x += flat[i]) / 100, (y += flat[i + 1]) / 100]); return out; };
-  const walls: [number, number, number, number][] = [];
-  for (let i = 0; i < f.walls.length; i += 4) walls.push([f.walls[i] / 100, f.walls[i + 1] / 100, f.walls[i + 2] / 100, f.walls[i + 3] / 100]);
-  const barriers: number[][] = [];
-  for (let i = 0; i < f.barriers.length; i += 4) barriers.push(f.barriers.slice(i, i + 4).map((v) => v / 100));
-  return { map: gameMap(f.ways.map(([kind, flat]) => ({ kind, line: line(flat) })), walls, f.decks.map((d) => d.map((v) => v / 100) as unknown as DeckSegment), f.area.map(line), (x, y) => relief.height(x, y), barriers, f.water.map((rings) => rings.map(line))), relief, centres: f.centres.map(([x, y]) => ({ x, y })) };
+  // One at a time: a list of all of them would not fit in the memory of the server.
+  const fours = function* (flat: number[]) { for (let i = 0; i < flat.length; i += 4) yield [flat[i] / 100, flat[i + 1] / 100, flat[i + 2] / 100, flat[i + 3] / 100]; };
+  return { map: gameMap(f.ways.map(([kind, flat]) => ({ kind, line: line(flat) })), fours(f.walls), f.decks.map((d) => d.map((v) => v / 100) as unknown as DeckSegment), f.area.map(line), (x, y) => relief.height(x, y), fours(f.barriers), f.water.map((rings) => rings.map(line))), relief, centres: f.centres.map(([x, y]) => ({ x, y })) };
 }

@@ -1,0 +1,68 @@
+{
+  "id": "the-hague",
+  "name": "The Hague city centre",
+  "shortName": "The Hague",
+  "area": {
+    "type": "buurten",
+    "codes": [
+      "BU05182814",
+      "BU05182812",
+      "BU05182811",
+      "BU05182813",
+      "BU05182718",
+      "BU05182916",
+      "BU05182763",
+      "BU05182347",
+      "BU05182245",
+      "BU05182762",
+      "BU05182917"
+    ]
+  },
+  "bufferMeters": 40,
+  "cityAdapter": "the-hague",
+  "landmarks": [
+    {
+      "kind": "name",
+      "name": "Binnenhof",
+      "lonlat": [
+        4.3133,
+        52.0797
+      ]
+    },
+    {
+      "kind": "name",
+      "name": "Mauritshuis"
+    },
+    {
+      "kind": "name",
+      "name": "Noordeinde Palace",
+      "osm": "Koninklijk Paleis Noordeinde"
+    },
+    {
+      "kind": "name",
+      "name": "Grote Kerk"
+    },
+    {
+      "kind": "name",
+      "name": "Central Station",
+      "osm": "Station Den Haag Centraal"
+    },
+    {
+      "kind": "name",
+      "name": "City Hall",
+      "osm": "Stadhuis Den Haag"
+    },
+    {
+      "kind": "name",
+      "name": "Escher in Het Paleis"
+    },
+    {
+      "kind": "name",
+      "name": "De Passage",
+      "lonlat": [
+        4.3116,
+        52.0778
+      ]
+    }
+  ]
+}

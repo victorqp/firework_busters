@@ -36,6 +36,14 @@ export class Surface {
     return blocked && best < z - STEP ? null : blocked && best === ground ? null : best;
   }
 
+  /** One small step, with walls and parked cars in the way. Whoever would be pushed into the water stays where the step began. True at a bank. */
+  step(p: Mover, dx: number, dy: number, resolve: (p: Mover) => void): boolean {
+    const { x, y, z } = p, dry = !this.wet(x, y), bank = this.move(p, dx, dy);
+    if (p.z - this.ground(p.x, p.y) < 1.5) resolve(p);
+    if (dry && this.wet(p.x, p.y)) { p.x = x; p.y = y; p.z = z; }
+    return bank;
+  }
+
   /** Whether a raised path runs over this place. */
   raised(x: number, y: number) { return this.height(x, y, 100)! > this.ground(x, y) + 0.01; }
 

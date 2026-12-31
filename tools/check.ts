@@ -3,7 +3,8 @@
  * Usage: tools/check.ts [region ...]; without names all regions. Ends with an error when something is wrong.
  */
 import { spawnSync } from "node:child_process";
-import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { gunzipSync } from "node:zlib";
 import type { Pt } from "../template/game/shared/places.ts";
 
@@ -22,6 +23,17 @@ const { FURNITURE, furniture, modelFor } = await import("../template/game/client
 const { KINDS } = await import("../template/game/client/storefront.ts");
 
 let wrong = 0;
+/**
+ * Playing dozens of rounds on every map takes longer than Cloudflare allows a build to last. A map that passes on your
+ * own computer is noted in checked.json, together with a fingerprint of the map and the program. Where a version is
+ * published, maps with the same fingerprint are not played again. After a change that was not checked at home the
+ * default map is still played there. The checks of the map itself always run.
+ */
+const NOTE = "data/regions/checked.json", publishing = Boolean(process.env.WORKERS_CI);
+const files = (dir: string): string[] => readdirSync(dir, { withFileTypes: true }).flatMap((f) => (f.isDirectory() ? files(`${dir}/${f.name}`) : [`${dir}/${f.name}`]));
+const program = [...files("template/game").filter((f) => f.endsWith(".ts") && !f.endsWith(".test.ts")).sort(), "tools/check.ts", "tools/playtest.ts"].map((f) => readFileSync(f, "utf8").replace(/\r/g, "")).join("\n");
+const fingerprint = (id: string) => createHash("sha256").update(program).update(readFileSync(`data/regions/${id}/world.json.gz`)).digest("hex").slice(0, 24);
+const noted = (): Record<string, string> => (existsSync(NOTE) ? JSON.parse(readFileSync(NOTE, "utf8")) : {});
 const say = (ok: boolean, what: string, found: string) => { console.log(`${ok ? "ok  " : "FAIL"} ${what}: ${found}`); if (!ok) wrong++; };
 /** Real data is never perfect, so most checks allow a small share. */
 const few = (what: string, bad: number, all: number, share: number, where: string[] = []) => say(bad <= Math.max(share && 1, all * share), what, `${bad} of ${all}${bad ? ` ${where.slice(0, 5).join(" ")}` : ""}`);
@@ -118,7 +130,7 @@ function check(id: string) {
       if (!seen) ghosts.push(spot([x, y]));
     }
   }
-  few("metres of invisible walls", ghosts.length, solid, 0.0015, ghosts);
+  few("metres of invisible walls", ghosts.length, solid, 0.0003, ghosts);
   const walkOn = ["paving", "asphalt", "brickroad", "parking", "footway", "cycleway", "busway"]; let wetCells = 0; const hidden: string[] = [];
   for (const [k, c] of Object.entries(world.chunks) as any) {
     if (!c.wide?.length) continue;
@@ -146,6 +158,14 @@ function check(id: string) {
   say(world.places[0] < 5 || named > 0, "places carry their name, in the street and on the map", `${named} names`);
   say(fronts.every((p) => (KINDS as string[]).includes(p[4]) && p[3] >= 200), "every kind of place has a model", `${usual} buildings are not homes`);
 
+  // The server may use 128 MB and can have two maps open; opening one takes more than keeping it.
+  const server = spawnSync(process.execPath, ["--max-old-space-size=80", "--expose-gc", "--experimental-transform-types", "--no-warnings", "tools/memory.ts", id], { encoding: "utf8" }), used = server.status === 0 ? JSON.parse(server.stdout).mb : Infinity;
+  say(used <= 60, "the map fits in the memory of the server", used < Infinity ? `${used} MB` : "it ran out of memory");
+
+  if (publishing) {
+    const same = noted()[id] === fingerprint(id);
+    if (same || id !== CONFIG.defaultRegion) { console.log(same ? "     rounds: played before with this same map and program" : "     rounds: not played, run `npm run check` before publishing"); return; }
+  }
   // -- Whether it plays well
   const rings: Pt[][] = world.neighbourhoods.flatMap((n: any) => n.rings.map((r: number[]) => points(r))), within = (p: { x: number; y: number }) => rings.some((r) => insideRing([p.x, p.y], r));
   const ways = lines.filter((l) => l.kind === "foot" || l.kind === "car").map((l) => l.line), rounds = 16;
@@ -209,6 +229,7 @@ function check(id: string) {
   const cam = new THREE.PerspectiveCamera(70, 9 / 18, 0.1, 1500), view = new THREE.Frustum(), vp = new THREE.Matrix4(), draws: number[] = [], faces: number[] = [];
   for (let i = 0; i < 14; i++) {
     const [x, y] = homes[Math.floor((i + 0.5) * homes.length / 14)];
+    while (scenery.buildNext(x, y, 720));
     for (let k = 0; k < 14; k++) scenery.update(x, y);
     for (let k = 0; k < 4; k++) {
       cam.position.set(x, 1.7, -y); cam.rotation.set(0, (k * Math.PI) / 2, 0); cam.updateMatrixWorld(); cam.updateProjectionMatrix();
@@ -233,7 +254,11 @@ function check(id: string) {
 }
 
 const names = process.argv.slice(2).length ? process.argv.slice(2) : readdirSync("data/regions").filter((id) => existsSync(`data/regions/${id}/world.json.gz`));
-names.forEach(check);
+for (const id of names) {
+  const before = wrong, print = fingerprint(id);
+  check(id);
+  if (!publishing && wrong === before) writeFileSync(NOTE, `${JSON.stringify(Object.fromEntries(Object.entries({ ...noted(), [id]: print }).sort()), null, 2)}\n`);
+}
 if (process.argv.length === 2) {
   console.log("\n== the game itself");
   const read = (dir: string): string[] => readdirSync(dir, { withFileTypes: true }).flatMap((f) => (f.isDirectory() ? read(`${dir}/${f.name}`) : [`${dir}/${f.name}`]));

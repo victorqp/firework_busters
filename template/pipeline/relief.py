@@ -62,7 +62,7 @@ class Heights:
         return (float(top[top != NONE].max()) - float(np.median(g[g != NONE]))) / 100
 
 
-def relief(h, load, buildings, decks):
+def relief(h, load, buildings, decks, quays=None):
     """Height of the ground relative to the streets in centimetres, 0 for streets, houses and flat ground."""
     known = h.dtm != NONE
     ground = np.where(known, h.dtm, 0).astype(np.float32)
@@ -84,6 +84,8 @@ def relief(h, load, buildings, decks):
     for r in (40, 110):
         level = np.where(np.isnan(level), spread(ground, known & streets, r), level)
     level = blur(np.where(np.isnan(level), np.nanmedian(ground[known]), level).astype(np.float32), 5)
+    if quays is not None and not quays.is_empty:
+        streets |= h.mask([quays.buffer(3)])  # canals get walls of their own
     fixed = streets | houses | h.mask(d.buffer(3) for d in decks)
     out = np.where(fixed | np.isnan(filled), 0, filled - level).astype(np.float32)
     # Small differences are not worth the triangles; fade in from 35 to 65 cm.

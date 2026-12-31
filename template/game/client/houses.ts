@@ -28,6 +28,8 @@ export class HouseParts {
   signs: Sign[] = [];
 }
 
+/** Hand-made brick of the old towns: browns, purples and greys, now and then painted white. */
+const OLD_BRICKS = ["#6e4636", "#7a5040", "#5c3c34", "#84604c", "#6a4a44", "#8f7058", "#54403a", "#d8d2c4"];
 const BRICKS = ["#6b4a3e", "#7d5444", "#8f6a55", "#a58a72", "#b9a78f", "#5a4a45", "#cfc8ba", "#9a5b45"];
 const PANES = ["#33424e", "#3f505c", "#4a5862"].map((c) => new THREE.Color(c)), CURTAIN = ["#efece4", "#e4ddd0", "#d9dcdc", "#c9b9a4"].map((c) => new THREE.Color(c)), SILL = 0.045, STOREY = 2.9, CLAD = 6.5, ATTIC = new THREE.Color("#4a4b4e");
 const GLOW = ["#ffcf8a", "#ffdfae", "#f5bd74", "#fff0d6"].map((c) => new THREE.Color(c));
@@ -39,6 +41,7 @@ export function house(b: Building, world: World, parts: HouseParts, night: boole
   const shade = (k: number, other: string) => new THREE.Color(world.palette[b.c[k]] ?? other);
   const style = world.styles[b.s];
   let wall = shade(0, BRICKS[Math.floor(rand(b.y * 131 + Math.round(b.o[0] / 15000) * 7 + Math.round(b.o[1] / 15000) * 13) * BRICKS.length)]);
+  if (b.y > 1000 && b.y < 1925 && b.c[0] < 0) wall = new THREE.Color(OLD_BRICKS[Math.floor(rand(seed + 21) * OLD_BRICKS.length)]);
   let base = b.c[1] < 0 ? wall : shade(1, ""), material: Material = "brick", baseMaterial: Material = "brick";
   let frame = new THREE.Color("#e6e4de"), door = new THREE.Color(["#4a3a34", "#3a4650", "#7a2f26", "#e2e0da"][Math.floor(rand(seed + 3) * 4)]);
   if (style) {
@@ -55,6 +58,8 @@ export function house(b: Building, world: World, parts: HouseParts, night: boole
   base = base.clone().multiplyScalar(tint);
 
   // Only homes are dressed up; an office or a hall has no tree in the window.
+  // Before the war houses were narrower and higher, with tall sash windows.
+  const aged = b.y > 1000 && b.y < 1925 && top > 4;
   const use = b.t ?? 0, party = use ? { ...decor.plan(b), level: 0 } : decor.plan(b);
   let shops: Front[] = [];
   const front = b.w[b.d]?.[0].map((i) => v[i]), facing = front ? newell(front) : null;
@@ -150,7 +155,9 @@ export function house(b: Building, world: World, parts: HouseParts, night: boole
     };
     // Behind a shop front there are no living room windows.
     const taken = (a: number, y: number, w: number) => y < FRONT_HEIGHT && shops.some((f) => a + w > f.from - 0.2 && a < f.from + f.width + 0.2);
-    if (use && use !== 8) return works();
+    if (use === 9) return church();
+    if (use && use !== 8 && !(aged && use !== 3)) return works();
+    if (aged) return sashes();
     const first = low < 1 ? 0 : Math.ceil((low - 0.4) / STOREY), floors = Math.floor((high + 0.35) / STOREY);
     for (let f = first; f < Math.max(first + 1, floors); f++) {
       const y = f * STOREY, key = s + f * 101;
@@ -178,6 +185,55 @@ export function house(b: Building, world: World, parts: HouseParts, night: boole
         const wide = Math.min(1.7, unit * 0.36), slim = Math.min(0.85, unit * 0.18);
         if (pane(a + unit * 0.1, y + 0.85, wide, 1.45, 2, kk) && side === "front" && rand(kk + 50) < 0.6) decor.windowDecor(parts.decor, party, at, a + unit * 0.1, y + 0.85, wide, 1.45, n, false, kk);
         if (unit > 3.2) pane(a + unit * 0.64, y + 0.85, slim, 1.45, 1, kk + 3);
+      }
+    }
+
+    /** Pointed windows between the buttresses, and a big door in the front. */
+    function church() {
+      const tall = high - low, n1 = Math.max(1, Math.floor(width / (tall > 22 ? 4.6 : 5.4))), pw = width / n1, stone = new THREE.Color("#c9bfa8"), lead = new THREE.Color("#4a4640");
+      const lancet = (a: number, y: number, w: number, h: number, k: number) => {
+        const tip = [a + w / 2, y + h] as Pt; if (![[a - 0.2, y], [a + w + 0.2, y], [a + w + 0.2, y + h - w * 0.8], [a - 0.2, y + h - w * 0.8], tip].every((c) => insideRing(c as Pt, flatRing))) return;
+        const arch = (g: number, out: number, m: Mesher, c: THREE.Color) => { const p: THREE.Vector3[] = [at(a - g, y - g, out), at(a + w + g, y - g, out)]; for (let i = 0; i <= 6; i++) { const t = i / 6; p.push(at(a + w + g - (w / 2 + g) * t ** 1.5, y + h - w * 0.9 + (w * 0.9 + g) * Math.sin((t * Math.PI) / 2), out)); } for (let i = 5; i >= 0; i--) { const t = i / 6; p.push(at(a - g + (w / 2 + g) * t ** 1.5, y + h - w * 0.9 + (w * 0.9 + g) * Math.sin((t * Math.PI) / 2), out)); } for (let i = 1; i + 1 < p.length; i++) m.tri(p[0], p[i], p[i + 1], n, () => [0, 0], c); };
+        arch(0.22, SILL, parts.frames, stone); arch(0, SILL + 0.03, night && rand(k) < 0.7 ? parts.lit : parts.glass, night ? new THREE.Color("#e0a35a") : PANES[k % 3 | 0] ?? PANES[0]);
+        for (let i = 1; i < 3; i++) rect(parts.frames, a + (w * i) / 3 - 0.04, y, 0.08, h - w * 0.75, SILL + 0.05, lead);
+        for (let q = y + 1; q < y + h - w; q += 1.1) rect(parts.frames, a, q, w, 0.05, SILL + 0.05, lead);
+      };
+      if (width < 2.6) return;
+      for (let i = 0; i < n1; i++) {
+        const a = from + (i + 0.5) * pw, w = Math.min(2.4, pw * 0.42), kk = s + i * 13;
+        if (low < 1 && side === "front" && i === n1 >> 1) { const h = Math.min(4.2, tall * 0.4); rect(parts.frames, a - 1.35, low, 2.7, h + 0.3, SILL, stone); rect(parts.frames, a - 1.1, low, 2.2, h, SILL + 0.02, new THREE.Color("#4a3022")); rect(parts.frames, a - 0.03, low, 0.06, h, SILL + 0.03, lead); if (tall > h + 6) lancet(a - w / 2, low + h + 1.2, w, Math.min(9, tall - h - 3), kk); continue; }
+        // A tower has a window on every level, a nave one that takes most of the wall.
+        const levels = tall > 26 ? Math.floor(tall / 13) : 1;
+        for (let l = 0; l < levels; l++) lancet(a - w / 2, low + (tall / levels) * l + Math.min(2.6, tall * 0.18), w, Math.min(11, (tall / levels) * 0.62), kk + l);
+      }
+    }
+
+    /** Old town houses: a door with a light above it, and rows of tall windows with glazing bars, lower on every floor. */
+    function sashes() {
+      const storey = 3.35, floors = Math.max(1, Math.round((high - low) / storey)), n1 = Math.max(1, Math.round(width / 2.05)), pw = width / n1, white = new THREE.Color("#efece2"), doorAt = rand(s + 5) > 0.5 ? n1 - 1 : 0, shut = rand(s + 8) < 0.16, green = new THREE.Color(["#2f4a38", "#3a2a26", "#27385a", "#5a2320"][Math.floor(rand(s + 9) * 4)]);
+      if (side === "side" && width < 2.5) return;
+      for (let f = low < 1 ? 0 : Math.ceil(low / storey); f <= floors; f++) {
+        const y = f * storey, h = f === 0 ? 2.05 : Math.max(1.05, 1.95 - f * 0.22), w = Math.min(1.12, pw - 0.5);
+        if (w < 0.55 || y + 1.2 > high) break;
+        for (let i = 0; i < n1; i++) {
+          const a = from + i * pw + (pw - w) / 2, kk = s + f * 101 + i * 31;
+          if (taken(a, y, w) || (side === "side" && rand(kk) < 0.55)) continue;
+          if (f === 0 && low < 0.8 && side === "front" && i === doorAt) {
+            rect(parts.frames, a - 0.1, low, w + 0.2, 3.02, SILL, white);
+            rect(parts.frames, a, low, w, 2.2, SILL + 0.015, green);
+            rect(night && rand(kk) < 0.6 ? parts.lit : parts.glass, a + 0.04, low + 2.3, w - 0.08, 0.6, SILL + 0.03, night ? GLOW[1] : PANES[0]);
+            decor.door(parts.decor, party, at, a, low, w, n);
+            if (b.n) writeNumber(parts.numbers, b.n, a + w + 0.32, low + 1.75, n, (p, q) => at(p, q, SILL + 0.04));
+            continue;
+          }
+          if (!pane(a, y + 0.75, w, h, 2, kk)) continue;
+          // Glazing bars, a stone sill and sometimes shutters.
+          for (const q of [0.34, 0.67]) rect(parts.frames, a, y + 0.75 + h * q, w, 0.045, SILL + 0.06, white);
+          rect(parts.frames, a - 0.08, y + 0.75 + h * 0.5 - 0.03, w + 0.16, 0.07, SILL + 0.062, white);
+          rect(parts.frames, a - 0.14, y + 0.6, w + 0.28, 0.12, SILL + 0.05, new THREE.Color("#b9b2a2"));
+          if (shut && f < 2 && pw - w > 0.9) for (const x of [a - 0.52, a + w + 0.08]) rect(parts.frames, x, y + 0.72, 0.44, h + 0.06, SILL + 0.02, green);
+          if (side === "front" && rand(kk + 50) < 0.4) decor.windowDecor(parts.decor, party, at, a, y + 0.75, w, h, n, f === 0, kk);
+        }
       }
     }
 

@@ -37,5 +37,43 @@
       "BU05032803"
     ]
   },
-  "bufferMeters": 40
+  "bufferMeters": 40,
+  "cityAdapter": "delft",
+  "landmarks": [
+    {
+      "kind": "name",
+      "name": "Nieuwe Kerk"
+    },
+    {
+      "kind": "name",
+      "name": "Oude Kerk"
+    },
+    {
+      "kind": "name",
+      "name": "Stadhuis",
+      "osm": "Stadhuis Delft"
+    },
+    {
+      "kind": "name",
+      "name": "Oostpoort",
+      "lonlat": [
+        4.3665,
+        52.0089
+      ]
+    },
+    {
+      "kind": "name",
+      "name": "Vermeer Centrum"
+    },
+    {
+      "kind": "name",
+      "name": "Molen de Roos",
+      "osm": "De Roos"
+    },
+    {
+      "kind": "name",
+      "name": "Prinsenhof",
+      "osm": "Het Prinsenhof"
+    }
+  ]
 }

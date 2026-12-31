@@ -8,6 +8,7 @@ import { surroundings } from "./reflection.ts";
 import { sky } from "./sky.ts";
 import { Mesher, triangulate } from "./mesher.ts";
 import { barsTexture, groundTexture, lightPool, rand, wallTexture, type Ground } from "./textures.ts";
+import { canals } from "./canal.ts";
 import { FURNITURE, furniture, modelFor } from "./furniture.ts";
 import { canopy, signLook, signTexture, type Sign } from "./storefront.ts";
 import { terrain } from "./terrain.ts";
@@ -25,6 +26,9 @@ const GROUND: Record<string, [string, Ground]> = {
 };
 const EVERGREEN = new Set(["Pinus", "Picea", "Abies", "Ilex", "Taxus", "Cedrus", "Pseudotsuga"]);
 
+/** From a to b; the last part is the outline of the closed thing it belongs to, such as a parked car. */
+type Wall = [number, number, number, number, [number, number][]?];
+
 /** Walls that block walking, in a hash grid. */
 export class Obstacles {
   /** Paths that must stay open: walls and fences get a gap where one passes through. */
@@ -34,7 +38,7 @@ export class Obstacles {
       this.spread(this.open, [ax, ay, bx, by]);
     }
   }
-  private open = new Map<string, [number, number, number, number][]>();
+  private open = new Map<string, Wall[]>();
 
   /** Whether a path that must stay open passes within r metres. */
   nearPath(x: number, y: number, r: number) {
@@ -47,7 +51,7 @@ export class Obstacles {
 
   /** Add a wall, leaving 3 m free around every path that crosses it. */
   addOpen(ax: number, ay: number, bx: number, by: number) {
-    const len = Math.hypot(bx - ax, by - ay), cuts: number[] = [], seen = new Set<unknown>();
+    const len = Math.hypot(bx - ax, by - ay), cuts: [number, number][] = [], seen = new Set<unknown>();
     if (!len) return;
     for (let i = Math.floor(Math.min(ax, bx) / 10); i <= Math.floor(Math.max(ax, bx) / 10); i++)
       for (let j = Math.floor(Math.min(ay, by) / 10); j <= Math.floor(Math.max(ay, by) / 10); j++)
@@ -57,20 +61,30 @@ export class Obstacles {
           const ex = s[2] - s[0], ey = s[3] - s[1], den = (bx - ax) * ey - (by - ay) * ex;
           if (Math.abs(den) < 1e-9) continue;
           const t = ((s[0] - ax) * ey - (s[1] - ay) * ex) / den, u = ((s[0] - ax) * (by - ay) - (s[1] - ay) * (bx - ax)) / den;
-          if (t >= 0 && t <= 1 && u >= 0 && u <= 1) cuts.push(t * len);
+          if (t < -0.02 || t > 1.02 || u < 0 || u > 1) continue;
+          // A path that crosses at a slant needs a longer gap to be as wide.
+          const slant = Math.abs(den) / len / (Math.hypot(ex, ey) || 1);
+          cuts.push([t * len, Math.min(6, 1.5 / Math.max(slant, 0.2))]);
         }
     let from = 0;
-    for (const c of [...cuts.sort((p, q) => p - q), len + 1.5]) {
-      const to = Math.min(len, c - 1.5);
+    const gaps = cuts.map(([at, half]) => [at - half, at + half]).sort((p, q) => p[0] - q[0]);
+    for (const [start, end] of [...gaps, [len, len]]) {
+      const to = Math.min(len, start);
       if (to > from) this.add(ax + ((bx - ax) * from) / len, ay + ((by - ay) * from) / len, ax + ((bx - ax) * to) / len, ay + ((by - ay) * to) / len);
-      from = Math.max(from, c + 1.5);
+      from = Math.max(from, end);
     }
   }
 
-  private cells = new Map<string, [number, number, number, number][]>();
+  private cells = new Map<string, Wall[]>();
   add(ax: number, ay: number, bx: number, by: number) { this.spread(this.cells, [ax, ay, bx, by]); }
+  /** Something closed. Whoever got inside in spite of everything can always walk out. */
+  addBox(ring: [number, number][]) { ring.forEach(([ax, ay], i) => { const [bx, by] = ring[(i + 1) % ring.length]; this.spread(this.cells, [ax, ay, bx, by, ring]); }); }
 
-  private spread(cells: Map<string, [number, number, number, number][]>, s: [number, number, number, number]) {
+  /** While true nothing is added: the same walls are there already. */
+  closed = false;
+
+  private spread(cells: Map<string, Wall[]>, s: Wall) {
+    if (this.closed) return;
     const [ax, ay, bx, by] = s;
     for (let i = Math.floor(Math.min(ax, bx) / 10); i <= Math.floor(Math.max(ax, bx) / 10); i++)
       for (let j = Math.floor(Math.min(ay, by) / 10); j <= Math.floor(Math.max(ay, by) / 10); j++) {
@@ -81,10 +95,12 @@ export class Obstacles {
   }
   /** Push a circle out of all nearby walls. */
   resolve(p: { x: number; y: number }, r: number) {
+    const start: [number, number] = [p.x, p.y];
     for (let pass = 0; pass < 3; pass++)
       for (let i = Math.floor((p.x - r) / 10); i <= Math.floor((p.x + r) / 10); i++)
         for (let j = Math.floor((p.y - r) / 10); j <= Math.floor((p.y + r) / 10); j++)
-          for (const [ax, ay, bx, by] of this.cells.get(`${i},${j}`) ?? []) {
+          for (const [ax, ay, bx, by, box] of this.cells.get(`${i},${j}`) ?? []) {
+            if (box && insideRing(start, box)) continue;
             const dx = bx - ax, dy = by - ay;
             const t = Math.max(0, Math.min(1, ((p.x - ax) * dx + (p.y - ay) * dy) / (dx * dx + dy * dy || 1)));
             const ox = p.x - ax - t * dx, oy = p.y - ay - t * dy, d = Math.hypot(ox, oy);
@@ -142,7 +158,8 @@ export class Scenery {
   private readonly sun: THREE.DirectionalLight;
   private readonly toSun: THREE.Vector3;
   private queue: string[] = [];
-  private lamps: THREE.Vector3[] = [];
+  private lamps: (THREE.Vector3 & { userKey?: string })[] = [];
+  private building = "";
   private lights: THREE.PointLight[] = [];
   private readonly special = new Map<string, THREE.Material>();
   private readonly mirrors: { mirror: Mirror; own: THREE.Object3D }[] = [];
@@ -216,6 +233,7 @@ export class Scenery {
       bark: new THREE.MeshLambertMaterial({ color: "#5b4c40" }),
       needle: new THREE.MeshLambertMaterial({ color: "#2f4a30" }),
       metal: new THREE.MeshLambertMaterial({ color: "#4a4f55" }),
+      quay: new THREE.MeshLambertMaterial({ color: "#a59f94", map: pave.slab }), under: new THREE.MeshLambertMaterial({ color: "#14161a", polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4 }),
       object: new THREE.MeshLambertMaterial({ vertexColors: true, ...(night ? { emissive: "#0c0d10" } : {}) }),
       wood: new THREE.MeshLambertMaterial({ color: "#8a6a4a" }),
       green: new THREE.MeshLambertMaterial({ color: "#3f5a47" }),
@@ -251,6 +269,7 @@ export class Scenery {
       this.scene.add(l);
     }
     for (const l of world.landmarks) {
+      if (l.kind === "name") continue; // only a name on the map
       if (l.kind === "ring-bridge") { this.scene.add(ringBridge(l, night)); continue; }
       if (l.kind === "printed-concrete") { this.special.set(l.building, printedConcrete()); continue; }
       const mirror = new Mirror(this.scene, new THREE.Vector3(l.at[0], 3, -l.at[1])), own = mirrorHouse(l, mirror.material);
@@ -292,18 +311,44 @@ export class Scenery {
     add(steel, "#c9ced2");
   }
 
-  /** Build the nearest missing chunk. Returns false once everything is built. */
-  buildNext(x: number, y: number) {
-    if (!this.queue.length) return false;
+  /** Build the nearest missing chunk within reach. Returns false when there is none. */
+  buildNext(x: number, y: number, reach = Infinity) {
+    if (!this.queue.length) { this.settled = true; return false; }
     const s = this.world.chunkSize;
     const away = (k: string) => { const [i, j] = k.split(",").map(Number); return Math.hypot((i + 0.5) * s - x, (j + 0.5) * s - y); };
     let best = 0;
     this.queue.forEach((k, i) => { if (away(k) < away(this.queue[best])) best = i; });
+    if (away(this.queue[best]) > reach) { this.settled = true; return false; }
     this.buildChunk(this.queue.splice(best, 1)[0]);
     return true;
   }
 
+  /** Chunks that were built once keep their obstacles, which are small; only the pictures go. */
+  private readonly solid = new Set<string>();
+  /** Take down what is far away, or a whole old town would not fit into a phone. */
+  private release(x: number, y: number, beyond: number) {
+    for (let i = this.details.length - 1; i >= 0; i--) {
+      const d = this.details[i];
+      if (Math.hypot(d.x - x, d.y - y) < beyond) continue;
+      this.scene.remove(d.all);
+      d.all.traverse((o) => {
+        if (!(o instanceof THREE.Mesh || o instanceof THREE.Points)) return;
+        // Shapes that many share stay; the lists of where they stand go.
+        if (o instanceof THREE.InstancedMesh) o.dispose(); else o.geometry.dispose();
+        const map = !Array.isArray(o.material) && (o.material as THREE.MeshBasicMaterial).map;
+        if (map && o.userData.own) { map.dispose(); (o.material as THREE.Material).dispose(); }
+      });
+      this.details.splice(i, 1);
+      this.lamps = this.lamps.filter((l) => l.userKey !== d.key);
+      this.queue.push(d.key);
+      return; // one at a time
+    }
+  }
+
   private buildChunk(key: string) {
+    this.building = key;
+    this.obstacles.closed = this.solid.has(key);
+    this.solid.add(key);
     const chunk = this.world.chunks[key], group = new THREE.Group(), up = new THREE.Vector3(0, 1, 0);
     for (const [kind, polys] of Object.entries(chunk.ground)) {
       const m = new Mesher();
@@ -314,7 +359,8 @@ export class Scenery {
       mesh.renderOrder = -90 + this.world.groundOrder.indexOf(kind);
       group.add(mesh);
     }
-    group.add(terrain(key, this.relief, this.world.chunkSize)!);
+    group.add(terrain(key, this.relief, this.world.chunkSize, undefined, undefined, undefined, chunk.floor)!);
+    if (chunk.deep) group.add(canals(chunk.deep, { water: this.mats.slope.water, brick: this.mats.brickwall, stone: this.mats.quay, dark: this.mats.under }));
     const parts = new HouseParts(), night = this.mode === "night";
     const block = (a: THREE.Vector3, b: THREE.Vector3) => this.obstacles.addOpen(a.x, -a.z, b.x, -b.z);
     for (const b of chunk.buildings) {
@@ -365,18 +411,28 @@ export class Scenery {
   /** Height of the ground at a place. */
   private ground(x: number, y: number) { return this.relief.height(x, y); }
 
+  /** An outline with extra corners where the ground rises or falls in between; otherwise a long hedge would vanish into a slope. */
+  private draped(ring: [number, number][]): [number, number][] {
+    return ring.flatMap((a, i) => {
+      const b = ring[(i + 1) % ring.length], n = Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / 3), za = this.ground(...a), zb = this.ground(...b);
+      const between = Array.from({ length: Math.max(0, n - 1) }, (_, k): [number, number] => [a[0] + ((b[0] - a[0]) * (k + 1)) / n, a[1] + ((b[1] - a[1]) * (k + 1)) / n]);
+      return between.some(([x, y], k) => Math.abs(this.ground(x, y) - za - ((zb - za) * (k + 1)) / n) > 0.12) ? [a, ...between] : [a];
+    });
+  }
+
   /** Hedges are clipped blocks; other planting is a cluster of rounded bushes. */
   private shrubs(list: any[][], group: THREE.Group, detail: THREE.Group, balls: [number, number, number, number][]) {
     const hedge = new Mesher(), up = new THREE.Vector3(0, 1, 0);
     for (const [kind, cm, flat] of list as [string, number, number[][]][]) {
-      const h = cm / 100, rings = flat.map((r) => points(r));
+      const h = cm / 100, outline = flat.map((r) => points(r)), rings = outline.map((r) => this.draped(r));
       if (kind === "hedge") {
         for (const ring of rings) ring.forEach(([ax, ay], i) => {
-          const [bx, by] = ring[(i + 1) % ring.length], n = new THREE.Vector3(by - ay, 0, bx - ax).normalize(), len = Math.hypot(bx - ax, by - ay);
+          const [bx, by] = ring[(i + 1) % ring.length], n = new THREE.Vector3(by - ay, 0, bx - ax).normalize();
           // The side that faces outwards depends on the direction of the outline, so draw both.
           for (const m of [n, n.clone().negate()]) hedge.quad([new THREE.Vector3(ax, this.ground(ax, ay), -ay), new THREE.Vector3(bx, this.ground(bx, by), -by), new THREE.Vector3(bx, h + this.ground(bx, by), -by), new THREE.Vector3(ax, h + this.ground(ax, ay), -ay)], m, undefined, (p) => [Math.hypot(p.x - ax, p.z + ay) / 1.2, p.y / 1.2]);
-          if (h > 0.6 && len > 0.3) this.obstacles.addOpen(ax, ay, bx, by);
         });
+        // By whole sides, or the gap where a path passes would end at the next corner.
+        if (h > 0.6) for (const ring of outline) ring.forEach(([ax, ay], i) => { const [bx, by] = ring[(i + 1) % ring.length]; if (Math.hypot(bx - ax, by - ay) > 0.3) this.obstacles.addOpen(ax, ay, bx, by); });
         triangulate(rings.map((r) => r.map(([x, y]) => new THREE.Vector3(x, h + this.ground(x, y), -y))), up, (a, b, c) => hedge.tri(a, b, c, up, (p) => [p.x / 1.2, p.z / 1.2]));
         continue;
       }
@@ -433,7 +489,7 @@ export class Scenery {
     for (const [x, y, deg] of taken) {
       const a = (deg * Math.PI) / 180, half = CARS[kind([x, y])].length / 2 - 0.05, lx = Math.cos(a) * half, ly = Math.sin(a) * half, wx = -Math.sin(a) * 0.85, wy = Math.cos(a) * 0.85, cx = x / 100, cy = y / 100;
       const c = [[lx + wx, ly + wy], [-lx + wx, -ly + wy], [-lx - wx, -ly - wy], [lx - wx, ly - wy]];
-      c.forEach(([px, py], i) => { const [qx, qy] = c[(i + 1) % 4]; this.obstacles.add(cx + px, cy + py, cx + qx, cy + qy); });
+      this.obstacles.addBox(c.map(([px, py]): [number, number] => [cx + px, cy + py]));
     }
   }
 
@@ -450,7 +506,9 @@ export class Scenery {
     if (!list.length) return;
     const { map, spots } = signTexture(list), m = new Mesher();
     list.forEach(({ corners, normal }, i) => { const [u0, v0, u1, v1] = spots[i], uv = new Map(corners.map((p, k) => [p, [k === 1 || k === 2 ? u1 : u0, k < 2 ? v0 : v1] as [number, number]])); m.quad(corners, normal, undefined, (p) => uv.get(p)!); });
-    group.add(new THREE.Mesh(m.geometry(), new THREE.MeshBasicMaterial({ map })));
+    const board = new THREE.Mesh(m.geometry(), new THREE.MeshBasicMaterial({ map }));
+    board.userData.own = true;
+    group.add(board);
   }
 
   private props(props: Record<string, any[][]>, group: THREE.Group, near: THREE.Group) {
@@ -474,7 +532,7 @@ export class Scenery {
     place(get("lamp"), shapes.head, mats.bulb);
     if (this.mode === "night") {
       place(get("lamp"), shapes.pool, mats.pool, undefined, -50);
-      for (const p of get("lamp")) this.lamps.push(new THREE.Vector3(p[0] / 100, 4.8 + this.ground(p[0] / 100, p[1] / 100), -p[1] / 100));
+      for (const p of get("lamp")) this.lamps.push(Object.assign(new THREE.Vector3(p[0] / 100, 4.8 + this.ground(p[0] / 100, p[1] / 100), -p[1] / 100), { userKey: this.building }));
     }
     // Street furniture faces the path it stands at.
     const kinds = new Map<string, any[][]>();
@@ -550,14 +608,18 @@ export class Scenery {
     this.festive.time.value += dt;
     for (const { mirror, own } of this.mirrors) {
       // Wait until the surroundings exist, or the glass would show an empty field.
-      if (!this.queue.length) mirror.update(dt, renderer, own);
+      if (this.settled) mirror.update(dt, renderer, own);
     }
   }
+
+  /** Whether everything around the player stands. */
+  settled = false;
 
   /** Move the few real lights to the street lamps closest to the player. */
   update(x: number, y: number) {
     // Whatever the haze hides completely need not be drawn. That is most of the map.
     const sight = (this.scene.fog as THREE.Fog).far + this.world.chunkSize * 0.75;
+    this.release(x, y, sight + 500);
     let built = false;
     for (const d of this.details) {
       d.all.visible = Math.hypot(d.x - x, d.y - y) < sight;

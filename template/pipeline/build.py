@@ -11,6 +11,7 @@ import gzip
 import heapq
 import json
 import math
+import re
 import sys
 from collections import defaultdict
 from pathlib import Path
@@ -109,6 +110,7 @@ class Builder:
                    for l in self.cfg.get("landmarks", []))
 
     def ground(self):
+        self.wide = []
         by_class = defaultdict(list)
         for layer in ("bgt_begroeidterreindeel", "bgt_onbegroeidterreindeel", "bgt_ondersteunendwegdeel",
                       "bgt_waterdeel", "bgt_wegdeel"):
@@ -143,6 +145,7 @@ class Builder:
                     if kind == "water":
                         # One steps over a narrow ditch; only wider water stops people.
                         wide = part.buffer(-1.3).buffer(1.4).intersection(part)
+                        self.wide.append(wide)
                         self.chunks[f"{cx},{cy}"]["wide"] = [[self.flat(r.coords[:-1]) for r in (p.exterior, *p.interiors)] for p in polygons(wide)]
 
     def buildings(self):
@@ -317,7 +320,7 @@ class Builder:
             if not u and shapes[i].area > 250:
                 b["t"] = 3  # large and without an address: a hall
             b["p"] = []
-        found = []
+        churches, found = [], []
         for e in self.load("osm")["elements"] + (self.load("osm_places") or {"elements": []})["elements"]:
             tags = e.get("tags") or {}
             kind = self.category(tags)
@@ -331,9 +334,17 @@ class Builder:
                 spot = Polygon([self.to_rd.transform(p["lon"], p["lat"]) for p in e["geometry"]]).representative_point()
             else:
                 continue
+            # A church stays one when it became a theatre, and when somebody lives in a corner of it.
+            built = tags.get("building") in ("church", "cathedral", "chapel") or re.search(r"kerk$", tags.get("name", ""), re.I) and kind == "culture"
+            if tags.get("religion", "christian") == "christian" and (built or tags.get("amenity") == "place_of_worship"):
+                churches.append((spot, 3 if built else 0))
             if self.inside.contains(spot) and not any(spot.distance(q) < 6 and (n == tags.get("name", "") or k == kind) for q, k, n in found):
                 found.append((spot, kind, tags.get("name", "")))
         self.known_places = len(found)
+        for spot, homes in churches:
+            for i in tree.query(spot.buffer(12), predicate="intersects"):
+                if shapes[i].area > 250 and max(every[i]["v"][2::3]) > 1000 and shapes[i].distance(spot) < 12 and (uses.get(i) or {}).get(0, 0) <= homes:
+                    every[i]["t"] = 9
         # Shops the register knows but OpenStreetMap does not get a front without a name.
         found += [(q, k, "") for q, k in shops if not any(q.distance(o) < 13 for o, *_ in found)]
         rows, homeless, signs = defaultdict(list), 0, []
@@ -544,6 +555,13 @@ class Builder:
         if self.inside.contains(Point(x, y)):
             self.chunks[self.key(x, y)]["props"][kind].append([*self.cm(x, y), *extra])
 
+    def tall(self, x, y, noted):
+        """Height of a tree: as the city noted it, or else as the laser scan saw it."""
+        if noted or not self.heights:
+            return noted
+        top = self.heights.above(x, y, 1.5)
+        return round(min(top, 32)) if top == top and top > 2.5 else 0
+
     def buildings_tree(self):
         if not hasattr(self, "_houses"):
             self._houses = STRtree(self.solid)
@@ -604,14 +622,14 @@ class Builder:
             digits = "".join(c if c.isdigit() else " " for c in t.get("hoogte") or "").split()
             species = (t.get("boomsoort") or "").split(" ")[0]
             trees.append(Point(x, y))
-            self.add("tree", x, y, int(digits[-1]) if digits else 0, species)
+            self.add("tree", x, y, self.tall(x, y, int(digits[-1]) if digits else 0), species)
         # The national map also has trees that are not in the municipal register.
         known = unary_union([p.buffer(2) for p in trees]) if trees else Point(0, 0)
         known = prep(known)
         for f in self.load("bgt_vegetatieobject_punt"):
             x, y = f["geometry"]["coordinates"][:2]
             if not known.contains(Point(x, y)):
-                self.add("tree", x, y, 0, "")
+                self.add("tree", x, y, self.tall(x, y, 0), "")
         kinds = {
             "bgt_paal": {"lichtmast": "lamp", "afsluitpaal": "bollard", "poller": "bollard", "verkeersregelinstallatiepaal": "signal", "vlaggenmast": "flagpole"},
             "bgt_straatmeubilair": {"fietsenrek": "bikerack", "bank": "bench", "picknicktafel": "picnic", "abri": "shelter", "speelvoorziening": "play",
@@ -633,6 +651,16 @@ class Builder:
                     if self.inside.contains(c) and p.area > 3 and not len(self.buildings_tree().query(p.buffer(-.5), predicate="intersects")):
                         top = self.heights.above(c.x, c.y, 1.5) if self.heights else 0
                         self.chunks[self.key(c.x, c.y)]["props"]["canopy"].append([self.flat(p.exterior.coords[:-1]), round(min(max(top if top == top else 0, 2.5), 6) * 100)])
+        # What a city lists on top of the national map; `object` leaves out what stands there already.
+        for name, kind in {"banken": "bench", "fietsenrekken": "bikerack", }.items():
+            for r in self.load(f"city_things_{name}"):
+                self.object(kind, *self.to_rd.transform(r["geo_point_2d"]["lon"], r["geo_point_2d"]["lat"]))
+        lamps = [Point(p[0] / 100 + self.origin[0], p[1] / 100 + self.origin[1]) for c in self.chunks.values() for p in c["props"].get("lamp", [])]
+        there = STRtree(lamps)
+        for r in self.load("city_things_lichtmasten"):
+            p = Point(self.to_rd.transform(r["geo_point_2d"]["lon"], r["geo_point_2d"]["lat"]))
+            if not lamps or not len(there.query(p, predicate="dwithin", distance=4)):
+                self.add("lamp", p.x, p.y)
         self.bridge_rails()
         for f in self.load("city_ndw-verkeersborden-eindhoven"):
             g = f.get("geometry") or {}
@@ -913,13 +941,13 @@ class Builder:
         drawn = []
         for f in self.load("bgt_scheiding_lijn"):
             line = shape(f["geometry"]).intersection(self.area).simplify(.1)
-            if f["properties"].get("relatieve_hoogteligging", 0) <= 0:
+            if f["properties"].get("relatieve_hoogteligging", 0) <= 0 and f["properties"].get("type") not in ("kademuur", "damwand"):
                 line = self.open_up(line)
                 drawn.append(line)
                 fence(f["properties"].get("type", "hek"), line)
         for f in self.load("bgt_scheiding_vlak"):
-            if f["properties"].get("relatieve_hoogteligging", 0) != 0:
-                continue
+            if f["properties"].get("relatieve_hoogteligging", 0) != 0 or f["properties"].get("type") == "kademuur":
+                continue  # quays are drawn with the water
             for p in polygons(self.open_up(make_valid(shape(f["geometry"])).intersection(self.area).simplify(.05).buffer(0))):
                 drawn.append(p)
                 c = p.representative_point()
@@ -941,13 +969,106 @@ class Builder:
                 continue  # only the building itself was drawn
             yield yard, built
 
+    def canals(self):
+        """Water between quays lies lower than the street, with a wall down to it: chunk "deep" is [rings, depth in cm, edges
+        that are the side of a bridge]. Ponds and ditches with a grass bank are part of the slopes instead."""
+        hard = [make_valid(shape(f["geometry"])) for f in self.load("bgt_wegdeel")] + [make_valid(shape(f["geometry"])) for f in self.load("bgt_onbegroeidterreindeel")]
+        over = [make_valid(shape(f["geometry"])) for f in self.load("bgt_wegdeel") if f["properties"].get("relatieve_hoogteligging", 0) > 0]
+        paved, bridges = STRtree(hard + list(self.solid)), STRtree(over)
+        everything = hard + list(self.solid)
+        whole, count = unary_union([w.buffer(.02) for w in self.wide if not w.is_empty]), 0
+        quays = []
+        for water in polygons(whole):
+            rim = water.boundary
+            beside = [everything[i] for i in paved.query(rim, predicate="dwithin", distance=.8)]
+            if not beside or rim.intersection(unary_union(beside).buffer(.8)).length < rim.length * .45 or water.area < 25:
+                continue
+            quays.append(water)
+        self.quays = unary_union(quays) if quays else Polygon()
+        for water in quays:
+            depth = self.water_depth(water)
+            minx, miny, maxx, maxy = water.bounds
+            for cx in range(int((minx - self.origin[0]) // CHUNK), int((maxx - self.origin[0]) // CHUNK) + 1):
+                for cy in range(int((miny - self.origin[1]) // CHUNK), int((maxy - self.origin[1]) // CHUNK) + 1):
+                    x, y = self.origin[0] + cx * CHUNK, self.origin[1] + cy * CHUNK
+                    if f"{cx},{cy}" not in self.chunks:
+                        continue
+                    for p in polygons(water.intersection(box(x, y, x + CHUNK, y + CHUNK)).simplify(.08)):
+                        rings, sides = [], []
+                        for r in (p.exterior, *p.interiors):
+                            pts = list(r.coords)
+                            rings.append(self.flat(pts[:-1]))
+                            for k, (a, b) in enumerate(zip(pts, pts[1:])):
+                                mid = Point((a[0] + b[0]) / 2, (a[1] + b[1]) / 2)
+                                on_edge = min(abs(mid.x - x), abs(mid.x - x - CHUNK), abs(mid.y - y), abs(mid.y - y - CHUNK)) < .06
+                                sides.append(2 if on_edge else int(math.dist(a, b) > 2.2 and len(bridges.query(mid, predicate="dwithin", distance=.5)) > 0))
+                        self.chunks[f"{cx},{cy}"].setdefault("deep", []).append([rings, round(depth * 100), sides])
+                        count += 1
+        print(f"canals: {len(quays)} pieces of water between quays")
+
+    def floors(self):
+        """Level ground of squares with canals, exact to the quay: without the canals and without the slopes."""
+        n = CHUNK // 2 + 1
+        for key, c in self.chunks.items():
+            if "deep" not in c:
+                continue
+            cx, cy = map(int, key.split(","))
+            x, y = self.origin[0] + cx * CHUNK, self.origin[1] + cy * CHUNK
+            left = box(x, y, x + CHUNK, y + CHUNK).difference(self.quays)
+            if "relief" in c:
+                grid = []
+                for v in c["relief"]:
+                    grid += [0] * (v - 1000) if v >= 1000 else [v]
+                g = np.array(grid + [0] * (n * n - len(grid))).reshape(n, n) != 0
+                cell = g[:-1, :-1] | g[1:, :-1] | g[:-1, 1:] | g[1:, 1:]
+                strips = []
+                for j in range(n - 1):
+                    i = 0
+                    while i < n - 1:
+                        if cell[j, i]:
+                            k = i
+                            while k < n - 1 and cell[j, k]:
+                                k += 1
+                            strips.append(box(x + i * 2, y + j * 2, x + k * 2, y + j * 2 + 2))
+                            i = k
+                        i += 1
+                if strips:
+                    left = left.difference(unary_union(strips))
+            c["floor"] = [[self.flat(r.coords[:-1]) for r in (p.exterior, *p.interiors)] for p in polygons(left.simplify(.04))]
+
+    def water_depth(self, water):
+        """How far the water lies under the street: what the laser saw of its surface, or the usual metre."""
+        if not self.heights:
+            return 1.0
+        inner, rim, low, high = water.buffer(-1.2), water.buffer(3).difference(water.buffer(.8)), [], []
+        minx, miny, maxx, maxy = water.bounds
+        for k in range(400):
+            x, y = minx + (k * .618034 % 1) * (maxx - minx), miny + (k + .5) / 400 * (maxy - miny)
+            p = Point(x, y)
+            i, j = int(self.heights.y1 - y), int(x - self.heights.x0)
+            if not (0 <= i < self.heights.dtm.shape[0] and 0 <= j < self.heights.dtm.shape[1]):
+                continue
+            if inner.contains(p):
+                v = self.heights.dsm[i * 2:i * 2 + 2, j * 2:j * 2 + 2]
+                low += [int(q) for q in v.ravel() if q != -32768]
+            elif rim.contains(p) and self.heights.dtm[i, j] != -32768:
+                high.append(int(self.heights.dtm[i, j]))
+        for d in np.linspace(0, max(rim.length, 1), 60):
+            p = water.exterior.interpolate(d % water.exterior.length)
+            i, j = int(self.heights.y1 - p.y), int(p.x - self.heights.x0)
+            v = self.heights.dtm[max(0, i - 3):i + 4, max(0, j - 3):j + 4]
+            high += [int(q) for q in v.ravel() if q != -32768]
+        if len(low) < 8 or len(high) < 8:
+            return 1.0
+        return min(2.4, max(.6, (float(np.median(high)) - float(np.percentile(low, 20))) / 100))
+
     def slopes(self, decks):
         """Ground that is not level with the streets, per chunk: one height per 2 m in steps of 5 cm; 1000 + n is a run of n zeros."""
         if not self.heights:
             return
         paths = [LineString([(d[2] / 100 + self.origin[0], d[3] / 100 + self.origin[1]), (d[5] / 100 + self.origin[0], d[6] / 100 + self.origin[1])]).buffer(d[1] / 100)
                  for d in decks]
-        h, n = relief(self.heights, self.load, self.solid, paths), CHUNK // 2 + 1
+        h, n = relief(self.heights, self.load, self.solid, paths, self.quays), CHUNK // 2 + 1
         cells = 0
         for key in list(self.chunks):
             cx, cy = map(int, key.split(","))
@@ -969,6 +1090,27 @@ class Builder:
             self.chunks[key]["relief"] = out
         print(f"relief: {cells * 4 / 1e4:.0f} hectares above or below street level")
 
+    def find_landmarks(self):
+        """Landmarks that only have a name get their place from OpenStreetMap."""
+        for l in self.cfg.get("landmarks", []):
+            if "lonlat" in l:
+                l["at"] = self.to_rd.transform(*l.pop("lonlat"))
+            if "at" in l:
+                continue
+            spots = []
+            for e in self.load("osm")["elements"] + (self.load("osm_places") or {"elements": []})["elements"]:
+                if l.get("osm", l["name"]) == (e.get("tags") or {}).get("name") and "highway" not in e["tags"]:
+                    g = [e] if "lon" in e else [e["center"]] if "center" in e else e.get("geometry") or []
+                    if g:
+                        x, y = zip(*[self.to_rd.transform(p["lon"], p["lat"]) for p in g])
+                        spots.append((sum(x) / len(x), sum(y) / len(y)))
+            spots = [q for q in spots if self.inside.contains(Point(q))]
+            if spots:
+                l["at"] = spots[0]
+            else:
+                print(f"landmark {l['name']} was not found")
+        self.cfg["landmarks"] = [l for l in self.cfg.get("landmarks", []) if "at" in l]
+
     def run(self):
         decks = self.decks()
         self.ground()
@@ -983,12 +1125,15 @@ class Builder:
         shades = self.colours()
         self.props()
         self.fences()
+        self.canals()
         self.slopes(decks)
+        self.floors()
         self.cycle_lines()
         self.shrubs()
         self.corners()
         self.parking()
         print("kept clear:", dict(self.moved))
+        self.find_landmarks()
         world = {
             "id": self.cfg["id"], "name": self.cfg["name"], "shortName": self.cfg.get("shortName", self.cfg["name"]), "city": self.cfg.get("cityAdapter", ""),
             "origin": self.origin, "center": self.to_rd.transform(*self.origin, direction="INVERSE"), "chunkSize": CHUNK, "groundOrder": GROUND,

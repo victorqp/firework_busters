@@ -53,7 +53,7 @@ export class Intro {
     const glide = 1 - Math.exp(-2.2 * dt);
     at.x += (this.goal.x - at.x) * glide;
     at.y += (this.goal.y - at.y) * glide;
-    this.scenery.buildNext(this.goal.x, this.goal.y);
+    this.scenery.buildNext(this.goal.x, this.goal.y, 720);
     this.root.classList.toggle("title", t >= TITLE);
     this.root.classList.toggle("menu", t >= MENU);
 

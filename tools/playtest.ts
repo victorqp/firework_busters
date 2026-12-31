@@ -49,6 +49,8 @@ const dice = (seed: number) => () => { seed = (seed + 0x6d2b79f5) | 0; let t = M
 const open = [...map.open].map((k) => map.nav.nodes[k]), found: Record<string, string[]> = {}, note = (what: string, x: number, y: number) => (found[what] ??= []).push(`${Math.round(x)},${Math.round(y)}`);
 const sum = { rounds: 0, rascal: 0, patrol: 0, lit: 0, paid: 0, caught: 0, catches: 0, missed: 0, stuck: 0, metres: 0, chases: 0, lost: 0, carsOff: 0, cars: 0, firstBuy: [] as number[], noMoney: 0, corrections: 0, frames: 0, work: 0, slow: 0, slowest: 0 };
 const roads = new Map<string, Pt[][][]>();
+/** Pavements and cycle paths run on across side streets; a car on one is fine when the road goes on before and behind it. */
+const crossing = (m: any) => [1, -1].every((way) => [2, 4, 6, 8].some((d) => onRoad(m.x + Math.cos(m.heading) * d * way, m.y + Math.sin(m.heading) * d * way)));
 const onRoad = (x: number, y: number) => { const s = world.chunkSize, k = `${Math.floor(x / s)},${Math.floor(y / s)}`; if (!roads.has(k)) roads.set(k, ["asphalt", "brickroad", "parking", "busway"].flatMap((g) => (world.chunks[k]?.ground[g] ?? []).map((r: any) => r.map((q: any) => points(q))))); return roads.get(k)!.some((r) => insideRing([x, y], r[0]) && !r.slice(1).some((h) => insideRing([x, y], h))); };
 
 for (let n = part; n < rounds; n += parts) {
@@ -114,8 +116,7 @@ for (let n = part; n < rounds; n += parts) {
     yaw += stickTurn(x) * DT;
     const speed = me.penalty > 0 ? stickSpeed(push, { walk: CONFIG.walkSpeed, run: CONFIG.walkSpeed }) : stickSpeed(push, { walk: CONFIG.walkSpeed, run: Math.max(CONFIG.walkSpeed, sim.topSpeed(me)) }), len = Math.hypot(x, y) || 1, sin = Math.sin(yaw), cos = Math.cos(yaw), steps = Math.max(1, Math.ceil((speed * DT) / 0.2)), was = { ...p };
     for (let i = 0; i < steps; i++) {
-      map.surface.move(p, (((x / len) * cos - (y / len) * sin) * speed * DT) / steps, (((x / len) * sin + (y / len) * cos) * speed * DT) / steps);
-      if (p.z - map.surface.ground(p.x, p.y) < 1.5) scenery.obstacles.resolve(p, 0.35);
+      map.surface.step(p, (((x / len) * cos - (y / len) * sin) * speed * DT) / steps, (((x / len) * sin + (y / len) * cos) * speed * DT) / steps, (q) => scenery.obstacles.resolve(q, 0.35));
     }
     sum.metres += Math.hypot(p.x - was.x, p.y - was.y);
     sim.move("me", p.x, p.y, p.z, speed, yaw);
@@ -144,7 +145,7 @@ for (let n = part; n < rounds; n += parts) {
     }
     if (traffic && t < 90) {
       traffic.update(DT, p);
-      if (Math.round(t * 20) % 20 === 0) for (const m of traffic.movers.car) if (m.x < 1e8 && !Number.isNaN(m.heading)) { sum.cars++; if (!onRoad(m.x, m.y)) { sum.carsOff++; note("car beside the road", m.x, m.y); } if (!map.walls.clear([m.x - Math.cos(m.heading) * 1.8, m.y - Math.sin(m.heading) * 1.8], [m.x + Math.cos(m.heading) * 1.8, m.y + Math.sin(m.heading) * 1.8])) note("car in a wall", m.x, m.y); }
+      if (Math.round(t * 20) % 20 === 0) for (const m of traffic.movers.car) if (m.x < 1e8 && !Number.isNaN(m.heading)) { sum.cars++; if (!onRoad(m.x, m.y) && !crossing(m)) { sum.carsOff++; note("car beside the road", m.x, m.y); } if (!map.walls.clear([m.x - Math.cos(m.heading) * 1.8, m.y - Math.sin(m.heading) * 1.8], [m.x + Math.cos(m.heading) * 1.8, m.y + Math.sin(m.heading) * 1.8])) note("car in a wall", m.x, m.y); }
     }
     if (traffic) { const ms = performance.now() - began; sum.frames++; sum.work += ms; if (ms > 8 && t > 5) sum.slow++; if (t > 5) sum.slowest = Math.max(sum.slowest, ms); }
     if (t > 240 && role === "rascal" && bought < 0 && !(found as any)[`x${n}`]) { note("no fireworks after four minutes", p.x, p.y); bought = 0; }
