@@ -7,7 +7,7 @@ import { DIVE_SECONDS, divePose, heightFor, type DivePlan } from "../shared/dive
 import { insideRing, snapToWay, type Pt } from "../shared/places.ts";
 import { onRadar } from "../shared/stick.ts";
 import { Bicycle } from "./bicycle.ts";
-import { Celebration } from "./celebration.ts";
+import { Celebration, newYear } from "./celebration.ts";
 import { toGameMap } from "./mapdata.ts";
 import { Mission } from "./mission.ts";
 import { OnlineRound, claimName, findRoom, newRoomCode, savePin } from "./online.ts";
@@ -182,7 +182,7 @@ function play(world: World, mode: Mode, intro: Intro | null, start: Pt | null, r
   };
   /** What every client does when fireworks go off anywhere. */
   const fireworksAt = (at: { x: number; y: number }, size: Firework, view?: "full" | "sky") => {
-    party.start(at, size, nearestName(at.x, at.y), new Date().getFullYear() + 1, view);
+    party.start(at, size, nearestName(at.x, at.y), newYear(), view);
     if (party.view) big.toggle(false);
     // Only the patrol has to go there. On the map of a rascal it would just look like one more dealer.
     if (role === "rascal") return;

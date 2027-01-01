@@ -6,6 +6,9 @@ import type { Sound } from "./sound.ts";
 
 const shuffle = <T,>(list: T[]) => { const a = [...list]; for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
 
+/** The year everybody is cheering for: the next one, and once it has come that very year, until the summer. */
+export const newYear = (now = new Date()) => now.getFullYear() + (now.getMonth() >= 6 ? 1 : 0);
+
 /** The moment a rascal's fireworks go off, shared by every player. */
 export class Celebration {
   /** Full screen stops the game for everyone alike. Fireworks further away are only up in the sky, and then this stays null. */
