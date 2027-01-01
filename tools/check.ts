@@ -14,7 +14,7 @@ const ctx: any = new Proxy({}, { get: (_, k) => (String(k).endsWith("Gradient") 
 const THREE = await import("three");
 const { Scenery } = await import("../template/game/client/scene.ts");
 const { toGameMap, toRules } = await import("../template/game/client/mapdata.ts");
-const { points } = await import("../template/game/client/world.ts");
+const { points, roleOf } = await import("../template/game/client/world.ts");
 const { insideRing, snapToWay } = await import("../template/game/shared/places.ts");
 const { Walls } = await import("../template/game/shared/walls.ts");
 const { Sim, standings } = await import("../template/game/shared/sim.ts");
@@ -147,7 +147,7 @@ function check(id: string) {
   const walkOn = ["paving", "asphalt", "brickroad", "parking", "footway", "cycleway", "busway"]; let wetCells = 0; const hidden: string[] = [];
   for (const [k, c] of Object.entries(world.chunks) as any) {
     if (!c.wide?.length) continue;
-    const dry = walkOn.flatMap((g) => (c.ground[g] ?? []).map((r: number[][]) => r.map((q) => points(q)))), [i, j] = k.split(",").map(Number), s = world.chunkSize;
+    const dry = Object.keys(c.ground).filter((g) => walkOn.includes(roleOf(g))).flatMap((g) => c.ground[g].map((r: number[][]) => r.map((q) => points(q)))), [i, j] = k.split(",").map(Number), s = world.chunkSize;
     for (let x = i * s + 1; x < (i + 1) * s; x += 2) for (let y = j * s + 1; y < (j + 1) * s; y += 2) if (map.water.at(x, y)) { wetCells++; if (dry.some((r: Pt[][]) => insideRing([x, y], r[0]) && !r.slice(1).some((h) => insideRing([x, y], h)))) hidden.push(spot([x, y])); }
   }
   few("places that look like pavement but count as water", hidden.length, wetCells, 0.002, hidden);
@@ -183,7 +183,7 @@ function check(id: string) {
   const fronts = chunks.flatMap((c) => c.buildings).flatMap((b) => b.p ?? []), usual = chunks.flatMap((c) => c.buildings).filter((b) => b.t).length;
   say(Array.isArray(world.places) && (world.places[0] < 5 || fronts.length > world.places[0] * 0.4), "shops, restaurants, bars, gyms and the like have their own front", `${fronts.length} fronts for ${world.places?.[0] ?? "?"} known places: ${Object.entries(fronts.reduce((o: any, p) => ({ ...o, [p[4]]: (o[p[4]] ?? 0) + 1 }), {})).map(([k, v]) => `${v} ${k}`).join(", ")}`);
   const things = Object.entries(chunks.reduce((o: Record<string, number>, c) => { for (const [k, v] of Object.entries(c.props) as any) o[k] = (o[k] ?? 0) + v.length; return o; }, {}));
-  const drawn = new Set([...FURNITURE, "tree", "lamp", "bollard", "sign", "corner", "name", "dash", "fence", "wall", "shrub", "park", "canopy", "place", "boat"]), blank = things.filter(([k]) => !drawn.has(k));
+  const drawn = new Set([...FURNITURE, "tree", "lamp", "bollard", "sign", "corner", "name", "dash", "fence", "wall", "shrub", "park", "canopy", "place", "boat", "gully", "manhole", "hydrant", "grate", "mast", "stoop", "steps", "awning", "platform", "zebra", "stop", "tramsign", "tramstop", "rail", "toy"]), blank = things.filter(([k]) => !drawn.has(k));
   say(!blank.length && FURNITURE.every((k) => furniture(modelFor(k, 0.5))), "everything in the street has a model", blank.length ? `not drawn: ${blank.map(([k, n]) => `${n} ${k}`).join(", ")}` : things.filter(([k]) => FURNITURE.includes(k)).map(([k, n]) => `${n} ${k}`).join(", "));
   const named = fronts.filter((p) => p[5]).length + props("place").length;
   say(world.places[0] < 5 || named > 0, "places carry their name, in the street and on the map", `${named} names`);
@@ -268,6 +268,15 @@ function check(id: string) {
     few("cars that swing off their course", all("off its course", ["car"]), all("cars", ["car"]), 0.002, at("off its course", ["car"]));
     few("people and cars that do not move for twenty seconds", all("stood still"), all("in twenty seconds"), 0.005, at("stood still"));
     few("people and cars that only go up and down", all("came back"), all("in twenty seconds"), 0.05, at("came back"));
+  }
+
+  // Whoever walks on comes to blocks that are not built yet. Once each of them stopped the game for half a second.
+  {
+    const fresh: any = new Scenery(world, "night"), far = 1e5, took: number[] = [];
+    for (;;) { const a = performance.now(); if (!fresh.buildNext(far, far, Infinity, 4)) break; took.push(performance.now() - a);
+      if (!fresh.work) { fresh.scene.clear(); fresh.details.length = 0; } } // the game also lets go of what is far behind
+    took.splice(0, 200); // the program still has to warm up
+    few("pictures held up by building the next block", took.filter((t) => t > 25).length, took.length, 0.015);
   }
 
   // Eight milliseconds here are about thirty on a modest phone, which one notices.

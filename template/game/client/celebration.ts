@@ -83,7 +83,7 @@ export class Celebration {
     if (this.view === "full") this.sinceFull = 0; else this.sinceFull += dt;
     if (!this.showing) return;
     this.t += dt;
-    if (this.view) this.scenery.buildNext(this.at.x, this.at.y);
+    if (this.view) this.scenery.buildNext(this.at.x, this.at.y, Infinity, 6);
     while (this.plan.length && this.plan[0].t <= this.t) this.plan.shift()!.run();
     const a = 0.8 + this.t * 0.07, wide = innerWidth > innerHeight, away = (wide ? 138 : 190) - Math.min(1, this.t / 3) * 20; // a phone held upright needs more room at the sides
     this.camera.position.set(this.at.x + Math.sin(a) * away, 22, -this.at.y + Math.cos(a) * away);

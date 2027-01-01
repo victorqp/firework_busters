@@ -15,7 +15,7 @@ export function ripple<T extends THREE.Material>(material: T, night: boolean): T
     shader.fragmentShader = shader.fragmentShader.replace("#include <common>", `#include <common>
 varying vec3 vSpot;
 uniform float tide;
-float speck(vec2 p) { return fract(sin(dot(p, vec2(41.3, 289.1))) * 43758.5453); }
+float speck(vec2 p) { vec3 q = fract(vec3(p.xyx + 7.0) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
 vec2 swell(vec2 p, vec2 way, float each, float speed, float steep) { return way * cos(dot(p, way) * each + tide * speed) * steep; }`)
       .replace("#include <opaque_fragment>", `
 {

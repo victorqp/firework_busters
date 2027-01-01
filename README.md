@@ -64,11 +64,11 @@ Choose one on the start screen:
 
 | Region | What is special | Settings | Download |
 |---|---|---|---|
-| Meerhoven, Eindhoven | New neighbourhoods with parks and the Hovenring | [`meerhoven.json`](regions/meerhoven.json) | 2.5 MB |
-| Lombok, Utrecht | The simplest example: one address and a radius | [`utrecht-lombok.json`](regions/utrecht-lombok.json) | 0.6 MB |
-| Delft city centre | Canals between brick quays, old gables, two great churches | [`delft.json`](regions/delft.json) | 6.6 MB |
-| Amsterdam city centre | The canal belt, 650 houseboats, 21 landmarks | [`amsterdam.json`](regions/amsterdam.json) | 8.6 MB |
-| The Hague city centre | Squares, palaces, towers and 2,700 named shops and places | [`the-hague.json`](regions/the-hague.json) | 7.5 MB |
+| Meerhoven, Eindhoven | New neighbourhoods with parks and the Hovenring | [`meerhoven.json`](regions/meerhoven.json) | 3.1 MB |
+| Lombok, Utrecht | The simplest example: one address and a radius | [`utrecht-lombok.json`](regions/utrecht-lombok.json) | 0.7 MB |
+| Delft city centre | Canals between brick quays, old gables, two great churches | [`delft.json`](regions/delft.json) | 7.9 MB |
+| Amsterdam city centre | The canal belt, 650 houseboats, 21 landmarks | [`amsterdam.json`](regions/amsterdam.json) | 9.7 MB |
+| The Hague city centre | Squares, palaces, towers and 2,700 named shops and places | [`the-hague.json`](regions/the-hague.json) | 8.5 MB |
 
 ## 🚀 Try it on your own computer
 
@@ -160,9 +160,9 @@ npm run balance     # lets the bots play each other and counts who wins
 
 ## 💡 Good to know
 
-- Building shapes are exact to about 5 cm. Doors, windows, gardens, decorations, cars and
-  people are made up, and the ground is flat.
-- The richer details of Eindhoven (tree species, hedges) come from its city data. Other places
+- Building shapes are exact to about 5 cm. Decorations, cars and people are made up, and so are most windows
+  and what grows in the gardens. In Meerhoven about half of the fronts were measured from street photos.
+- The richer details of Eindhoven (tree species, hedges, long grass, benches) come from its city data. Other places
   use the national map, which has less of this.
 - The looks of the houses in Meerhoven were noted by eye from street photos. Elsewhere the
   colours are sampled automatically or guessed from the age of the building.

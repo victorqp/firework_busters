@@ -33,6 +33,7 @@ def main():
         line.startswith("MAPILLARY_TOKEN=") and line.split("=", 1)[1].strip() for line in env.read_text().splitlines()))
     step("fetch", region)
     step("heights", region)
+    step("surfaces", region)
     step("build", region)  # the next steps need the shapes
     if photos:
         for name in ("mapillary", "facades", "looks"):

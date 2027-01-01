@@ -370,11 +370,11 @@ function play(world: World, mode: Mode, intro: Intro | null, start: Pt | null, r
       // Clear air from high up, the normal haze near the ground.
       fog.near = dive.fog.near + (1200 - dive.fog.near) * k;
       fog.far = dive.fog.far + (3600 - dive.fog.far) * k;
-      for (let i = 0; i < 2; i++) scenery.buildNext(me.x, me.y);
+      scenery.buildNext(me.x, me.y, Infinity, 10);
       if (dive.t >= 1) { say(whereabouts(me.x, me.y), 3); land(); }
     }
     bicycle.group.visible = riding && !dive;
-    scenery.buildNext(me.x, me.y, 720);
+    scenery.buildNext(me.x, me.y, 720, 4);
     if ((slow -= dt) < 0) {
       slow = 0.25;
       scenery.update(me.x, me.y);

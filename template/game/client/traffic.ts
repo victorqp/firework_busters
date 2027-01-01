@@ -6,7 +6,8 @@ import { Network } from "../shared/roads.ts";
 import { COATS, People, SPORT, type Look } from "./people.ts";
 import { BUS, CARS, pickCar, vehicleMaterials } from "./vehicles.ts";
 import { surroundings } from "./reflection.ts";
-import { points, type World } from "./world.ts";
+import { Trams } from "./trams.ts";
+import { points, roleOf, type World } from "./world.ts";
 import type { Mode } from "./scene.ts";
 
 type Kind = "car" | "bus" | "bike" | "foot";
@@ -35,6 +36,7 @@ const MOVE: Record<Kind, { ahead: number; close: number; turn: number; up: numbe
   bike: { ahead: 16, close: 1.3, turn: 1.6, up: 1.2, brake: 3 }, foot: { ahead: 7, close: 0.6, turn: 2.8, up: 1.6, brake: 3.5 },
 };
 /** What people walk on. */
+const DRIVE = ["asphalt", "brickroad", "parking", "busway"];
 const HARD = ["footway", "paving", "brickroad", "asphalt", "cycleway", "parking", "busway", "sand"];
 /** Marks streets in the walking network, where people keep to the pavement. */
 const STREET = 1;
@@ -44,6 +46,7 @@ export class Traffic {
   private nets: Record<Kind, Network> = { car: new Network(), bus: new Network(), bike: new Network(), foot: new Network() };
   private meshes: { kind: Kind; model: number; mesh: THREE.InstancedMesh }[] = [];
   private readonly people: People;
+  readonly trams: Trams;
   private refill = 0;
   private readonly slot: 0 | 1;
 
@@ -66,6 +69,7 @@ export class Traffic {
     };
     CARS.forEach((c, i) => { add("car", c.whole, m.body, i); add("car", c.front, m.front, i); add("car", c.rear, m.rear, i); });
     add("bus", BUS.whole, m.body); add("bus", BUS.front, m.front); add("bus", BUS.rear, m.rear);
+    this.trams = new Trams(scene, world, map, mode === "night");
     this.people = new People(scene, COUNT.bike[this.slot] + COUNT.foot[this.slot], mode === "night");
   }
 
@@ -121,8 +125,19 @@ export class Traffic {
           if (!street) side = Math.min(high, Math.max(low, wide));
         } else off++;
       }
+      // Roads narrow and their line is not always in the middle: where the usual place is off the road, the nearest that is on it.
+      else if (i > 0 && i < n - 1) {
+        const good = (d: number) => this.on(DRIVE, x + uy * d, y - ux * d);
+        if (![0, -0.8, 0.8].every((o) => good(wide + o))) for (let d = 0; d < 2.4; d += 0.2) {
+          const at = [wide - d, wide + d].find((v) => v > 0.2 && [0, -0.8, 0.8].every((o) => good(v + o)));
+          if (at !== undefined) { side = at; break; }
+        }
+        low = high = side;
+      }
       lane.at.push(at); lane.side.push(side); lane.low.push(low); lane.high.push(high);
     }
+    // No sudden step to the side.
+    if (kind === "car" || kind === "bus") for (let pass = 0; pass < 2; pass++) { const was = [...lane.side]; for (let i = 1; i < n - 1; i++) lane.side[i] = lane.low[i] = lane.high[i] = (was[i - 1] + was[i] * 2 + was[i + 1]) / 4; }
     lane.green = kind === "foot" && off > n * 0.3;
     this.lanes.set(key, lane);
     return lane;
@@ -187,12 +202,12 @@ export class Traffic {
     const s = this.world.chunkSize, cell = `${Math.floor(x / 25)},${Math.floor(y / 25)}`;
     if (!this.paved.has(cell)) {
       const i = Math.floor(x / 25) * 25, j = Math.floor(y / 25) * 25, chunk = this.world.chunks[`${Math.floor(x / s)},${Math.floor(y / s)}`];
-      this.paved.set(cell, HARD.flatMap((kind) => (chunk?.ground[kind] ?? []).map((rings) => ({ kind, rings })).filter(({ rings: [r] }) => {
+      this.paved.set(cell, Object.entries(chunk?.ground ?? {}).filter(([k]) => HARD.includes(roleOf(k))).flatMap(([k, polys]) => polys.map((rings) => ({ kind: roleOf(k), rings })).filter(({ rings: [r] }) => {
         // Kept as numbers in a row; only what touches this square is unpacked.
         const p = points(r); let a = Infinity, b = Infinity, c = -Infinity, d = -Infinity;
         for (const [u, v] of p) { if (u < a) a = u; if (u > c) c = u; if (v < b) b = v; if (v > d) d = v; }
         return a <= i + 25 && c >= i && b <= j + 25 && d >= j;
-      }).map(({ rings }) => ({ kind, rings: rings.map((r) => points(r)) }))));
+      }).map(({ kind, rings }) => ({ kind, rings: rings.map((r) => points(r)) }))));
     }
     return this.paved.get(cell)!.some(({ kind, rings }) => kinds.includes(kind) && insideRing([x, y], rings[0]) && !rings.slice(1).some((h) => insideRing([x, y], h)));
   }
@@ -215,7 +230,8 @@ export class Traffic {
         for (let i = this.movers[kind].length; i < COUNT[kind][this.slot]; i++) this.spawn(kind, me.x, me.y, first);
       }
     }
-    const heavy = [...this.movers.car, ...this.movers.bus];
+    this.trams.update(dt, me, this.trams.any ? [...this.movers.car, ...this.movers.bus, ...this.movers.bike] : []);
+    const heavy = [...this.movers.car, ...this.movers.bus, ...(this.trams.bodies() as unknown as Mover[])];
     for (const kind of Object.keys(this.movers) as Kind[]) for (const m of this.movers[kind]) this.step(kind, m, dt, me, heavy);
     this.draw();
   }

@@ -1,11 +1,12 @@
 import * as THREE from "three";
 import { CONFIG, type Firework } from "../shared/config.ts";
 import { catchTrophy, distance, nextStep, priceFor, type Role, type Vec } from "../shared/rules.ts";
-import { Sim, nearest, type Actor, type GameEvent, type GameMap, type GameState } from "../shared/sim.ts";
+import { Sim, type Actor, type GameEvent, type GameMap, type GameState } from "../shared/sim.ts";
 import type { Round } from "./online.ts";
 import type { Marker } from "./bigmap.ts";
 import { keepScore, newRoundId } from "./board.ts";
 import { Crew } from "./crew.ts";
+import { Guide } from "./guide.ts";
 import type { Mode } from "./scene.ts";
 import { endSession } from "./session.ts";
 import type { Sound } from "./sound.ts";
@@ -25,6 +26,7 @@ export class Mission {
   /** People on the same team. */
   mates: Marker[] = [];
   private readonly crew: Crew;
+  private readonly guide: Guide;
   private readonly beacons: { mesh: THREE.Group; kind: "pickup" | "spot"; i: number }[] = [];
   /** Said once the celebration is over; nobody reads during it. */
   private afterwards: [title: string, next: string, own?: boolean] | null = null;
@@ -46,6 +48,7 @@ export class Mission {
     if ("wish" in setup && setup.wish) {
       if (distance(this.me.pos, setup.centre) > 5) say("That place does not work for a round, so you start at a street nearby");
     }
+    this.guide = new Guide(map);
     this.crew = new Crew(scene, map.surface, $("tags"), mode === "night");
     this.scene = scene;
     this.teamUp();
@@ -222,7 +225,7 @@ export class Mission {
     if (me.role === "rascal" && !me.pending) {
       const places = me.carrying ? s.spots : s.pickups, color = me.carrying ? VIOLET : GOLD, label = me.carrying ? "Launch spot" : "Dealer";
       this.markers.push(...places.map((p) => ({ ...p, color, label })));
-      if (places.length) this.goal = { ...nearest(places, me.pos), color, label };
+      if (places.length) this.goal = { ...this.guide.closest(me.pos, places, performance.now()), color, label };
     }
     if (me.role === "patrol") {
       const alert = this.alert(), chase = this.nearestChase();

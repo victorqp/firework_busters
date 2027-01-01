@@ -6,7 +6,7 @@ import { rand } from "./textures.ts";
 
 export type Kind = "supermarket" | "food" | "cafe" | "bar" | "shop" | "gym" | "care" | "hotel" | "office" | "culture" | "school";
 /** A place on a wall: from its left end, in metres. */
-export interface Front { from: number; width: number; kind: Kind; name: string }
+export interface Front { from: number; width: number; kind: Kind; name: string; /** Its tables, if any, are on the map. */ bare?: boolean }
 /** Sign with a name, for the texture that is made per chunk. */
 export interface Sign { text: string; color: string; back: string; corners: THREE.Vector3[]; normal: THREE.Vector3 }
 type At = (a: number, y: number, out: number) => THREE.Vector3;
@@ -26,13 +26,20 @@ const LOOKS: Record<Kind, Look> = {
   culture: { back: "#6a1f3a", ink: "#ffe9c4", light: "#ffd2a0", frame: "#4c3a30", label: "Culture" },
   school: { back: "#e9b93a", ink: "#23304e", light: "#fff4dc", frame: "#c4573a", label: "School" },
 };
+/** Chains people know have their own colours, which is how one recognises them from across the street. `band` is a coloured strip above the glass. */
+const BRANDS: [RegExp, string, string, band?: boolean][] = [
+  [/^jumbo/i, "#fdc513", "#151515", true], [/^hema\b/i, "#e0102b", "#ffffff", true], [/^(albert heijn|ah )/i, "#00a0e2", "#ffffff"], [/^lidl/i, "#0050aa", "#ffe500"], [/^aldi/i, "#00205b", "#ffffff"], [/^dirk\b/i, "#e2001a", "#ffffff"], [/^(plus|ekoplaza)\b/i, "#4f8a2b", "#ffffff"], [/^coop\b/i, "#ff7a00", "#ffffff"], [/^spar\b/i, "#00703c", "#ffffff"],
+  [/^kruidvat/i, "#e30613", "#ffffff", true], [/^etos/i, "#0089cf", "#ffffff"], [/^action\b/i, "#ffffff", "#0a6ebd"], [/^blokker/i, "#f36f21", "#ffffff"], [/^gall ?& ?gall/i, "#6e1f2c", "#ffffff"], [/^holland ?& ?barrett/i, "#0b5b3f", "#ffffff"], [/^zeeman/i, "#ffd800", "#003c7d"], [/^bruna/i, "#d6001c", "#ffffff"], [/^primera/i, "#004b93", "#ffffff"], [/^jamin/i, "#d5007f", "#ffffff"], [/^mediamarkt/i, "#df0000", "#ffffff", true], [/^rituals/i, "#f4efe6", "#2b2622"], [/^douglas/i, "#9fe0d6", "#12312d"], [/^ici paris/i, "#e6007e", "#ffffff"], [/^(h&m)$/i, "#ffffff", "#cc071e"],
+  [/^new york pizza/i, "#101312", "#2fbf66"], [/^domino/i, "#006491", "#ffffff"], [/^mcdonald/i, "#27251f", "#ffc72c"], [/^burger king/i, "#502314", "#ff8732"], [/^kfc/i, "#a3080c", "#ffffff"], [/^subway/i, "#00754a", "#ffc72c"], [/^febo/i, "#ffd500", "#d0021b"], [/^starbucks/i, "#00704a", "#ffffff"], [/^dunkin/i, "#ff671f", "#ffffff"], [/^bagels ?& ?beans/i, "#3c2a1e", "#f2b632"], [/vierrijk/i, "#16171a", "#ffffff"], [/heeswijk/i, "#1b1b1d", "#eadfc8"],
+  [/^basic-?fit/i, "#ff7900", "#ffffff"], [/^ing\b/i, "#ff6200", "#ffffff"], [/^rabobank/i, "#00008a", "#ff8a2a"], [/^abn amro/i, "#00857a", "#ffd200"], [/^kpn/i, "#009900", "#ffffff"], [/^odido/i, "#2b2735", "#ff7ab8"], [/^novotel/i, "#12284c", "#ffffff"], [/campanile/i, "#1e7b47", "#ffffff"], [/^kindergarden/i, "#e5007d", "#ffffff"], [/^sportcity/i, "#e4002b", "#ffffff"],
+];
 export const KINDS = Object.keys(LOOKS) as Kind[];
 /** The front keeps free this much of the wall above it. */
 export const FRONT_HEIGHT = 3.5;
 
 /** Ground floor of a shop, restaurant, bar, gym and so on: glass, a door, a sign, and what stands inside and in front. */
 export function storefront(parts: HouseParts, at: At, n: THREE.Vector3, low: number, high: number, f: Front, seed: number, night: boolean) {
-  const look = LOOKS[f.kind], col = (c: string) => new THREE.Color(c), tall = Math.min(f.kind === "supermarket" ? 3.6 : 2.75, high - low - 0.75);
+  const known = BRANDS.find(([name]) => name.test(f.name)), look: Look = known ? { ...LOOKS[f.kind], back: known[1], ink: known[2], awning: undefined } : LOOKS[f.kind], col = (c: string) => new THREE.Color(c), tall = Math.min(f.kind === "supermarket" ? 3.6 : 2.75, high - low - 0.75);
   if (tall < 1.7) return;
   const rect = (m: Mesher, a: number, y: number, w: number, h: number, out: number, c: THREE.Color) => m.quad([at(a, y, out), at(a + w, y, out), at(a + w, y + h, out), at(a, y + h, out)], n, c);
   const a0 = f.from, w = f.width, r = (k: number) => rand(seed * 31 + k * 7);
@@ -43,6 +50,7 @@ export function storefront(parts: HouseParts, at: At, n: THREE.Vector3, low: num
   for (let i = 0; i < panes; i++) {
     const a = a0 + 0.08 + i * pw, foot = i === door ? 0.04 : f.kind === "bar" || f.kind === "cafe" || f.kind === "food" ? 0.55 : 0.28;
     rect(sheet, a + 0.04, low + foot, pw - 0.08, tall - foot - 0.02, 0.085, night ? (i % 2 ? dim : glow) : col("#46545f"));
+    if (known?.[3]) rect(night ? parts.lit : parts.frames, a + 0.04, low + tall - 0.62, pw - 0.08, 0.6, 0.097, col(look.back).multiplyScalar(night ? 0.75 : 0.95));
     if (i === door) { rect(parts.frames, a + pw / 2 - 0.025, low + 0.04, 0.05, tall - 0.5, 0.1, col(look.frame)); rect(parts.frames, a + 0.04, low + tall - 0.52, pw - 0.08, 0.06, 0.1, col(look.frame)); continue; }
     inside(i, a, low + foot);
   }
@@ -55,7 +63,7 @@ export function storefront(parts: HouseParts, at: At, n: THREE.Vector3, low: num
   if (look.awning && w > 3) awning(parts.decor, look.awning, low + tall - 0.02);
   if (f.kind === "bar") neon(parts.decor);
   if (f.kind === "care") cross();
-  if (look.tables && w > 4) for (let i = 0; i < look.tables; i++) table(a0 + 1 + (i + 0.5) * ((w - 2) / look.tables), 1.5 + r(20 + i) * 0.4, r(30 + i) > 0.5);
+  if (look.tables && !f.bare && w > 4) for (let i = 0; i < look.tables; i++) table(a0 + 1 + (i + 0.5) * ((w - 2) / look.tables), 1.5 + r(20 + i) * 0.4, r(30 + i) > 0.5);
   if (f.kind === "supermarket") trolleys();
 
   /** What can be seen through the glass. */

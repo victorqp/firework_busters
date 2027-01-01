@@ -79,6 +79,27 @@ Brick, roof tiles, paving, grass and bark come from [ambientCG](https://ambientc
 for every region; the results are in `template/game/client/photos`. A new region needs nothing here. Only to change
 the materials, run `python template/pipeline/materials.py <folder for the downloads>`.
 
+## Fronts from photos
+
+Without further work the program designs the fronts of the houses itself, with the right size, age and colours. To copy
+real ones, `python template/pipeline/fronts.py regions/<id>.json` collects pictures of whole rows from Mapillary (with
+`ends` for the corner houses and `shops` for shops). They stay on your computer and are only for measuring by eye.
+What you read goes into `regions/<id>.looks.json`:
+
+- `layouts`: a name with the `width` of a front and its `parts`, each `[kind, x, y, width, height, more]` in metres from
+  the lower left. Kinds are window, frenchwindow, box, door, panel, slit, balcony, shutter, garage, porch and canopy;
+  `more` is the number of panes, or the colour of a panel.
+- `fronts`: which building, by its number in the national register, has which layout.
+- `styles` and `houses`: colours and materials, and which building has which.
+
+`python template/pipeline/recolour.py regions/<id>.json` puts changes on a finished map within seconds.
+
+## Ground, green and street furniture
+
+What a surface is made of comes from the national map, and where that is silent from its colour in the national aerial
+photo (`surfaces.py`). The registers of a city add what it has: grass that is mown or left to grow, the kind of bench
+and bin, the height of lamps, and playgrounds. Everything that is missing gets an ordinary shape.
+
 ## Landmarks
 
 `"kind": "name"` only shows a name on the map and in the street. Give `osm` if OpenStreetMap spells the

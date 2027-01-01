@@ -33,6 +33,9 @@ BGT_LAYERS = [
     "waterdeel", "ondersteunendwaterdeel", "overbruggingsdeel", "scheiding_lijn",
     "scheiding_vlak", "overigbouwwerk", "paal", "bord", "bak", "kast",
     "straatmeubilair", "vegetatieobject_punt", "openbareruimtelabel",
+    # Small things that make a street look real: gullies and manholes, stoops, steps and awnings, hedges, gutters, tram masts.
+    "put", "gebouwinstallatie", "vegetatieobject_vlak", "vegetatieobject_lijn", "weginrichtingselement_lijn",
+    "weginrichtingselement_vlak", "mast", "pand_nummeraanduiding", "spoor",
 ]
 EINDHOVEN = "https://data.eindhoven.nl/api/explore/v2.1/catalog/datasets"
 EINDHOVEN_SETS = [
@@ -128,6 +131,15 @@ def fetch_osm(bbox_ll):
     return get(OVERPASS, data=urllib.parse.urlencode({"data": query}).encode())
 
 
+def fetch_stops(bbox_ll):
+    """Bus and tram stops, platforms, pedestrian crossings and entrances."""
+    w, s, e, n = bbox_ll
+    b = f"({s},{w},{n},{e})"
+    keys = "".join(f"{k}{b};" for k in ("node[highway=crossing]", "node[highway=bus_stop]", "node[railway=tram_stop]", "node[public_transport=platform]",
+                                        "way[highway=platform]", "way[railway=platform]", "way[public_transport=platform]", "node[entrance]"))
+    return get(OVERPASS, data=urllib.parse.urlencode({"data": f"[out:json][timeout:90];({keys});out body geom;"}).encode())
+
+
 def fetch_places(bbox_ll):
     """Shops, restaurants, bars, gyms and so on, to give their buildings a front of their own."""
     w, s, e, n = bbox_ll
@@ -186,6 +198,7 @@ def main():
             save(name, lambda: rows)
     save("osm", lambda: fetch_osm(bbox_ll))
     save("osm_places", lambda: fetch_places(bbox_ll))
+    save("osm_stops", lambda: fetch_stops(bbox_ll))
     save("3dbag", lambda: fetch_3dbag(bbox))
     if failed:
         raise SystemExit(f"Failed sources (run again to retry): {', '.join(failed)}")

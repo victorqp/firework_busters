@@ -10,6 +10,29 @@ export class Guide {
   private next = 0;
   constructor(private readonly map: GameMap) {}
 
+  private picked: Spot | null = null;
+  private again = 0;
+  /** How far it is on foot. */
+  private walk(me: Spot, to: Spot): number {
+    if (Math.hypot(to.x - me.x, to.y - me.y) < 45 && this.map.free([me.x, me.y], [to.x, to.y])) return Math.hypot(to.x - me.x, to.y - me.y);
+    const path = this.map.nav.route(this.map.entry(me.x, me.y), this.map.entry(to.x, to.y));
+    if (!path?.length) return Infinity;
+    const all = [[me.x, me.y], ...path, [to.x, to.y]];
+    return all.slice(1).reduce((s, p, i) => s + Math.hypot(p[0] - all[i][0], p[1] - all[i][1]), 0);
+  }
+  /** The place that is the shortest walk away. As the crow flies it can be close by and yet on the other side of a canal. */
+  closest<T extends Spot>(me: Spot, places: T[], now: number): T {
+    const kept = this.picked && places.find((p) => p.x === this.picked!.x && p.y === this.picked!.y);
+    if (kept && now < this.again) return kept;
+    this.again = now + 1500;
+    const straight = (p: Spot) => Math.hypot(p.x - me.x, p.y - me.y), near = [...places].sort((p, q) => straight(p) - straight(q));
+    // Something else has to be clearly closer, or the arrow would keep changing its mind.
+    let best = kept || near[0], least = kept ? this.walk(me, kept) * 0.85 : Infinity;
+    for (const p of near.slice(0, 5)) { if (straight(p) >= least) break; if (p === kept) continue; const d = this.walk(me, p); if (d < least) { least = d; best = p; } }
+    this.picked = best;
+    return best;
+  }
+
   /** The place to walk to first, and how far it is to the goal along the way. `now` is in milliseconds. */
   towards(me: Spot, goal: Spot, now: number): Spot & { metres: number } {
     const straight = Math.hypot(goal.x - me.x, goal.y - me.y), direct = { x: goal.x, y: goal.y, metres: straight };

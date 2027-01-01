@@ -17,3 +17,11 @@ test("on the bridge it points across, and close by straight at the goal", () => 
   const near = new Guide(map).towards({ x: 30, y: 30 }, { x: 31, y: 0 }, 0);
   assert.deepEqual([near.x, near.y], [31, 0]);
 });
+
+test("the closest dealer is the one with the shortest walk", () => {
+  const guide = new Guide(map), places = [{ x: 30, y: 0 }, { x: 0, y: 60 }], me = { x: 0, y: 0 };
+  const walk = (p: { x: number; y: number }) => new Guide(map).towards(me, p, 0).metres, best = guide.closest(me, places, 0);
+  assert.ok(places.every((p) => walk(best) <= walk(p) + 1e-6));
+  // It stays the same one for a moment, also when the player moves a little.
+  assert.equal(guide.closest({ x: 1, y: 1 }, places, 500), best);
+});

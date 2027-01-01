@@ -36,18 +36,24 @@ export class NamePlates {
   readonly material: THREE.MeshLambertMaterial;
   private readonly spots: { u0: number; v0: number; u1: number; v1: number; width: number }[] = [];
 
-  constructor(names: string[], night: boolean) {
+  /** `used` are the names that stand on a plate somewhere; a city has many more, and a picture of all of them fills the memory of a phone. */
+  constructor(names: string[], night: boolean, used: Set<number> = new Set(names.keys())) {
     const el = document.createElement("canvas"), c = el.getContext("2d")!, font = "600 40px Fredoka, Arial, sans-serif";
     c.font = font;
-    const wide = names.map((n) => Math.min(620, Math.ceil(c.measureText?.(n)?.width ?? n.length * 21) + 40));
+    const wide = names.map((n, i) => (used.has(i) ? Math.min(620, Math.ceil(c.measureText?.(n)?.width ?? n.length * 21) + 40) : 0));
+    const W = 2048;
     let x = 0, row = 0;
-    const cells = wide.map((w) => { if (x + w > 2048) { x = 0; row++; } const cell = { x, row, w }; x += w; return cell; });
-    el.width = 2048;
-    el.height = Math.max(64, 2 ** Math.ceil(Math.log2((row + 1) * LINE)));
+    const cells = wide.map((w) => { if (x + w > W) { x = 0; row++; } const cell = { x, row, w }; x += w; return cell; });
+    // Half the size for a whole city: sharp enough on a plate of a foot high, and a quarter of the memory.
+    const high = Math.max(64, 2 ** Math.ceil(Math.log2((row + 1) * LINE))), k = high > 4096 ? 0.5 : 1;
+    el.width = W * k;
+    el.height = high * k;
+    c.scale?.(k, k);
     c.font = font; // resizing a canvas resets it
     c.textAlign = "center";
     c.textBaseline = "middle";
     cells.forEach(({ x, row, w }, i) => {
+      if (!w) { this.spots.push({ u0: 0, v0: 0, u1: 0, v1: 0, width: 0 }); return; }
       const y = row * LINE;
       c.fillStyle = "#1b4aa0";
       c.fillRect(x, y, w, LINE);
@@ -56,7 +62,7 @@ export class NamePlates {
       c.strokeRect(x + 5, y + 5, w - 10, LINE - 10);
       c.fillStyle = "#ffffff";
       c.fillText(names[i], x + w / 2, y + LINE / 2 + 2, w - 26);
-      this.spots.push({ u0: x / 2048, u1: (x + w) / 2048, v0: 1 - (y + LINE) / el.height, v1: 1 - y / el.height, width: (w / LINE) * 0.27 });
+      this.spots.push({ u0: x / W, u1: (x + w) / W, v0: 1 - (y + LINE) / high, v1: 1 - y / high, width: (w / LINE) * 0.27 });
     });
     const map = finish(el);
     this.material = new THREE.MeshLambertMaterial({ map, ...(night ? { emissive: "#ffffff", emissiveMap: map, emissiveIntensity: 0.28 } : {}) });
@@ -66,7 +72,7 @@ export class NamePlates {
   corner(m: Mesher, x: number, y: number, plates: number[], ground = 0) {
     for (let k = 0; k * 2 < plates.length; k++) {
       const s = this.spots[plates[k * 2]], a = (plates[k * 2 + 1] * Math.PI) / 180, top = ground + 2.75 - k * 0.32;
-      if (!s) continue;
+      if (!s?.width) continue;
       const dx = Math.cos(a), dy = Math.sin(a);
       for (const side of [1, -1]) {
         const n = new THREE.Vector3(dy * side, 0, dx * side), ux = dx * side, uy = dy * side;

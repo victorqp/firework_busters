@@ -12,7 +12,7 @@ const ctx: any = new Proxy({}, { get: (_, k) => (String(k).endsWith("Gradient") 
 const THREE = await import("three");
 const { Traffic } = await import("../template/game/client/traffic.ts");
 const { toGameMap } = await import("../template/game/client/mapdata.ts");
-const { points } = await import("../template/game/client/world.ts");
+const { points, roleOf } = await import("../template/game/client/world.ts");
 const { insideRing } = await import("../template/game/shared/places.ts");
 
 const region = process.argv[2] ?? "meerhoven", walks = Number(process.argv[3] ?? 12), seconds = Number(process.argv[4] ?? 90), DT = 1 / 20;
@@ -25,12 +25,12 @@ const box = (r: Pt[]) => [Math.min(...r.map((p) => p[0])), Math.min(...r.map((p)
 function on(only: string, x: number, y: number) { return hard(x, y, only); }
 function hard(x: number, y: number, only = "") {
   const id = `${Math.floor(x / size)},${Math.floor(y / size)}`;
-  if (!cache.has(id)) cache.set(id, HARD.flatMap((k) => (world.chunks[id]?.ground[k] ?? []).map((rings: number[][]) => { const [ring, ...holes] = rings.map((r) => points(r) as Pt[]); return { kind: k, ring, holes, box: box(ring) }; })));
+  if (!cache.has(id)) cache.set(id, Object.keys(world.chunks[id]?.ground ?? {}).filter((k) => HARD.includes(roleOf(k))).flatMap((k) => world.chunks[id].ground[k].map((rings: number[][]) => { const [ring, ...holes] = rings.map((r) => points(r) as Pt[]); return { kind: roleOf(k), ring, holes, box: box(ring) }; })));
   return cache.get(id)!.some((g) => (!only || g.kind === only) && x >= g.box[0] && y >= g.box[1] && x <= g.box[2] && y <= g.box[3] && insideRing([x, y], g.ring) && !g.holes.some((h) => insideRing([x, y], h)));
 }
 /** Paths without a surface of their own on the map: whoever keeps to the line is on the path. */
 const paths = new Map<string, [Pt, Pt][]>(), streets = new Map<string, [Pt, Pt][]>();
-for (const [kind, , , flat] of world.ways) { const lines = kind === "car" ? streets : kind === "bus" ? new Map() : paths, l = points(flat) as Pt[]; for (let i = 0; i + 1 < l.length; i++) { const n = Math.ceil(Math.hypot(l[i + 1][0] - l[i][0], l[i + 1][1] - l[i][1]) / 10) || 1, seen = new Set<string>(); for (let k = 0; k <= n; k++) { const c = `${Math.floor((l[i][0] + ((l[i + 1][0] - l[i][0]) * k) / n) / 20)},${Math.floor((l[i][1] + ((l[i + 1][1] - l[i][1]) * k) / n) / 20)}`; if (seen.has(c)) continue; seen.add(c); if (!lines.has(c)) lines.set(c, []); lines.get(c)!.push([l[i], l[i + 1]]); } } }
+for (const [kind, , , flat] of world.ways) { const lines = kind === "car" ? streets : kind === "bus" || kind === "tram" ? new Map() : paths, l = points(flat) as Pt[]; for (let i = 0; i + 1 < l.length; i++) { const n = Math.ceil(Math.hypot(l[i + 1][0] - l[i][0], l[i + 1][1] - l[i][1]) / 10) || 1, seen = new Set<string>(); for (let k = 0; k <= n; k++) { const c = `${Math.floor((l[i][0] + ((l[i + 1][0] - l[i][0]) * k) / n) / 20)},${Math.floor((l[i][1] + ((l[i + 1][1] - l[i][1]) * k) / n) / 20)}`; if (seen.has(c)) continue; seen.add(c); if (!lines.has(c)) lines.set(c, []); lines.get(c)!.push([l[i], l[i + 1]]); } } }
 const onPath = (x: number, y: number, reach: number, lines = paths) => { for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) for (const [a, b] of lines.get(`${Math.floor(x / 20) + i},${Math.floor(y / 20) + j}`) ?? []) { const dx = b[0] - a[0], dy = b[1] - a[1], t = Math.max(0, Math.min(1, ((x - a[0]) * dx + (y - a[1]) * dy) / (dx * dx + dy * dy || 1))); if (Math.hypot(x - a[0] - t * dx, y - a[1] - t * dy) < reach) return true; } return false; };
 
 const sum: Record<string, Record<string, number>> = {}, found: Record<string, number[][]> = {};

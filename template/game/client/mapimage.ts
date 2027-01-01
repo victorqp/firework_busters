@@ -1,4 +1,4 @@
-import { points, type Chunk, type World } from "./world.ts";
+import { points, roleOf, type Chunk, type World } from "./world.ts";
 
 export const MAP_COLORS: Record<string, string> = { grass: "#b9cf9c", woods: "#93b27b", water: "#8fbcd9", asphalt: "#ffffff", brickroad: "#ffffff", busway: "#f1e3c0", cycleway: "#e3a79c", footway: "#e9e5dc", parking: "#dcd8d2", yard: "#d9d5c8", paving: "#dedad0", sand: "#eadfb8" };
 const HOUSE = "#b09a8c", ROOF_LINE = "#8f796c";
@@ -45,7 +45,7 @@ export class MapImage {
   private *pieces(c: CanvasRenderingContext2D): Generator<void> {
     const tiles: Tile[] = [];
     for (const k of Object.keys(this.world.chunks)) { tiles.push(this.tile(k)); yield; }
-    for (const kind of this.world.groundOrder) if (kind !== "grass") for (const t of tiles) for (const [k, path] of t.ground) if (k === kind) { c.fillStyle = MAP_COLORS[kind]; c.fill(path, "evenodd"); yield; }
+    for (const kind of this.world.groundOrder) if (kind !== "grass") for (const t of tiles) for (const [k, path] of t.ground) if (k === kind) { c.fillStyle = MAP_COLORS[roleOf(kind)]; c.fill(path, "evenodd"); yield; }
     for (const t of tiles) { c.fillStyle = HOUSE; c.fill(t.houses); yield; }
   }
 
@@ -82,7 +82,7 @@ export class MapImage {
     // Layer by layer over all tiles, so that nothing is cut off at their borders.
     for (const kind of this.world.groundOrder) {
       if (kind === "grass") continue;
-      c.fillStyle = MAP_COLORS[kind];
+      c.fillStyle = MAP_COLORS[roleOf(kind)];
       for (const t of tiles) for (const [k, path] of t.ground) if (k === kind) c.fill(path, "evenodd");
     }
     if (close) {

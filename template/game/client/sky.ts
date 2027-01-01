@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { NOISE } from "./noise.ts";
 
 /** Sky with a glow around the low winter sun by day, and stars and city haze by night. */
 export function sky(night: boolean, sun: THREE.Vector3) {
@@ -8,8 +9,8 @@ export function sky(night: boolean, sun: THREE.Vector3) {
     vertexShader: "varying vec3 dir; void main() { dir = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }",
     fragmentShader: `
       varying vec3 dir; uniform vec3 sun, low, high; uniform float night;
-      float hash(vec3 p) { return fract(sin(dot(p, vec3(127.1, 311.7, 74.7))) * 43758.5453); }
-      float puff(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); float a = hash(vec3(i, 1.0)), b = hash(vec3(i + vec2(1.0, 0.0), 1.0)), c = hash(vec3(i + vec2(0.0, 1.0), 1.0)), e = hash(vec3(i + 1.0, 1.0)); return mix(mix(a, b, f.x), mix(c, e, f.x), f.y); }
+      float hash(vec3 p) { p = fract(p * 0.1031); p += dot(p, p.zyx + 31.32); return fract((p.x + p.y) * p.z); }
+      ${NOISE}
       void main() {
         vec3 d = normalize(dir);
         vec3 c = mix(low, high, pow(clamp(d.y * 1.6, 0.0, 1.0), 0.6));

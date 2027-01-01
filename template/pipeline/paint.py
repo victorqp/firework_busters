@@ -69,6 +69,12 @@ def _terraces(buildings, outlines):
 SHED = 3.6  # lower buildings follow the house they belong to
 
 
+def layouts(path):
+    """Fronts that were measured in photos: name -> width of the front and its parts, and which house has which."""
+    book = json.loads(path.read_text()) if path.exists() else {}
+    return book.get("layouts", {}), book.get("fronts", {}), book.get("tints", {})
+
+
 def styles(buildings, outlines, path):
     """id -> style name, from the looks noted by eye. Rows nobody could see follow a seen row of the same age nearby."""
     if not path.exists():

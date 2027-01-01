@@ -7,10 +7,14 @@ export interface Building { id: string; y: number; f: number; o: [number, number
   /** Index into styles or -1; per wall 1 when it is in the open; the wall that faces the street. */ s: number; e: number[]; d: number;
   /** Depth of the front garden in centimetres, or 0. */ g: number;
   /** House number, or a range for a block of flats, and the street as an index into names. */ n: string; q: number;
+  /** Number of the front that was measured in a photo, and the colours of its frames and door. */ l?: number; x?: [string, string];
+  /** Doors that are known: wall and place. */ h?: [number, number, number][];
   /** What it is used for: 0 homes, 1 shops, 2 offices, 3 industry, 4 school, 5 sport, 6 meeting, 7 care, 8 hotel, 9 church. */ t?: number;
-  /** Places with a front of their own: wall, middle x and y, width, kind, name. */ p?: [number, number, number, number, string, string][] }
+  /** Places with a front of their own: wall, middle x and y, width, kind, name. */ p?: [number, number, number, number, string, string, number?][] }
 export interface Style { wall: string; material: Material; base: string | null; baseMaterial: Material | null; frame: string; door: string }
-export interface Chunk { ground: Record<string, number[][][]>; buildings: Building[]; props: Record<string, any[][]>; /** Heights of slopes, see shared/relief.ts. */ relief?: number[]; /** Water too wide to step over. */ wide?: number[][][]; /** Water between quays, see canal.ts. */ deep?: [number[][], number, number[]][]; /** Level ground around it, for squares that have such water. */ floor?: number[][][]; /** Bridges with a floor of their own: what they are paved with, and their outline. */ span?: [string, number[][], Plane][]; /** Lakes and ponds: outline and level of the water in cm. */ sheet?: [number[][], number][] }
+/** A front as it is in reality: every part with its left and lower side and its size in metres, and how many panes or what colour. */
+export interface Layout { width: number; parts: [kind: "window" | "frenchwindow" | "box" | "door" | "panel" | "slit" | "balcony" | "shutter" | "garage" | "porch" | "canopy", x: number, y: number, w: number, h: number, more?: number | string][] }
+export interface Chunk { ground: Record<string, number[][][]>; /** Kerbs, grass edges and so on, see edges.ts. */ edge?: [string, string, number[], number?][]; buildings: Building[]; props: Record<string, any[][]>; /** Heights of slopes, see shared/relief.ts. */ relief?: number[]; /** Water too wide to step over. */ wide?: number[][][]; /** Water between quays, see canal.ts. */ deep?: [number[][], number, number[]][]; /** Level ground around it, for squares that have such water. */ floor?: number[][][]; /** Bridges with a floor of their own: what they are paved with, and their outline. */ span?: [string, number[][], Plane][]; /** Lakes and ponds: outline and level of the water in cm. */ sheet?: [number[][], number][] }
 export interface World {
   id: string; name: string; shortName: string; /** City whose own data was used as well, for the credits. */ city?: string; origin: [number, number]; /** Longitude and latitude of the origin. */ center: [number, number]; chunkSize: number; groundOrder: string[];
   outline: number[][]; neighbourhoods: { name: string; rings: number[][] }[];
@@ -18,11 +22,15 @@ export interface World {
   names: string[];
   palette: string[];
   styles: Style[];
+  layouts?: Layout[];
   landmarks: Landmark[];
   /** [0 ramp | 1 bridge | 2 part of a landmark, half width, ax, ay, az, bx, by, bz] */
   decks: number[][];
   ways: [string, number, number, number[]][]; chunks: Record<string, Chunk>;
 }
+
+/** What a piece of ground is for; what it is made of comes after the dot, as in "footway.brick". */
+export const roleOf = (kind: string) => kind.split(".")[0];
 
 /** Filled in while building, see vite.config.ts. */
 declare const __MAPS__: Record<string, [packed: number, unpacked: number, name: string]>;

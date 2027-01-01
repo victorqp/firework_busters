@@ -24,7 +24,9 @@ from shapely.prepared import prep
 
 import numpy as np
 
-from paint import lift, paint, palette, styles
+from details import Details
+import paving
+from paint import layouts, lift, paint, palette, styles
 from relief import Heights, relief
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -33,6 +35,7 @@ CAR = {"rijbaan lokale weg", "rijbaan regionale weg", "rijbaan autoweg", "rijbaa
 WOODS = {"gemengd bos", "loofbos", "naaldbos", "houtwal"}
 # Painted from bottom to top.
 GROUND = ["grass", "woods", "yard", "sand", "water", "paving", "asphalt", "brickroad", "parking", "footway", "cycleway", "busway"]
+GROUND = paving.kinds(GROUND)
 
 
 def road_class(props):
@@ -43,6 +46,8 @@ def road_class(props):
         return "busway"
     if use == "parkeervlak":
         return "parking"
+    if use == "spoorbaan":
+        return "paving"
     if use in CAR:
         return "brickroad" if props.get("fysiek_voorkomen") == "open verharding" else "asphalt"
     return "footway"
@@ -67,7 +72,9 @@ def polygons(geom):
     return [p for g in getattr(geom, "geoms", []) for p in polygons(g)]
 
 
-class Builder:
+class Builder(Details):
+    CHUNK, GROUND, CAR = CHUNK, GROUND, CAR
+
     def __init__(self, cfg):
         self.cfg = cfg
         self.raw = ROOT / "data" / "raw" / cfg["id"]
@@ -111,7 +118,21 @@ class Builder:
 
     def ground(self):
         self.wide = []
-        by_class = defaultdict(list)
+        by_class, colours = defaultdict(list), self.load("surfaces") or {}
+        # What the brick roads of this place are mostly made of, for those that lie in the shade.
+        tar = [r for f in self.load("bgt_wegdeel") if f["properties"].get("functie") in CAR and (f["properties"].get("plus_fysiek_voorkomen") or f["properties"].get("fysiek_voorkomen")) in ("asfalt", "gesloten verharding")
+               and (r := paving.redness(colours.get(f["id"]), 0)) is not None]
+        self.grey = float(np.median(tar)) if len(tar) > 20 else .06
+        reds = [r for f in self.load("bgt_wegdeel") if f["properties"].get("functie") in CAR and f["properties"].get("fysiek_voorkomen") == "open verharding"
+                and (r := paving.redness(colours.get(f["id"]), self.grey)) is not None]
+        self.usual = "brick" if reds and sum(r > .08 for r in reds) > len(reds) / 2 else "stone"
+        noted = defaultdict(float)
+        for f in self.load("bgt_wegdeel"):
+            if f["properties"].get("functie") in CAR and f["properties"].get("plus_fysiek_voorkomen") in ("gebakken klinkers", "betonstraatstenen"):
+                noted[f["properties"]["plus_fysiek_voorkomen"]] += shape(f["geometry"]).area
+        if sum(noted.values()) > 5000 and noted["gebakken klinkers"] > .8 * sum(noted.values()):
+            self.usual = "clay"
+        print(f"brick roads: {sum(r > .08 for r in reds)} of {len(reds)} look red from the air next to asphalt at {self.grey:.2f}, so in the shade they are taken for {self.usual}")
         for layer in ("bgt_begroeidterreindeel", "bgt_onbegroeidterreindeel", "bgt_ondersteunendwegdeel",
                       "bgt_waterdeel", "bgt_wegdeel"):
             for f in self.load(layer):
@@ -119,12 +140,14 @@ class Builder:
                     continue
                 if f["properties"].get("relatieve_hoogteligging", 0) > 0 and self.on_landmark(f["geometry"]):
                     continue  # modelled separately
-                kind = terrain_class(layer, f["properties"])
+                g = shape(f["geometry"])
+                kind = paving.laid(terrain_class(layer, f["properties"]), f["properties"], colours.get(f["id"]), 2 * g.area < .9 * g.length, self.usual, self.grey)
                 if kind != "grass":  # grass is the colour of the base plane
                     by_class[kind].append(make_valid(shape(f["geometry"])))
+        by_class["grass.rough"] += self.rough()
         minx, miny, maxx, maxy = self.area.bounds
         edges = prep(self.area.boundary)
-        dry = [g for kind in ("paving", "asphalt", "brickroad", "parking", "footway", "cycleway", "busway", "yard") for g in by_class[kind]]
+        dry = [g for kind, them in by_class.items() if paving.role(kind) in ("paving", "asphalt", "brickroad", "parking", "footway", "cycleway", "busway", "yard") for g in them]
         planks = self.crossings(by_class["water"], dry)
         self.planks = planks
         by_class["paving"] += planks
@@ -151,6 +174,43 @@ class Builder:
                         wide = self.wide_part(tree, geoms, dry_tree, dry, x, y).intersection(part)
                         self.wide.append(wide)
                         self.chunks[f"{cx},{cy}"]["wide"] = [[self.flat(r.coords[:-1]) for r in (p.exterior, *p.interiors)] for p in polygons(wide)]
+
+    def rough(self):
+        """Grass that is left to grow: cities note how they look after every piece of green."""
+        out, mown = [], ("gazon", "speelveld", "sportveld", "trapveld")
+        for f in self.load("city_openbaar-groen0"):
+            what = (f.get("categorie") or f.get("hoofd_categorie") or "").lower()
+            if ("gras" in what or "schraal" in what or what in ("bloemenweide", "oeverrand", "dierenweide", "honden losloop terrein")) and not what.startswith(mown) and (f.get("geo_shape") or {}).get("geometry"):
+                out.append(make_valid(transform(self.to_rd.transform, shape(f["geo_shape"]["geometry"]))))
+        have = STRtree(out or [Point(0, 0)])
+        for f in self.load("bgt_begroeidterreindeel"):
+            look = f["properties"].get("plus_fysiek_voorkomen") or f["properties"].get("fysiek_voorkomen")
+            if look in ("grasland overig", "ruigte", "rietland", "kruidenrijk gras") and not f["properties"].get("relatieve_hoogteligging", 0):
+                g = make_valid(shape(f["geometry"]))
+                if not len(have.query(g.representative_point(), predicate="intersects")):
+                    out.append(g)
+        out = [q for g in out for q in polygons(g) if q.area > 2]
+        print(f"rough grass: {len(out)} pieces, {sum(g.area for g in out) / 1e4:.1f} ha")
+        return out
+
+    def models(self, register, model):
+        """What a city notes about a bench or a bin: finds the model for a place, or nothing."""
+        spots = [(self.to_rd.transform(r["geo_point_2d"]["lon"], r["geo_point_2d"]["lat"]), m) for r in self.load(register) if r.get("geo_point_2d") and (m := model(r))]
+        tree = STRtree([Point(p) for p, _ in spots] or [Point(0, 0)])
+
+        def find(x, y, far=4):
+            near = tree.query_nearest(Point(x, y), max_distance=far) if spots else []
+            return [spots[near[0]][1]] if len(near) else []
+        return find
+
+    @staticmethod
+    def bench(r):
+        kind, seat, dark = (r.get("soort") or "").lower(), r.get("zitobject"), (r.get("kleur") or "").startswith("Donker")
+        return None if kind == "picknickset" else "benchbeam" if kind == "pure" else "benchstone" if seat == "Beton" else "benchdark" if dark else "bench"
+
+    @staticmethod
+    def bin(r):
+        return "binframe" if (r.get("soort") or "").startswith("Falco Jona") else "bingrey" if r.get("kleur") == "Grijs" else None
 
     def crossings(self, water, dry):
         """Decks for paths over water where the map shows no bridge."""
@@ -498,15 +558,18 @@ class Builder:
             if best[1] >= 0 and tops[n] > 3.6:
                 _, _, a, c, ux, uy = best
                 mx, my = (a[0] + c[0]) / 2, (a[1] + c[1]) / 2
-                for step in range(2, 29):
-                    p = Point(mx + ux * step * 0.35, my + uy * step * 0.35)
-                    if len(paved.query(p, predicate="intersects")):
-                        half = Point(mx + ux * step * 0.17, my + uy * step * 0.17)
-                        if step * 0.35 > 1 and len(yards.query(half, predicate="intersects")):
-                            b["g"] = round(step * 35 - 20)
+                # As far as the private ground in front goes on, up to the pavement, a neighbour or whatever else comes next.
+                deep = 0
+                for step in range(1, 41):
+                    p = Point(mx + ux * step * .2, my + uy * step * .2)
+                    if len(paved.query(p, predicate="intersects")) or any(m != n for m in tree.query(p, predicate="intersects")):
                         break
-                    if any(m != n for m in tree.query(p, predicate="intersects")):
+                    if len(yards.query(p, predicate="intersects")):
+                        deep = step * .2
+                    elif step > 3:
                         break
+                if deep >= .6:
+                    b["g"] = round(min(deep, 6) * 100)
 
     def colours(self):
         """Give every building palette numbers "c": wall, ground floor, sloped roof, flat roof (-1 when unknown)."""
@@ -516,6 +579,15 @@ class Builder:
         chosen = paint(info, outlines, self.raw)
         named, self.styles = styles(info, outlines, ROOT / "regions" / f"{self.cfg['id']}.looks.json")
         order = list(self.styles)
+        self.layouts, fronts, tints = layouts(ROOT / "regions" / f"{self.cfg['id']}.looks.json")
+        names = list(self.layouts)
+        for b in every:
+            b.pop("l", None)
+            b.pop("x", None)
+            if b["id"] in tints:
+                b["x"] = tints[b["id"]]
+            if b["id"] in fronts:
+                b["l"] = names.index(fronts[b["id"]])
         for b in every:
             b["s"] = order.index(named[b["id"]]) if b["id"] in named else -1
         print("front gardens:", sum(b["g"] > 0 for b in every))
@@ -626,7 +698,7 @@ class Builder:
         q = line.interpolate(line.project(p))
         if self.inside.contains(p):
             # The survey notes every part of a playground or a row of stands; one model covers several of them.
-            room = {"play": 3.2, "bikerack": 2.1, "board": 1.6, "containers": 3, "picnic": 2, "machine": 1}.get(kind, .8)
+            room = {"play": 3.2, "art": 14, "bikerack": 2.1, "board": 1.6, "containers": 3, "picnic": 2, "machine": 1}.get(kind, .8)
             if not hasattr(self, "_placed"):
                 self._placed = defaultdict(list)
             if any(math.dist(o, (p.x, p.y)) < room for o in self._placed[kind]):
@@ -686,13 +758,17 @@ class Builder:
                                     "bolder": "bitt", "fontein": "fountain", "herdenkingsmonument": "monument"},
             "bgt_bak": {"afvalbak": "bin", "bloembak": "planter", "afval apart plaats": "containers", "container": "containers"},
             "bgt_bord": {"wegwijzer": "signpost", "informatiebord": "board", "reclamebord": "billboard"}, "bgt_kast": None}
+        known = {"bench": self.models("city_zitbanken0", self.bench), "bin": self.models("city_afvalbakken0", self.bin)}
+        # Only what stands on the ground; 7000 and 60 are slips of the pen or spotlights.
+        tall = self.models("city_data-openbare-verlichting", lambda r: round(r["lph_armatuur"]) if 300 <= (r.get("lph_armatuur") or 0) <= 1800 else None)
         for layer, names in kinds.items():
             for f in self.load(layer):
                 kind = "cabinet" if names is None else names.get(f["properties"].get("plus_type"))
+                x, y = f["geometry"]["coordinates"][:2]
                 if kind in ("lamp", "bollard"):
-                    self.add(kind, *f["geometry"]["coordinates"][:2])
+                    self.add(kind, x, y, *(tall(x, y, 2) if kind == "lamp" else []))
                 elif kind:
-                    self.object(kind, *f["geometry"]["coordinates"][:2])
+                    self.object(kind, x, y, *(known[kind](x, y) if kind in known else []))
         for f in self.load("bgt_overigbouwwerk"):
             if f["properties"].get("type") in ("overkapping", "open loods") and f["properties"].get("relatieve_hoogteligging", 0) == 0:
                 for p in polygons(make_valid(shape(f["geometry"])).simplify(.1)):
@@ -800,6 +876,12 @@ class Builder:
         out = []
         for e in self.load("osm")["elements"]:
             tags = e.get("tags") or {}
+            if e["type"] == "way" and tags.get("railway") in ("tram", "light_rail") and tags.get("tunnel") != "yes" and int(re.sub(r"\D", "", tags.get("layer", "0")) or 0) < 2:
+                line = LineString([self.to_rd.transform(p["lon"], p["lat"]) for p in e["geometry"]]).intersection(self.area)
+                for part in getattr(line, "geoms", [line]):
+                    if part.geom_type == "LineString" and part.length > 1:
+                        out.append(["tram", int(tags.get("oneway", "yes") != "no"), 50, self.flat(part.coords)])
+                continue
             if e["type"] != "way" or "highway" not in tags or tags.get("area") == "yes":
                 continue
             if tags["highway"] in ("motorway", "motorway_link", "trunk", "trunk_link", "platform", "construction", "proposed"):
@@ -853,14 +935,25 @@ class Builder:
             if known is not None and len(known.query(g.representative_point(), predicate="intersects")):
                 continue
             found.append(("shrub", size, g))
+        # Hedges that were surveyed one by one, as an outline or as a line.
+        have = STRtree([g for *_, g in found])
+        for layer, wide in (("vegetatieobject_vlak", 0), ("vegetatieobject_lijn", .35)):
+            for f in self.load(f"bgt_{layer}"):
+                if (f["properties"].get("plus_type") or f["properties"].get("type")) != "haag" or f["properties"].get("relatieve_hoogteligging", 0):
+                    continue
+                g = make_valid(shape(f["geometry"])).buffer(wide, cap_style="flat")
+                if not len(have.query(g.representative_point(), predicate="dwithin", distance=.5)):
+                    found.append(("hedge", 110, self.open_up(g, 1.2)))
         tree = STRtree([make_valid(shape(f["geometry"])) for f in self.load("bgt_wegdeel")
                         if f["properties"].get("relatieve_hoogteligging", 0) == 0])
+        driven = [f["properties"].get("functie") in CAR | {"parkeervlak", "OV-baan"} for f in self.load("bgt_wegdeel") if f["properties"].get("relatieve_hoogteligging", 0) == 0]
         for kind, size, g in found:
             if not self.inside.contains(g.representative_point()):
                 continue
-            over = tree.query(g, predicate="intersects")
+            over = tree.query(g, predicate="dwithin", distance=.5)
             if len(over):
-                g = g.difference(unary_union([tree.geometries[i] for i in over]))
+                # Half a metre from the kerb of a road, where the pavement slopes up to it.
+                g = g.difference(unary_union([tree.geometries[i].buffer(.5) if driven[i] else tree.geometries[i] for i in over]))
             ways = self.ways_to_keep().query(g, predicate="intersects")  # also the paths that only OpenStreetMap knows
             if len(ways):
                 g = g.difference(unary_union([self._ways[i] for i in ways]))
@@ -1188,7 +1281,7 @@ class Builder:
                 if f["properties"].get("relatieve_hoogteligging", 0) > 0 and not self.on_landmark(f["geometry"]):
                     g = make_valid(shape(f["geometry"]))
                     if len(water.query(g, predicate="dwithin", distance=1.5)):
-                        self._decks += [(road_class(f["properties"]), p) for p in polygons(g)]
+                        self._decks += [(paving.laid(road_class(f["properties"]), f["properties"]), p) for p in polygons(g)]
         return self._decks
 
     def flat_ways(self, body):
@@ -1332,6 +1425,13 @@ class Builder:
         self.shrubs()
         self.corners()
         self.parking()
+        self.edges()
+        self.covers()
+        self.stoops()
+        self.doors()
+        self.toys()
+        self.terraces()
+        self.stops()
         print("kept clear:", dict(self.moved))
         self.find_landmarks()
         world = {
@@ -1342,7 +1442,7 @@ class Builder:
                                 for p in polygons(shape(n["geometry"]))]} for n in self.neighbourhoods],
             "places": self.place_count, "landmarks": [{**l, "at": self.local(l["at"]), "footprint": [self.local(p) for p in l.get("footprint", [])]}
                           for l in self.cfg.get("landmarks", [])],
-            "names": list(self.street_names), "palette": shades, "styles": list(self.styles.values()), "decks": decks, "ways": self.network(), "chunks": self.chunks}
+            "names": list(self.street_names), "palette": shades, "styles": list(self.styles.values()), "layouts": list(self.layouts.values()), "decks": decks, "ways": self.network(), "chunks": self.chunks}
         out = ROOT / "data" / "regions" / self.cfg["id"]
         out.mkdir(parents=True, exist_ok=True)
 

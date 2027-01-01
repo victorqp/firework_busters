@@ -20,6 +20,7 @@ def main():
     maker.cfg, maker.raw, maker.chunks = cfg, ROOT / "data" / "raw" / cfg["id"], world["chunks"]
     world["palette"] = maker.colours()
     world["styles"] = list(maker.styles.values())
+    world["layouts"] = list(maker.layouts.values())
     file.write_bytes(gzip.compress(json.dumps(world, separators=(",", ":")).encode(), 9, mtime=0))
     print(f"{file.name}: {file.stat().st_size / 1e6:.2f} MB")
 

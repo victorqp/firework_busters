@@ -4,7 +4,7 @@
  * comes a little late. Reports every place where such a player gets stuck and everything else that looks wrong.
  * With LAG=120 the round runs in a real room and this player is connected through the real online code, with that
  * many milliseconds on the way there and again on the way back, and now and then a hiccup.
- * Usage: [LAG=ms] [BIKE=1] [EXPLORE=1] tools/playtest.ts [region] [rounds] [part] [parts]
+ * Usage: [LAG=ms] [BIKE=1] [EXPLORE=1] [TUNE=json] tools/playtest.ts [region] [rounds] [part] [parts]
  */
 import { readFileSync } from "node:fs";
 import { gunzipSync } from "node:zlib";
@@ -16,10 +16,12 @@ const THREE = await import("three");
 const { Scenery } = await import("../template/game/client/scene.ts");
 const { Traffic } = await import("../template/game/client/traffic.ts");
 const { toGameMap } = await import("../template/game/client/mapdata.ts");
-const { points } = await import("../template/game/client/world.ts");
+const { points, roleOf } = await import("../template/game/client/world.ts");
 const { snapToWay, insideRing } = await import("../template/game/shared/places.ts");
 const { Sim } = await import("../template/game/shared/sim.ts");
 const { CONFIG, celebrationSeconds } = await import("../template/game/shared/config.ts");
+// Try other numbers without changing the game, for example TUNE='{"catchReward":60}'.
+if (process.env.TUNE) Object.assign(CONFIG, JSON.parse(process.env.TUNE));
 const { stickSpeed, stickTurn } = await import("../template/game/shared/stick.ts");
 
 const LAG = Number(process.env.LAG ?? 0);
@@ -51,7 +53,7 @@ const sum = { rounds: 0, rascal: 0, patrol: 0, lit: 0, paid: 0, caught: 0, catch
 const roads = new Map<string, Pt[][][]>();
 /** Pavements and cycle paths run on across side streets; a car on one is fine when the road goes on before and behind it. */
 const crossing = (m: any) => [1, -1].every((way) => [2, 4, 6, 8].some((d) => onRoad(m.x + Math.cos(m.heading) * d * way, m.y + Math.sin(m.heading) * d * way)));
-const onRoad = (x: number, y: number) => { const s = world.chunkSize, k = `${Math.floor(x / s)},${Math.floor(y / s)}`; if (!roads.has(k)) roads.set(k, ["asphalt", "brickroad", "parking", "busway"].flatMap((g) => (world.chunks[k]?.ground[g] ?? []).map((r: any) => r.map((q: any) => points(q))))); return roads.get(k)!.some((r) => insideRing([x, y], r[0]) && !r.slice(1).some((h) => insideRing([x, y], h))); };
+const onRoad = (x: number, y: number) => { const s = world.chunkSize, k = `${Math.floor(x / s)},${Math.floor(y / s)}`; if (!roads.has(k)) roads.set(k, Object.keys(world.chunks[k]?.ground ?? {}).filter((g) => ["asphalt", "brickroad", "parking", "busway"].includes(roleOf(g))).flatMap((g) => world.chunks[k].ground[g].map((r: any) => r.map((q: any) => points(q))))); return roads.get(k)!.some((r) => insideRing([x, y], r[0]) && !r.slice(1).some((h) => insideRing([x, y], h))); };
 
 for (let n = part; n < rounds; n += parts) {
   const role = n % 2 ? "patrol" as const : "rascal" as const, rand = dice(n * 7 + 5), home = homes[Math.floor(((n * 0.618034) % 1) * homes.length)], at = snapToWay(home, lines);

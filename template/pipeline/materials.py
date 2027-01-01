@@ -15,7 +15,8 @@ from PIL import Image
 
 OUT = Path(__file__).resolve().parents[1] / "game" / "client" / "photos"
 WALLS = {"brick": "Bricks101", "tiles": "RoofingTiles014A"}
-GROUND = {"clinker": "PavingStones114", "slabs": "Tiles038", "parking": "PavingStones109", "asphalt": "Asphalt031", "grass": "Grass004", "moss": "Ground037", "bark": "Bark014"}
+GROUND = {"clinker": "PavingStones114", "slabs": "Tiles038", "parking": "PavingStones109", "asphalt": "Asphalt031", "grass": "Grass004", "moss": "Ground037", "bark": "Bark014",
+          "gravel": "Gravel037", "setts": "PavingStones046"}
 
 
 def parts(folder, name):
@@ -53,7 +54,7 @@ def main():
         if out == "bark":
             colour = np.asarray(Image.fromarray(colour.astype(np.uint8)).resize((512, 512)), float)
             height = np.asarray(Image.fromarray(height.astype(np.uint8)).resize((512, 512)), float)
-        if out in ("grass", "moss", "asphalt"):  # large patches would show where the picture repeats
+        if out in ("grass", "moss", "asphalt", "gravel"):  # large patches would show where the picture repeats
             im = Image.fromarray(colour.astype(np.uint8))
             tiled = Image.new("RGB", (im.width * 3, im.height * 3))
             for x in range(3):

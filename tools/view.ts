@@ -55,3 +55,15 @@ export async function trees(width: number, height: number) {
   TREES.forEach((k, i) => [0, 1].forEach((v) => { const m = new THREE.Mesh(winterTree(k, v), new THREE.MeshLambertMaterial({ color: barkTint("", k, i).multiply(new THREE.Color("#7d7468")) })); m.position.set((i - 3) * 1.05, v ? 0 : 1.12, 0); scene.add(m); }));
   camera.position.set(0, 1.05, 7.6 * (16 / 9) / (width / height) * 0.72); camera.lookAt(0, 1.08, 0); renderer.render(scene, camera);
 }
+
+/** A tram near a place, with its rails: the traffic runs until one is close. */
+export async function tram(region: string, x: number, y: number, yaw: number, mode: "day" | "night", width: number, height: number) {
+  await view(region, x, y, 2, yaw, -4, mode, width, height);
+  const { Traffic } = await import("../template/game/client/traffic.ts"), { toGameMap } = await import("../template/game/client/mapdata.ts"), world = await loadWorld(region), s = made!.scenery;
+  const traffic: any = new Traffic(s.scene, world, toGameMap(world), mode), me = { x, y, z: 0 }; let best = 1e9;
+  const a = (yaw * Math.PI) / 180, front = (b: any) => { const dx = b.x - x, dy = b.y - y; return -dx * Math.sin(a) + dy * Math.cos(a) > 8; };
+  for (let i = 0; i < 9000; i++) { traffic.update(1 / 30, me); const near = traffic.trams.bodies().filter(front).map((b: any) => Math.hypot(b.x - x, b.y - y)); best = Math.min(9999, ...near); if (i > 200 && best < 24) break; }
+  const renderer = (window as any).renderer, camera = new THREE.PerspectiveCamera(70, width / height, 0.1, 1500);
+  camera.position.set(x, 2, -y); camera.rotation.order = "YXZ"; camera.rotation.set(-0.06, a, 0); renderer.render(s.scene, camera);
+  return best;
+}
