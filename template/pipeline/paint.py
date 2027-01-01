@@ -108,8 +108,15 @@ def aged(colour, x, y, year):
     trees, and half an old town came out blue, purple or olive; brick of before 1950 never is. Light walls are plaster or
     paint, which may have any colour."""
     r, g, b = c = np.asarray(colour, float)
-    if year >= 1950 or c.max() > 175:
+    if c.max() > 175:
         return colour
+    if year >= 1950:
+        # New houses come in every shade from white to black, but blue, violet or green brick is the sky and the trees in it.
+        h, s, v = (float(q[0]) for q in hsv(c[None]))
+        if not (62 < h < 325 or 48 < h <= 62 and v < .6) or s < .05:  # dark yellow is olive
+            return colour
+        grey = c @ (.3, .59, .11)
+        return grey * np.array([1.02, 1, .97]) + (c - grey) * .12
     off = max(0, b / max(r, 1) - .82, g / max(r, 1) - .92)
     if not off:
         return colour

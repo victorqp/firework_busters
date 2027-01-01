@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="docs/banner.svg" alt="Firework Busters: a patrol officer chases somebody with a rocket past Dutch houses at night" width="100%">
+  <img src="docs/banner.svg" alt="Firework Busters: fireworks over a canal in Amsterdam at night, while a patrol officer chases somebody with rockets along the water" width="100%">
 </p>
 
 <p align="center">
@@ -156,6 +156,7 @@ All numbers that matter for play, such as speeds, prices and distances, are in
 npm test            # rules, bots and rooms
 npm run smoke       # plays through the whole game in a simulated browser
 npm run balance     # lets the bots play each other and counts who wins
+npm run people      # the same with simulated people: who wins, and how often everybody succeeds
 ```
 
 ## 💡 Good to know

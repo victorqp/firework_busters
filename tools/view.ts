@@ -19,6 +19,17 @@ export async function view(region: string, x: number, y: number, h: number, yaw:
   return renderer.info.render.calls;
 }
 
+/** The same spot with everybody who walks, rides and drives there, after `t` seconds around a player at `px, py`. */
+export async function street(region: string, x: number, y: number, h: number, yaw: number, pitch: number, px: number, py: number, t: number, mode: "day" | "night", width: number, height: number) {
+  await view(region, x, y, h, yaw, pitch, mode, width, height);
+  const { Traffic } = await import("../template/game/client/traffic.ts"), { toGameMap } = await import("../template/game/client/mapdata.ts"), { scenery } = made!, world = await loadWorld(region);
+  const traffic = new Traffic(scenery.scene, world, toGameMap(world), mode), me = { x: px, y: py, z: 0 };
+  for (let i = 0; i < t * 20; i++) traffic.update(1 / 20, me);
+  await new Promise((r) => setTimeout(r, 1500)); traffic.update(1 / 20, me);
+  await view(region, x, y, h, yaw, pitch, mode, width, height);
+  for (const o of [...scenery.scene.children]) if (o.isInstancedMesh && o.frustumCulled === false) scenery.scene.remove(o);
+}
+
 /** One kind of fireworks, `t` seconds after launch. */
 export async function firework(effect: string, t: number, width: number, height: number, mode: "day" | "night" = "night") {
   const { EFFECTS, Fireworks } = await import("../template/game/client/fireworks.ts"), { shape, style, colors } = (EFFECTS as any)[effect];

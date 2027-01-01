@@ -92,11 +92,11 @@ export function door(d: DecorParts, p: Plan, at: At, a: number, low: number, w: 
 export function windowDecor(d: DecorParts, p: Plan, at: At, a: number, y: number, w: number, h: number, n: THREE.Vector3, big: boolean, key: number) {
   if (!p.level) return;
   const r = rand(key + 60), chance = 0.2 + p.level * 0.2, out = 0.1;
-  if (big && r < chance + 0.15) {
-    // The tree stands behind the glass, so it is as flat as the window from outside.
-    const mid = a + w * (rand(key + 61) > 0.5 ? 0.28 : 0.72), base = y + 0.06, tall = Math.min(1.35, h - 0.2);
-    for (let i = 0; i < 3; i++) { const b0 = base + 0.1 + (i * tall) / 4, half = 0.42 - i * 0.11; d.solid.tri(at(mid - half, b0, out), at(mid + half, b0, out), at(mid, b0 + tall * 0.44, out), n, () => [0, 0], PINE); }
-    for (let i = 0; i < 16; i++) { const t = rand(key + i + 70), half = 0.36 * (1 - t); d.light(at(mid + (rand(key + i + 90) * 2 - 1) * half, base + 0.14 + t * tall * 0.85, out + 0.03), pick(p, i)); }
+  if (big && r < chance + 0.15 && w > 0.75 && h > 0.9) {
+    // The tree stands behind the glass, so it is as flat as the window from outside, and never wider than the glass.
+    const k = Math.min(1, (w * 0.42) / 0.42), side = Math.max(0.28 * w, 0.42 * k + 0.06), mid = rand(key + 61) > 0.5 ? a + side : a + w - side, base = y + 0.06, tall = Math.min(1.35, h - 0.2);
+    for (let i = 0; i < 3; i++) { const b0 = base + 0.1 + (i * tall) / 4, half = (0.42 - i * 0.11) * k; d.solid.tri(at(mid - half, b0, out), at(mid + half, b0, out), at(mid, b0 + tall * 0.44, out), n, () => [0, 0], PINE); }
+    for (let i = 0; i < 16; i++) { const t = rand(key + i + 70), half = 0.36 * (1 - t) * k; d.light(at(mid + (rand(key + i + 90) * 2 - 1) * half, base + 0.14 + t * tall * 0.85, out + 0.03), pick(p, i)); }
     star(d.bright, at, mid, base + 0.1 + tall * 0.95, 0.12, out + 0.02, n);
   } else if (r < chance + 0.3 && w > 0.7) {
     // Candle arch on the sill, seen in many Dutch windows in winter.

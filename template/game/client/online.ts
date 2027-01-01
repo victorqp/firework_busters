@@ -46,11 +46,11 @@ export async function findRoom(region: string): Promise<string> {
   return (await res.json()).room;
 }
 
-const blank = (id: string, role: Role): Actor => ({ ...newPlayer(id, role, { x: 0, y: 0 }), name: "", bot: false, z: 0, yaw: 0, stamina: 1, tired: false, earned: 0, catches: 0, launches: 0, hold: false, grace: 0, brain: null, tracks: [], bored: 0, patience: 0 });
+const blank = (id: string, role: Role): Actor => ({ ...newPlayer(id, role, { x: 0, y: 0 }), name: "", bot: false, spots: [], z: 0, yaw: 0, stamina: 1, tired: false, earned: 0, catches: 0, launches: 0, hold: false, grace: 0, brain: null, tracks: [] });
 
 /** A round that runs on the server. Only holds what the server chose to tell this player. */
 export class OnlineRound implements Round {
-  state: GameState = { left: CONFIG.roundSeconds, zone: { x: 0, y: 0 }, actors: [], pickups: [], spots: [], stays: [], used: [], alerts: [], over: false };
+  state: GameState = { left: CONFIG.roundSeconds, zone: { x: 0, y: 0 }, actors: [], pickups: [], stays: [], used: [], alerts: [], over: false };
   readonly me: Actor;
   humans = 1;
   rows: Row[] = [];
@@ -143,7 +143,7 @@ export class OnlineRound implements Round {
         this.known.set(id, { seen, loaded: Boolean(flags & FLAG.loaded), uniform: Boolean(flags & FLAG.patrol), pack: Boolean(flags & FLAG.pack) });
       }
       s.actors = s.actors.filter((a) => a === this.me || here.has(a.id));
-    } else if (m.t === "places") Object.assign(s, { pickups: m.pickups, spots: m.spots, alerts: m.alerts });
+    } else if (m.t === "places") { Object.assign(s, { pickups: m.pickups, alerts: m.alerts }); this.me.spots = m.spots; }
     else if (m.t === "rows") { this.rows = m.rows; this.humans = m.humans; }
     else if (m.t === "e") this.events.push(m.e);
     else if (m.t === "party") this.onParty(m.at, m.kind, m.view);
@@ -170,7 +170,7 @@ export class OnlineRound implements Round {
   suspects(_: Actor, target: Actor) { return Boolean(this.known.get(target.id)?.loaded) && target.role === "rascal"; }
   topSpeed(a: Actor) { return a.onBike ? CONFIG.bikeSpeed : a.penalty > 0 ? CONFIG.walkSpeed : a.tired ? CONFIG.tiredSpeed : CONFIG.runSpeed; }
   dealerNear(a: Actor) { return this.state.pickups.some((p) => distance(p, a.pos) < CONFIG.buyRange); }
-  spotNear(a: Actor) { return this.state.spots.some((p) => distance(p, a.pos) < CONFIG.igniteRange); }
+  spotNear(a: Actor) { return a.spots.some((p) => distance(p, a.pos) < CONFIG.igniteRange); }
   catchable(by: Actor) { return this.state.actors.find((a) => a !== by && a.role === "rascal" && this.sees(by, a) && distance(a.pos, by.pos) <= CONFIG.catchReach) ?? null; }
 
   move(_: string, x: number, y: number, z: number, speed: number, yaw: number) {

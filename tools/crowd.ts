@@ -33,6 +33,9 @@ const paths = new Map<string, [Pt, Pt][]>(), streets = new Map<string, [Pt, Pt][
 for (const [kind, , , flat] of world.ways) { const lines = kind === "car" ? streets : kind === "bus" || kind === "tram" ? new Map() : paths, l = points(flat) as Pt[]; for (let i = 0; i + 1 < l.length; i++) { const n = Math.ceil(Math.hypot(l[i + 1][0] - l[i][0], l[i + 1][1] - l[i][1]) / 10) || 1, seen = new Set<string>(); for (let k = 0; k <= n; k++) { const c = `${Math.floor((l[i][0] + ((l[i + 1][0] - l[i][0]) * k) / n) / 20)},${Math.floor((l[i][1] + ((l[i + 1][1] - l[i][1]) * k) / n) / 20)}`; if (seen.has(c)) continue; seen.add(c); if (!lines.has(c)) lines.set(c, []); lines.get(c)!.push([l[i], l[i + 1]]); } } }
 const onPath = (x: number, y: number, reach: number, lines = paths) => { for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) for (const [a, b] of lines.get(`${Math.floor(x / 20) + i},${Math.floor(y / 20) + j}`) ?? []) { const dx = b[0] - a[0], dy = b[1] - a[1], t = Math.max(0, Math.min(1, ((x - a[0]) * dx + (y - a[1]) * dy) / (dx * dx + dy * dy || 1))); if (Math.hypot(x - a[0] - t * dx, y - a[1] - t * dy) < reach) return true; } return false; };
 
+/** On the carriageway and on nothing else, and whether there is a pavement to walk on instead. */
+const WALK = ["footway", "paving"], onRoad = (x: number, y: number) => ["asphalt", "brickroad", "parking", "busway"].some((k) => on(k, x, y)) && ![...WALK, "cycleway"].some((k) => on(k, x, y));
+const pavementNear = (x: number, y: number, h: number) => { for (let d = 0.5; d <= 7; d += 0.5) for (const s of [-1, 1]) { const p = (q: number): Pt => [x + Math.cos(h) * q - Math.sin(h) * d * s, y + Math.sin(h) * q + Math.cos(h) * d * s]; if ([-2, 0, 2].every((q) => WALK.some((k) => on(k, ...p(q)))) && map.walls.clear([x, y], p(0)) && map.walls.distance(...p(0), 0.4) > 0.35) return true; } return false; };
 const sum: Record<string, Record<string, number>> = {}, found: Record<string, number[][]> = {};
 const add = (kind: string, what: string, m?: any) => { (sum[kind] ??= {})[what] = (sum[kind][what] ?? 0) + 1; if (m && (found[`${kind} ${what}`] ??= []).length < 400) found[`${kind} ${what}`].push([Math.round(m.x), Math.round(m.y)]); };
 const open = map.nav.nodes.filter(([x, y]: Pt) => insideRing([x, y], points(world.area ?? world.border ?? []) as Pt[]) || !(world.area ?? world.border));
@@ -63,6 +66,11 @@ for (let n = 0; n < walks; n++) {
       if (Math.round(t / DT) % 10 === 0) {
         add(kind, "looked at");
         if (map.walls.distance(m.x, m.y, 0.3) < 0.2) add(kind, "in a wall", m);
+        if (kind === "foot") {
+          // Across a road is a crossing; along it, for longer than any road is wide, is a walk on the carriageway.
+          const r = m.road ??= { long: 0, x: m.x, y: m.y }, out = onRoad(m.x, m.y); r.long = out ? r.long + Math.hypot(m.x - r.x, m.y - r.y) : 0; r.x = m.x; r.y = m.y;
+          if (out) { add(kind, "on the road", m); if (r.long > 9) add(kind, pavementNear(m.x, m.y, m.heading) ? "along the road beside a pavement" : "along a road without pavement", m); if (r.long > 9 && [-1.3, 0, 1.3].every((d) => { const x = m.x - Math.sin(m.heading) * d, y = m.y + Math.cos(m.heading) * d; return onRoad(x, y) && !on("parking", x, y); })) add(kind, "in the middle of a road", m); }
+        }
         if ((kind === "foot" || kind === "bike") && !hard(m.x, m.y) && !onPath(m.x, m.y, 0.9)) add(kind, "in the green", m);
       }
     }

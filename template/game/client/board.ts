@@ -1,3 +1,4 @@
+import { visiting } from "./tester.ts";
 import { addGame, ranking, type Score, type SoloRound } from "../shared/scores.ts";
 import { playerKey } from "./online.ts";
 import { $, settings } from "./ui.ts";
@@ -18,6 +19,7 @@ export const loadScores = (): Score[] => stored<Score>(KEY).filter((s) => typeof
 export const newRoundId = () => crypto.getRandomValues(new Uint32Array(4)).join("-");
 /** Put a solo round on the leaderboard: at its start, and again whenever `money`, the winnings so far, went up from `before`. */
 export function keepScore(region: string, id: string, money: number, before: number | null) {
+  if (visiting) return;
   store(KEY, addGame(loadScores(), settings.name, money - (before ?? 0), before === null ? 1 : 0));
   const round: Unsent = { region, id, key: playerKey(), name: settings.name, money };
   store(WAITING, [...stored<Unsent>(WAITING).filter((r) => r.id !== id), round].slice(-20));
@@ -40,6 +42,14 @@ export function sendScores(): Promise<void> {
 /** Open the leaderboard: one ranking of everybody, for solo and online rounds together. */
 export async function openBoard(region: string) {
   $("board").hidden = false;
+  // It stays up to date for as long as it is open.
+  clearInterval(fresh);
+  fresh = setInterval(() => { if ($("board").hidden) clearInterval(fresh); else if (!document.hidden) void load(region); }, 15_000);
+  await load(region);
+}
+let fresh: ReturnType<typeof setInterval> | undefined;
+
+async function load(region: string) {
   try {
     await sendScores();
     const res = await fetch(`./api/scores?region=${region}`, { headers: { "x-player": playerKey() } });

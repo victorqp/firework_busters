@@ -42,6 +42,11 @@ def main():
         print("\nNo MAPILLARY_TOKEN: wall colours are guessed from the age of the buildings.")
     step("roofs", region)
     step("build", region)
+    # What grows in front of every house; needs the finished map, and recolour puts it in.
+    step("yards", region)
+    step("recolour", region)
+    if photos:
+        subprocess.run([sys.executable, str(HERE / "coverage.py"), region])  # which streets have photos that were not used
     # A list of free photos to compare with. It is not needed for the map and takes long in a city, so it can be skipped.
     if "--photos" in sys.argv:
         step("commons", region)

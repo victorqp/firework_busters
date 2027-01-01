@@ -6,18 +6,18 @@ import { rand } from "./textures.ts";
 
 export type Kind = "supermarket" | "food" | "cafe" | "bar" | "shop" | "gym" | "care" | "hotel" | "office" | "culture" | "school";
 /** A place on a wall: from its left end, in metres. */
-export interface Front { from: number; width: number; kind: Kind; name: string; /** Its tables, if any, are on the map. */ bare?: boolean }
+export interface Front { from: number; width: number; kind: Kind; name: string; }
 /** Sign with a name, for the texture that is made per chunk. */
 export interface Sign { text: string; color: string; back: string; corners: THREE.Vector3[]; normal: THREE.Vector3 }
 type At = (a: number, y: number, out: number) => THREE.Vector3;
 
-interface Look { back: string; ink: string; light: string; frame: string; label: string; awning?: [string, string]; tables?: number; goods?: string[] }
+interface Look { back: string; ink: string; light: string; frame: string; label: string; awning?: [string, string]; goods?: string[] }
 /** Every kind of place has its own colours, light and furniture, to be told apart from across the street. */
 const LOOKS: Record<Kind, Look> = {
   supermarket: { back: "#1d6fd1", ink: "#ffffff", light: "#f4f8ff", frame: "#d5d9dc", label: "Supermarket", goods: ["#d8433a", "#e9b93a", "#4d9a4a", "#3f7fc4", "#e8e4da"] },
-  food: { back: "#5a1f1a", ink: "#ffe2a8", light: "#ffbf73", frame: "#2f2622", label: "Restaurant", awning: ["#8c2b22", "#efe6d6"], tables: 3 },
-  cafe: { back: "#3b2a1e", ink: "#fff3dc", light: "#ffcf8f", frame: "#4a382b", label: "Café", awning: ["#4d6b4a", "#efe9da"], tables: 2 },
-  bar: { back: "#14141c", ink: "#ffb63d", light: "#d9772e", frame: "#1b1512", label: "Bar", tables: 1 },
+  food: { back: "#5a1f1a", ink: "#ffe2a8", light: "#ffbf73", frame: "#2f2622", label: "Restaurant", awning: ["#8c2b22", "#efe6d6"] },
+  cafe: { back: "#3b2a1e", ink: "#fff3dc", light: "#ffcf8f", frame: "#4a382b", label: "Café", awning: ["#4d6b4a", "#efe9da"] },
+  bar: { back: "#14141c", ink: "#ffb63d", light: "#d9772e", frame: "#1b1512", label: "Bar" },
   shop: { back: "#2c3440", ink: "#ffffff", light: "#fff1d8", frame: "#3a3f45", label: "Shop", goods: ["#c9a27a", "#8f6f86", "#d9d2c4", "#6f8f9c"] },
   gym: { back: "#101418", ink: "#b8f23a", light: "#dff2ff", frame: "#22282c", label: "Gym" },
   care: { back: "#f2f5f3", ink: "#1d7a4a", light: "#f1fbf6", frame: "#dfe5e2", label: "Health" },
@@ -58,12 +58,12 @@ export function storefront(parts: HouseParts, at: At, n: THREE.Vector3, low: num
   const board = Math.min(0.62, high - low - tall - 0.1), y = low + tall + 0.1;
   rect(night ? parts.lit : parts.frames, a0, y, w, board, 0.14, col(look.back).multiplyScalar(night ? 0.8 : 1));
   rect(parts.frames, a0, y - 0.05, w, 0.05, 0.15, col(look.frame));
-  const text = f.name || look.label, sw = Math.min(w - 0.3, Math.max(1.6, text.length * 0.3 * (board / 0.6)));
-  parts.signs.push({ text, color: look.ink, back: look.back, normal: n, corners: [at(a0 + w / 2 - sw / 2, y + 0.03, 0.155), at(a0 + w / 2 + sw / 2, y + 0.03, 0.155), at(a0 + w / 2 + sw / 2, y + board - 0.03, 0.155), at(a0 + w / 2 - sw / 2, y + board - 0.03, 0.155)] });
+  // A shop that only the register of addresses knows gets its window, but no words that nobody has seen there.
+  const text = f.name || (f.kind === "shop" ? "" : look.label), sw = Math.min(w - 0.3, Math.max(1.6, text.length * 0.3 * (board / 0.6)));
+  if (text) parts.signs.push({ text, color: look.ink, back: look.back, normal: n, corners: [at(a0 + w / 2 - sw / 2, y + 0.03, 0.155), at(a0 + w / 2 + sw / 2, y + 0.03, 0.155), at(a0 + w / 2 + sw / 2, y + board - 0.03, 0.155), at(a0 + w / 2 - sw / 2, y + board - 0.03, 0.155)] });
   if (look.awning && w > 3) awning(parts.decor, look.awning, low + tall - 0.02);
   if (f.kind === "bar") neon(parts.decor);
   if (f.kind === "care") cross();
-  if (look.tables && !f.bare && w > 4) for (let i = 0; i < look.tables; i++) table(a0 + 1 + (i + 0.5) * ((w - 2) / look.tables), 1.5 + r(20 + i) * 0.4, r(30 + i) > 0.5);
   if (f.kind === "supermarket") trolleys();
 
   /** What can be seen through the glass. */
@@ -113,12 +113,6 @@ export function storefront(parts: HouseParts, at: At, n: THREE.Vector3, low: num
     for (const m of [night ? parts.lit : parts.frames]) { rect(m, a - 0.1, cy - 0.32, 0.2, 0.64, 0.2, g); rect(m, a - 0.32, cy - 0.1, 0.64, 0.2, 0.2, g); }
   }
   /** Tables outside are only there to be seen; nobody has to walk around them. */
-  function table(a: number, out: number, parasol: boolean) {
-    const m = parts.decor.solid, wood = col("#8a6a48"), dark = col("#3a3f44");
-    box(m, a, out, low + 0.7, 0.7, 0.7, 0.04, wood); box(m, a, out, low, 0.07, 0.07, 0.7, dark);
-    for (const s of [-1, 1]) { box(m, a + s * 0.62, out, low + 0.42, 0.4, 0.4, 0.04, wood); box(m, a + s * 0.62, out, low, 0.34, 0.34, 0.42, dark); box(m, a + s * 0.8, out, low + 0.46, 0.04, 0.4, 0.42, wood); }
-    if (parasol) { box(m, a, out, low + 0.74, 0.05, 0.05, 1.7, dark); box(m, a, out, low + 1.25, 0.2, 0.2, 1.15, col(look.awning?.[0] ?? "#7a2a22")); }
-  }
   function trolleys() {
     const m = parts.decor.solid, c = col("#b9c0c6"), a = a0 + 0.9;
     for (let i = 0; i < 5; i++) { box(m, a, 0.8 + i * 0.28, low + 0.45, 0.5, 0.22, 0.45, c); box(m, a, 0.72 + i * 0.28, low + 0.98, 0.52, 0.05, 0.05, col("#1d6fd1")); box(m, a, 0.8 + i * 0.28, low + 0.08, 0.42, 0.18, 0.05, col("#4a4f55")); }

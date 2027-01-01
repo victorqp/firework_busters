@@ -7,7 +7,7 @@ import { gunzipSync } from "node:zlib";
 import { toGameMap } from "../template/game/client/mapdata.ts";
 import { Sim } from "../template/game/shared/sim.ts";
 
-// Try other numbers without editing the game: SET="boredom.rascal.first=30,nearby.foes=0.5"
+// Try other numbers without editing the game: SET="company.ratio=1,catchReach=2.5"
 const { CONFIG } = await import("../template/game/shared/config.ts");
 for (const pair of (process.env.SET ?? "").split(",").filter(Boolean)) { const [k, v] = pair.split("="), path = k.split("."), last = path.pop()!; path.reduce((o: any, p) => o[p], CONFIG)[last] = Number(v); }
 const world = JSON.parse(gunzipSync(readFileSync("data/regions/meerhoven/world.json.gz")).toString()), map = toGameMap(world), n = Number(process.argv[2] ?? 30);

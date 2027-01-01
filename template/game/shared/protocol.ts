@@ -36,7 +36,7 @@ export type ToClient =
 export type RoomEvent =
   | { type: "launched"; id: string; at: Vec; kind: Firework } | { type: "escaped"; id: string; amount: number }
   | { type: "caught"; by: string; id: string; confiscated: "firework" | "reward"; penalised: boolean }
-  | { type: "wrong"; by: string; id: string } | { type: "spotted"; by: string; id: string } | { type: "report"; at: Vec } | { type: "over" };
+  | { type: "spotted"; by: string; id: string } | { type: "report"; at: Vec } | { type: "over" };
 
 /** Nicknames that look the same count as the same. */
 export const sameName = (name: string) => name.normalize("NFKC").toLowerCase();

@@ -15,6 +15,9 @@
   },
   "bufferMeters": 40,
   "cityAdapter": "eindhoven",
+  "places": [
+    { "lonlat": [5.408111, 51.435902], "tags": { "name": "v.v. DBS", "leisure": "sports_centre" } }
+  ],
   "landmarks": [
     {
       "kind": "ring-bridge",

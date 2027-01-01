@@ -18,9 +18,9 @@ registerHooks({
       export class CubeCamera { position = { copy() {} }; isObject3D = true; parent = null; constructor() { return Object.assign(new (class {})(), { position: { copy() {} }, update() {} }); } }` };
   },
 });
-(globalThis as any).__TEST_TOOLS__ = !process.env.RELEASE; // needed to move the player about
+(globalThis as any).__TEST_TOOLS__ = !process.env.RELEASE && !process.env.TESTER; // needed to move the player about
 const { CONFIG } = await import("../template/game/shared/config.ts"); // only now, because it looks at the line above
-const errors: string[] = [], dom = new JSDOM(readFileSync("template/game/client/index.html", "utf8").replace(/<script.*<\/script>/, ""), { url: `${server || "http://localhost"}/${process.env.REGION ? `?region=${process.env.REGION}` : process.env.INVITED ? "?room=abcd23" : ""}`, pretendToBeVisual: true });
+const errors: string[] = [], dom = new JSDOM(readFileSync("template/game/client/index.html", "utf8").replace(/<script.*<\/script>/, ""), { url: `${server || "http://localhost"}/${process.env.TESTER ? "?tester=1" : process.env.REGION ? `?region=${process.env.REGION}` : process.env.INVITED ? "?room=abcd23" : ""}`, pretendToBeVisual: true });
 const w = dom.window as any, G = globalThis as any;
 // The rules that decide what lies on top; without them the wrong page would close.
 { const sheet = dom.window.document.createElement("style"); sheet.textContent = readFileSync("template/game/client/style.css", "utf8").split("\n").filter((l) => /^[#.][\w#., -]+ \{[^}]*z-index/.test(l)).join("\n"); dom.window.document.head.append(sheet); }
@@ -56,6 +56,7 @@ w.addEventListener("error", (e: any) => { errors.push(e.error?.stack ?? e.messag
 // An unfinished game from before must not get in the way of an invitation.
 if (process.env.INVITED) w.localStorage.setItem("firework-busters.session", JSON.stringify({ region: "meerhoven", mode: "night", x: 0, y: 0, z: 0, yaw: 0, pitch: 0, game: null, room: "oldold", role: "patrol", waypoint: null, saved: Date.now() }));
 
+if (process.env.TESTER) w.localStorage.setItem("firework-busters.session", JSON.stringify({ region: "meerhoven", mode: "night", x: 0, y: 0, z: 0, yaw: 0, pitch: 0, game: null, room: "oldold", role: "patrol", waypoint: null, saved: Date.now() }));
 if (process.env.RESUME) w.localStorage.setItem("firework-busters.session", readFileSync(process.env.RESUME, "utf8"));
 
 // Keep a hold on the round, to be able to move the player about.
@@ -65,6 +66,41 @@ const tick = Sim.prototype.tick;
 Sim.prototype.tick = function (dt: number) { sim = this; return tick.call(this, dt); };
 await import("../template/game/client/main.ts");
 for (let i = 0; i < 100 && !G.loop && !errors.length; i++) await new Promise((r) => setTimeout(r, 100));
+
+if (process.env.TESTER) {
+  // The address for looking at the map, in a build as it goes online: dive anywhere, and nothing may be kept.
+  const q = (id: string) => w.document.getElementById(id), say = (what: string, ok: boolean) => { console.log(`${ok ? "ok  " : "FAIL"} tester: ${what}`); if (!ok) process.exitCode = 1; };
+  let now = performance.now();
+  const wait = async (s: number) => { for (let i = 0; i < s * 20; i++) { G.loop(now += 50); if (i % 10 === 0) await new Promise((r) => setTimeout(r, 0)); } };
+  const kept = w.localStorage.getItem("firework-busters.session");
+  say("no nickname asked, only the map", q("nickname").closest(".field").hidden && q("online").hidden && q("friends").hidden);
+  q("card").requestSubmit(q("go"));
+  await new Promise((r) => setTimeout(r, 1500));
+  q("place-random").click();
+  await new Promise((r) => setTimeout(r, 2500));
+  await wait(3);
+  say("the round runs", q("start").hidden && !q("hud").hidden && Boolean(sim));
+  const me = sim.state.actors.find((a: any) => !a.bot);
+  for (const [x, y] of [[me.pos.x + 400, me.pos.y + 300], [me.pos.x - 100, me.pos.y + 100]]) {
+    const from = { ...me.pos };
+    G.dive({ x, y }); await wait(6);
+    say(`dived ${Math.round(Math.hypot(me.pos.x - from.x, me.pos.y - from.y))} m`, Math.hypot(me.pos.x - x, me.pos.y - y) < 120);
+  }
+  q("tester-board").click(); await new Promise((r) => setTimeout(r, 50));
+  say("the leaderboard opens during the round", !q("tester-board").hidden && !q("board").hidden);
+  w.document.querySelector("#board [data-close]").click();
+  const clock = q("clock").textContent; await wait(5);
+  say(`the clock stands still at ${clock}`, clock === q("clock").textContent);
+  me.earned += 500; me.money += 500; await wait(3);
+  w.dispatchEvent(new w.Event("pagehide"));
+  say("winnings are not sent", posted.length === 0);
+  const stored = Object.fromEntries(Array.from({ length: w.localStorage.length }, (_, i) => [w.localStorage.key(i), w.localStorage.getItem(w.localStorage.key(i))]));
+  say(`no scores kept in this browser: ${Object.keys(stored)}`, Object.values(stored).every((v: any) => !/"money":\s*[1-9]/.test(v)));
+  say("a real game that was going on is left alone", kept !== null && stored["firework-busters.session"] === kept);
+  for (const e of errors) say(e, false);
+  finished = true;
+  process.exit();
+}
 
 if (server) {
   // Online: the clock of the server rules, so everything takes real time.
@@ -182,7 +218,7 @@ if (G.teleport) {
     check("fireworks bought", me.carrying === "small" && me.money === CONFIG.startMoney - CONFIG.fireworks.small.price);
     run(0.3);
     check(`then to a launch spot: ${$("goal").textContent}`, $("goal").textContent.includes("Launch spot"));
-    go(sim.state.spots[0].x, sim.state.spots[0].y);
+    go(me.spots[0].x, me.spots[0].y);
     run(0.5);
     key("keydown", "KeyE"); run(9); key("keyup", "KeyE");
     check("fireworks launched", me.launches === 1 && Boolean(me.pending));
@@ -208,7 +244,8 @@ if (G.teleport) {
     r.z = -4;
     r.pos = { x: me.pos.x + 0.6, y: me.pos.y }; r.z = me.z; run(0.4);
     check("and the name is grey", Boolean([...w.document.querySelectorAll("#tags .foe.idle")].find((t: any) => t.textContent.includes(r.name))));
-    check(`without proof the button says so: ${$("act").textContent}`, $("act").textContent.includes("No proof") && !$("act").classList.contains("ready"));
+    check(`without fireworks there is nothing to press: ${$("task").textContent}`, $("act").hidden && $("task").textContent.includes("no fireworks yet"));
+    { const had = me.money; sim.catch("me"); run(0.1); check("and a try costs nothing", me.money === had); }
     r.carrying = "large";
     r.pos = { x: me.pos.x + 0.6, y: me.pos.y }; r.z = me.z;
     run(0.4);
@@ -226,8 +263,8 @@ if (G.teleport) {
 if (role === "patrol" && G.teleport) {
   // Somebody else lights fireworks 150 m away: the patrol has to hear what that means for them.
   const r = sim.state.actors.find((a: any) => a.role === "rascal");
-  Object.assign(r, { carrying: "small", grace: 0, pos: { ...sim.state.spots[0] }, z: 0, igniting: 7.9, hold: true, speed: 0 });
-  G.teleport(sim.state.spots[0].x + 150, sim.state.spots[0].y);
+  Object.assign(r, { carrying: "small", grace: 0, spots: [{ ...sim.state.pickups[0] }], pos: { ...sim.state.pickups[0] }, z: 0, igniting: 7.9, hold: true, speed: 0 });
+  G.teleport(sim.state.pickups[0].x + 150, sim.state.pickups[0].y);
   run(0.3); check("the celebration comes first", $("hud").classList.contains("cinema"));
   run(6);
   check(`then, on the left, the order: ${$("hint").textContent}`, $("hint").textContent.includes("catch whoever is running") && $("hint").classList.contains("on"));

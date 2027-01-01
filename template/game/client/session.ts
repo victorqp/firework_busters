@@ -1,3 +1,4 @@
+import { visiting } from "./tester.ts";
 import type { Role } from "../shared/rules.ts";
 import type { GameState } from "../shared/sim.ts";
 import type { Mode } from "./scene.ts";
@@ -23,7 +24,7 @@ export function loadSession(region: string): Session | null {
 /** Save every second and whenever the page is hidden, which is the last moment a phone guarantees. */
 export function keepSession(read: () => Omit<Session, "saved">, stopped: () => boolean) {
   const save = () => {
-    if (stopped()) return;
+    if (visiting || stopped()) return; // the real game that may be waiting here stays as it is
     try { localStorage.setItem(KEY, JSON.stringify({ ...read(), saved: Date.now() })); } catch { /* private mode: play on without it */ }
   };
   setInterval(save, 1000);
@@ -32,5 +33,6 @@ export function keepSession(read: () => Omit<Session, "saved">, stopped: () => b
 }
 
 export function endSession() {
+  if (visiting) return;
   try { localStorage.removeItem(KEY); } catch { /* nothing was stored */ }
 }

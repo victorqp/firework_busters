@@ -19,7 +19,7 @@ A region is one JSON file in `regions/`. `template/pipeline/make.py` does everyt
 - `{ "type": "buurten", "codes": ["BU07726330"] }` for whole neighbourhoods, by their CBS code
 
 Between 0.6 and 5 km² (a radius of 450 to 1,250 m) plays best. A round takes place within 260 m of a
-starting point and launch spots lie 110 to 230 m from the dealer, so in less than 0.6 km² they are closer
+starting point and launch spots lie 70 to 140 m from the dealer, so in less than 0.6 km² they are closer
 together and come back more often; the check allows for that. These numbers were measured by playing on
 cut-outs of 0.2 to 4.5 km² of three maps. If you change `zoneRadius`, `spotAway` or `escapeRadius` in
 `config.ts`, the best size changes along with them.
@@ -87,18 +87,49 @@ real ones, `python template/pipeline/fronts.py regions/<id>.json` collects pictu
 What you read goes into `regions/<id>.looks.json`:
 
 - `layouts`: a name with the `width` of a front and its `parts`, each `[kind, x, y, width, height, more]` in metres from
-  the lower left. Kinds are window, frenchwindow, box, door, panel, slit, balcony, shutter, garage, porch and canopy;
+  the lower left. Kinds are window, frenchwindow, box, door, panel, slit, balcony, shutter, garage, porch, canopy and landing;
   `more` is the number of panes, or the colour of a panel.
 - `fronts`: which building, by its number in the national register, has which layout.
 - `styles` and `houses`: colours and materials, and which building has which.
 
 `python template/pipeline/recolour.py regions/<id>.json` puts changes on a finished map within seconds.
 
+`python template/pipeline/coverage.py regions/<id>.json` lists per street how many fronts came from photos and where photos were
+left unused. One total for a whole map hides a neighbourhood where nothing was done.
+
+## What decides what
+
+Place, size and shape of everything that stands still come from measured data, never from street photos: the national 3D
+model, the topographic map, the aerial photo and the laser scan, which check each other. Street photos only give the looks:
+material, colour, the kind of windows and doors. A photo from before a house was finished shows a building site, so it is
+left out. Where no photo shows a house, its front is designed to suit its age and size.
+
+- `heights.py` takes the newest laser scan (AHN5, 2023 to 2025) and the one before where that is missing.
+- `measured.py` gives trees, hedges and high garden walls the height the laser saw, within reason of what the city notes.
+- `passages.py` opens ways that run through a building.
+- `yards.py` looks in the near infrared aerial photo for what is green in front gardens, and in the laser scan for hedges.
+- `agree.py` compares the use of a building in the register of addresses with OpenStreetMap. The register calls child care,
+  church halls and restaurants all "meeting", so a front without a name needs a second source. A shop that is noted on an
+  empty spot or on a home moves to its registered address.
+
 ## Ground, green and street furniture
 
 What a surface is made of comes from the national map, and where that is silent from its colour in the national aerial
 photo (`surfaces.py`). The registers of a city add what it has: grass that is mown or left to grow, the kind of bench
 and bin, the height of lamps, and playgrounds. Everything that is missing gets an ordinary shape.
+
+## Places that are missing
+
+A shop or club that OpenStreetMap does not have yet gets its front and name with `places` in the region file, next to
+`landmarks`: a list of `{ "lonlat": [5.40, 51.43], "tags": { "name": "...", "leisure": "sports_centre" } }`, with the tags
+OpenStreetMap would give it. Sports grounds come from OpenStreetMap by themselves, with the lines and goals of the game.
+
+## Carports between garages
+
+The register of buildings has garages but not the roof between two of them, so a row of garages looks like a row of holes.
+List the garages you have seen in a photo under `garages` in the looks file: `{ "<building id>": null }` for one door in
+the middle, or the left edges of the doors in metres, `[0.75, 4.6]`. Where the laser scan then finds a level roof between two
+of them, the map gets a carport of that depth and height with a fence and a gate behind it.
 
 ## Landmarks
 

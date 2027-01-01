@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import { CONFIG } from "../shared/config.ts";
+import { bike, bikeKind, FRAMES, type BikeKind } from "./bikes.ts";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 
 const list = (c: string[]) => c.map((x) => new THREE.Color(x));
@@ -49,9 +50,7 @@ const PARTS = {
   rucksack: join(dye(ball(0.105, 0.2, 0.135, -0.2, 1.2, 0, 12)), dye(ball(0.06, 0.09, 0.1, -0.29, 1.12, 0, 10), "#d0d0d0"), ...[1, -1].map((s) => dye(new THREE.TorusGeometry(0.15, 0.014, 5, 12, Math.PI).rotateY(Math.PI).scale(1.05, 1.2, 1).translate(-0.02, 1.24, s * 0.105), "#b0b0b0"))),
   rocket: join(dye(new THREE.CylinderGeometry(0.036, 0.036, 0.24, 10).rotateZ(0.12).translate(-0.225, 1.52, 0.03), "#ff3b2f"), dye(new THREE.ConeGeometry(0.05, 0.11, 10).rotateZ(0.12).translate(-0.246, 1.69, 0.03), "#ffd24f"), dye(new THREE.CylinderGeometry(0.03, 0.03, 0.2, 9).rotateZ(-0.05).translate(-0.215, 1.46, -0.055), "#3f8cff"), dye(new THREE.ConeGeometry(0.042, 0.09, 9).rotateZ(-0.05).translate(-0.208, 1.6, -0.055), "#ffffff")),
   torch: dye(ball(0.018, 0.018, 0.024, 0.11, 1.715, 0, 8)),
-  bike: join(...[0.52, -0.52].flatMap((x) => [dye(new THREE.TorusGeometry(0.33, 0.02, 5, 22).translate(x, 0.35, 0)), ...[0, 1, 2, 3].map((i) => dye(new THREE.CylinderGeometry(0.003, 0.003, 0.64, 3).rotateZ((i * Math.PI) / 4).translate(x, 0.35, 0), "#c8ccd0"))]),
-    ...([[-0.52, 0.35, -0.12, 0.34], [-0.12, 0.34, 0.4, 0.78], [-0.12, 0.34, -0.26, 0.86], [-0.26, 0.76, 0.38, 0.86], [-0.52, 0.35, -0.26, 0.76], [0.52, 0.35, 0.36, 1.02]] as const).map(([ax, ay, bx, by]) => dye(new THREE.CylinderGeometry(0.016, 0.016, Math.hypot(bx - ax, by - ay), 6).rotateZ(Math.atan2(by - ay, bx - ax) - Math.PI / 2).translate((ax + bx) / 2, (ay + by) / 2, 0), "#e8e8e8")),
-    dye(new THREE.CylinderGeometry(0.013, 0.013, 0.52, 6).rotateX(Math.PI / 2).translate(0.34, 1.05, 0), "#b8bcc0"), dye(ball(0.13, 0.03, 0.07, -0.28, 0.9, 0, 8), "#2a2624"), dye(new THREE.BoxGeometry(0.34, 0.02, 0.12).translate(-0.56, 0.74, 0), "#4a4e52")),
+  ...(Object.fromEntries((["city", "crate", "electric", "fat", "cargo"] as const).map((k) => [k, join(...bike(k).map(([g, c]) => dye(g, c ?? "#ffffff")))])) as Record<BikeKind, THREE.BufferGeometry>),
   dog: join(dye(ball(0.17, 0.135, 0.105, 0.13, 0.43, 0, 12)), dye(ball(0.19, 0.11, 0.092, -0.08, 0.43, 0, 12)), dye(ball(0.105, 0.115, 0.09, -0.21, 0.42, 0, 10)), dye(new THREE.CylinderGeometry(0.058, 0.085, 0.2, 9).rotateZ(-0.7).translate(0.28, 0.545, 0)),
     dye(ball(0.088, 0.08, 0.074, 0.375, 0.65, 0, 12)), dye(ball(0.075, 0.042, 0.042, 0.46, 0.625, 0, 10), "#e6dcd2"), dye(ball(0.017, 0.015, 0.02, 0.528, 0.638, 0, 6), "#171313"),
     ...[1, -1].flatMap((s) => [dye(ball(0.03, 0.062, 0.013, 0.335, 0.655, s * 0.076, 8), "#b8aca4"), dye(ball(0.009, 0.011, 0.009, 0.44, 0.672, s * 0.038, 6), "#171313")]),
@@ -60,6 +59,7 @@ const PARTS = {
   collar: dye(new THREE.TorusGeometry(0.072, 0.014, 6, 14).rotateY(Math.PI / 2).rotateZ(-0.7).translate(0.3, 0.57, 0)),
   lead: dye(new THREE.CylinderGeometry(0.006, 0.006, 1, 4).rotateZ(-Math.PI / 2).translate(0.5, 0, 0)),
 };
+const TINTS = Object.fromEntries(Object.entries(FRAMES).map(([k, c]) => [k, list(c)])) as Record<BikeKind, THREE.Color[]>;
 type Part = keyof typeof PARTS;
 const TWICE: Part[] = ["upper", "fore", "thigh", "shin"];
 
@@ -157,7 +157,7 @@ export class People {
       this.put("upper", upper, p.coat);
       this.put("fore", this.joint(upper, 0, -0.275, 0, elbow), p.coat);
     }
-    if (p.bike) this.put("bike", this.base, pick(COATS, seed, 8));
+    if (p.bike) { const kind = bikeKind(chance(seed, 12)); this.put(kind, this.base, pick(TINTS[kind], seed, 8)); }
     if (p.look === "dog") this.dog(seed, phase, moving, tall);
   }
 

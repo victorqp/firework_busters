@@ -154,6 +154,8 @@ def main():
             sight = LineString([here, near])
             if any(j != i and prints[j].intersection(sight).length > 0.5 for j in tree.query(sight)):
                 continue
+            if cams[k][4]["captured_at"] / 31556952000 + 1970 < owner[i]["y"] + 1:
+                continue  # taken before the house was finished: it shows a building site
             views[i].add(int(bearing // 30))
             shots[i].append([cams[k][4]["id"], round(x, 2), round(y, 2), round(heading or 0, 1), bool(pano), round(prints[i].distance(here), 1), round(bearing, 1)])
     (raw / "building_photos.json").write_text(json.dumps({owner[i]["id"]: v for i, v in shots.items()}))

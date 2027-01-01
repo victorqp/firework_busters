@@ -34,33 +34,41 @@ export const CONFIG = {
   /** Above this speed someone on foot counts as running and loses the disguise. */
   disguiseMaxSpeed: 3.7,
   recognise: { disguised: 12, running: 40, ally: 60 },
+  /**
+   * Nobody has eyes in the back of their head, bot or person. Opponents are seen within `width` degrees in front; somebody
+   * who runs or lights fireworks is heard from `hear` metres, and within `touch` metres one is always noticed.
+   */
+  eyes: { width: 130, hear: 9, touch: 2.5 },
+  /** Standing or walking close behind (`behind` metres) the trunk of a tree of at least `tall` metres hides you; `trunk` is how far off the line of sight it may be. */
+  cover: { tall: 6, behind: 1.6, trunk: 0.45, /** Hedges, walls and bushes from this height block the view. */ screen: 1.6 },
   /** From how close one can tell that somebody carries fireworks. Lighting them or running from them is obvious. */
   carryVisible: 9,
   /** Seconds after being caught during which the patrol leaves a rascal alone. */
   graceSeconds: 20,
   /** Once a rascal is spotted, both sides see each other on the round map until they are this far apart. */
   chaseRange: 80,
-  /** A player without a chase for this long gets one: a bot of the other team comes their way. First, then later. */
-  boredom: { patrol: { first: 35, later: 100 }, rascal: { first: 35, later: 240 } },
-  /** How far from a player the bots around them start, and the share of the other team and of their own that does. */
-  nearby: { from: 65, to: 140, foes: 0.45, pals: 0.4 },
+  /** How far from a player somebody new appears. */
+  nearby: { from: 65, to: 140 },
+  /**
+   * Both teams are as strong in every part of the map. Within `reach` metres of anybody, bot or person, there are `ratio`
+   * opponents for every one of their own team. When there are too few for `wait` seconds one who is not needed elsewhere
+   * comes, unseen. For a person a new bot joins when nobody is free, always one for each team, up to `most`.
+   */
+  company: { reach: 190, ratio: 0.9, wait: 6, most: 4 },
   /** Seconds between being found out by a bot and the bot starting to run, so that there is a chance to get away. */
   headStart: 2.2,
   /**
    * Bots that chase a player are only human. Out of sight they stop to look around for a moment (seconds), sometimes
    * take the wrong turn (chance), and give up when they have not seen the player for `forget` seconds. Each of them
-   * runs at its own share of full speed, and after a while (`breath`) needs `puff` seconds to catch their breath.
+   * runs at its own share of full speed, after a while (`breath`) needs `puff` seconds to catch their breath, and
+   * needs a moment to `press` Catch. They make these mistakes with everybody, bot or person.
    */
-  mistakes: { look: { least: 0.5, most: 1.6 }, wrongWay: 0.4, forget: 6, pace: { least: 0.87, most: 0.96 }, breath: { least: 12, most: 20 }, puff: 3 },
-  /** From how far a bot that was sent to a rascal shouts out. */
-  shoutRange: 24,
-  /** Within reach of a bot, and of a person, who needs time to press a button and sees the other a little later. */
-  catchRange: 1,
+  mistakes: { look: { least: 0.5, most: 1.6 }, wrongWay: 0.4, forget: 6, pace: { least: 0.896, most: 0.989 }, breath: { least: 12, most: 20 }, puff: 3, press: { least: 0.25, most: 0.6 } },
+  /** An arm and a step. Everybody needs a moment to press, so the other may be gone by then. */
   catchReach: 2.2,
   /** Seconds a press on Catch keeps counting, for whoever presses just before getting close. */
   catchEarly: 1.5,
-  catchReward: 75,
-  falseCatchFine: 10,
+  catchReward: 85,
   escapeRadius: 80,
   /** The round takes place within this distance of its centre. */
   zoneRadius: 260,
@@ -70,8 +78,8 @@ export const CONFIG = {
   outposts: { apart: 260, most: 30 },
   /** Seconds a dealer stays in one place: between these two. */
   dealerStays: { least: 150, most: 240 },
-  /** Launch spots are new for every purchase, this far from the buyer. */
-  spotAway: { from: 110, to: 230 },
+  /** Whoever buys fireworks gets launch spots of their own, this far from the dealer. Close by, or a round has too few tries in it. */
+  spotAway: { from: 70, to: 140 },
   buyRange: 5,
   igniteRange: 6,
   /** Chance per second that a passer-by reports somebody lighting fireworks, and how vague the tip is. */

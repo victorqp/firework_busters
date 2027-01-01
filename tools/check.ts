@@ -61,6 +61,9 @@ function check(id: string) {
   const homes = chunks.flatMap((c) => c.buildings).filter((b) => b.n).map((b): Pt => [b.o[0] / 100, b.o[1] / 100]);
   say(homes.length > 20, "houses with a number", String(homes.length));
   say(chunks.some((c) => c.relief), "hills and ditches from the height data", chunks.some((c) => c.relief) ? "present" : "missing: run heights.py and build.py");
+  const pitch = props("pitch") as unknown as [number, number, number, number, number, string][], onPitch = (x: number, y: number) => pitch.find((p) => { const t = (p[2] * Math.PI) / 180, dx = x - p[0], dy = y - p[1]; return Math.abs(dx * Math.cos(t) + dy * Math.sin(t)) < p[3] / 2 && Math.abs(dy * Math.cos(t) - dx * Math.sin(t)) < p[4] / 2; });
+  const swings = (props("play") as unknown as number[][]).filter(([x, y]) => onPitch(x, y));
+  say(!swings.length, "no swings on a sports pitch", swings.slice(0, 3).map(([x, y]) => `${Math.round(x / 100)},${Math.round(y / 100)}`).join(" ") || `${pitch.length} pitches`);
   say(props("fence").every((f) => f[2] > 0), "every fence has a height", `${props("fence").length} fences`);
   say(world.neighbourhoods.length > 0 && Boolean(world.shortName), "the region has a name for the messages", world.shortName);
 
@@ -183,8 +186,11 @@ function check(id: string) {
   const fronts = chunks.flatMap((c) => c.buildings).flatMap((b) => b.p ?? []), usual = chunks.flatMap((c) => c.buildings).filter((b) => b.t).length;
   say(Array.isArray(world.places) && (world.places[0] < 5 || fronts.length > world.places[0] * 0.4), "shops, restaurants, bars, gyms and the like have their own front", `${fronts.length} fronts for ${world.places?.[0] ?? "?"} known places: ${Object.entries(fronts.reduce((o: any, p) => ({ ...o, [p[4]]: (o[p[4]] ?? 0) + 1 }), {})).map(([k, v]) => `${v} ${k}`).join(", ")}`);
   const things = Object.entries(chunks.reduce((o: Record<string, number>, c) => { for (const [k, v] of Object.entries(c.props) as any) o[k] = (o[k] ?? 0) + v.length; return o; }, {}));
-  const drawn = new Set([...FURNITURE, "tree", "lamp", "bollard", "sign", "corner", "name", "dash", "fence", "wall", "shrub", "park", "canopy", "place", "boat", "gully", "manhole", "hydrant", "grate", "mast", "stoop", "steps", "awning", "platform", "zebra", "stop", "tramsign", "tramstop", "rail", "toy"]), blank = things.filter(([k]) => !drawn.has(k));
+  const drawn = new Set([...FURNITURE, "tree", "lamp", "bollard", "sign", "corner", "name", "dash", "fence", "wall", "shrub", "park", "canopy", "place", "boat", "gully", "manhole", "hydrant", "grate", "mast", "pass", "pitch", "carport", "garage", "stoop", "steps", "awning", "platform", "zebra", "stop", "tramsign", "tramstop", "rail", "toy"]), blank = things.filter(([k]) => !drawn.has(k));
   say(!blank.length && FURNITURE.every((k) => furniture(modelFor(k, 0.5))), "everything in the street has a model", blank.length ? `not drawn: ${blank.map(([k, n]) => `${n} ${k}`).join(", ")}` : things.filter(([k]) => FURNITURE.includes(k)).map(([k, n]) => `${n} ${k}`).join(", "));
+  // The register calls child care, community centres and church halls "meeting", just like restaurants.
+  const odd = chunks.flatMap((c) => c.buildings).filter((b) => b.t === 4 && (b.p ?? []).some((p: any) => !p[5] && ["food", "bar", "cafe"].includes(p[4])));
+  say(!odd.length, "no school has a restaurant that nobody knows by name", odd.length ? odd.map((b: any) => b.id).slice(0, 5).join(" ") : "none");
   const named = fronts.filter((p) => p[5]).length + props("place").length;
   say(world.places[0] < 5 || named > 0, "places carry their name, in the street and on the map", `${named} names`);
   say(fronts.every((p) => (KINDS as string[]).includes(p[4]) && p[3] >= 200), "every kind of place has a model", `${usual} buildings are not homes`);
@@ -206,14 +212,14 @@ function check(id: string) {
     const start = snapToWay(homes[Math.floor((i + 0.5) * homes.length / rounds)], ways);
     const sim: any = new Sim(map, { centre: { x: start.x, y: start.y }, humans: [{ id: "me", name: "Me", role, wish: true }] }, dice(i * 2 + 1)), me = sim.actor("me");
     const reach = (p: any) => map.nav.route(map.nav.nearest(me.pos.x, me.pos.y, map.open), map.nav.nearest(p.x, p.y, map.open));
-    for (const p of [...sim.state.pickups, ...sim.state.spots]) { placed++; if (!within(p)) outside++; if (!reach(p) || map.water.at(p.x, p.y)) unreachable++; }
+    for (const p of [...sim.state.pickups, ...sim.state.actors.flatMap((a: any) => a.spots)]) { placed++; if (!within(p)) outside++; if (!reach(p) || map.water.at(p.x, p.y)) unreachable++; }
     const mind: any = { goal: "patrol", path: [], think: 9, until: 0, cool: 0, target: null, seen: null, noticed: 0, run: false }, first = JSON.stringify(sim.state.pickups);
     let met = false, seen = -1, spots: any[] = [];
     for (let t = 0; !sim.state.over; t += 0.05) {
       // Somebody who strolls about and takes no notice: the hardest case for a chase and for a warning.
       if (role === "rascal" && !me.carrying && !me.pending && sim.random() < 0.004) {
         const back = { ...me.pos }; me.pos = { ...sim.state.pickups[0] }; me.money = 100;
-        if (sim.buy("me", "small")) { bought++; if (spots.length && sim.state.spots.some((p: any) => spots.some((q) => Math.hypot(p.x - q.x, p.y - q.y) < 5))) same++; spots = sim.state.spots.map((p: any) => ({ ...p })); }
+        if (sim.buy("me", "small")) { bought++; if (spots.length && me.spots.some((p: any) => spots.some((q) => Math.hypot(p.x - q.x, p.y - q.y) < 5))) same++; spots = me.spots.map((p: any) => ({ ...p })); }
         me.pos = back;
       }
       me.brain = mind; mind.think = 9; if (!mind.path.length) sim.wander(me); sim.think(me, mind, 0.05); me.brain = null;
@@ -265,6 +271,8 @@ function check(id: string) {
     for (const [what, name] of [["too fast", "people and cars that shoot forward"], ["jerk", "people and cars that jolt"], ["spin", "people and cars that spin round"], ["sideways", "people and cars that slide sideways"], ["through a wall", "people and cars that go through a wall"]]) few(name, all(what), all("seen"), 0.001, at(what));
     few("passers-by and cyclists inside a wall", all("in a wall", ["foot", "bike"]), all("looked at", ["foot", "bike"]), 0.003, at("in a wall", ["foot", "bike"]));
     few("passers-by and cyclists in the green", all("in the green", ["foot", "bike"]), all("looked at", ["foot", "bike"]), 0.04, at("in the green", ["foot", "bike"]));
+    few("passers-by who walk on the road beside a pavement", all("along the road beside a pavement", ["foot"]), all("looked at", ["foot"]), 0.01, at("along the road beside a pavement", ["foot"]));
+    few("passers-by who walk in the middle of a road", all("in the middle of a road", ["foot"]), all("looked at", ["foot"]), 0.03, at("in the middle of a road", ["foot"]));
     few("cars that swing off their course", all("off its course", ["car"]), all("cars", ["car"]), 0.002, at("off its course", ["car"]));
     few("people and cars that do not move for twenty seconds", all("stood still"), all("in twenty seconds"), 0.005, at("stood still"));
     few("people and cars that only go up and down", all("came back"), all("in twenty seconds"), 0.05, at("came back"));
@@ -319,12 +327,23 @@ for (const id of names) {
   check(id);
   if (!publishing && wrong === before) writeFileSync(NOTE, `${JSON.stringify(Object.fromEntries(Object.entries({ ...noted(), [id]: print }).sort()), null, 2)}\n`);
 }
+// Nothing hangs in the air: every part of a tree, a bike or a bench is joined to what stands on the ground.
+{
+  const { floating } = await import("./solid.ts"), { MODEL_NAMES } = await import("../template/game/client/furniture.ts"), { bike } = await import("../template/game/client/bikes.ts");
+  const { TREES, VARIANTS, winterTree } = await import("../template/game/client/trees.ts"), { pineCrown, pineStem, conifer, coniferStem } = await import("../template/game/client/evergreens.ts");
+  const tall = (g: any, h: number) => g.scale(h, h, h), loose: string[] = [], look = (name: string, shapes: any[], cell = 0.06) => { const { parts, lowest } = floating(shapes, cell); if (parts) loose.push(`${name} (${parts}, from ${lowest.toFixed(2)} m)`); };
+  for (const name of MODEL_NAMES) look(name, [furniture(name)!]);
+  for (const kind of ["city", "crate", "electric", "fat", "cargo"] as const) look(`bike ${kind}`, bike(kind).map(([g]) => g));
+  for (const kind of TREES) for (let v = 0; v < VARIANTS; v++) look(`tree ${kind} ${v}`, [tall(winterTree(kind, v), 9)], 0.15);
+  look("pine", [tall(pineCrown(), 9), tall(pineStem(), 9)], 0.15); look("conifer", [tall(conifer(), 9), tall(coniferStem(), 9)], 0.15);
+  say(!loose.length, "nothing hangs in the air", loose.join(", ") || "all models in one piece on the ground");
+}
 if (process.argv.length === 2) {
   console.log("\n== the game itself");
   const read = (dir: string): string[] => readdirSync(dir, { withFileTypes: true }).flatMap((f) => (f.isDirectory() ? read(`${dir}/${f.name}`) : [`${dir}/${f.name}`]));
   const named = read("template/game").filter((f) => /\.(ts|html)$/.test(f) && !f.endsWith(".test.ts")).filter((f) => readFileSync(f, "utf8").replace(/data-city="\w+"[^\n]*/g, "").split("\n").some((l) => /Meerhoven|Grasrijk|Eindhoven/.test(l)));
   // The rules on the page name the same numbers as the game uses.
-  const page = readFileSync("template/game/client/index.html", "utf8"), told = [`get ${CONFIG.escapeRadius} m away to cash in`, `not yet ${CONFIG.escapeRadius} m away`, `get ${CONFIG.chaseRange} m away`, `give up after ${CONFIG.mistakes.forget} seconds`, `run for ${CONFIG.stamina.rascal} seconds`, `A bike costs €${CONFIG.bikePrice}`, `A round takes ${CONFIG.roundSeconds / 60} minutes`, `A mistake costs €${CONFIG.falseCatchFine}`].filter((t) => !page.includes(t));
+  const page = readFileSync("template/game/client/index.html", "utf8"), told = [`get ${CONFIG.escapeRadius} m away to cash in`, `not yet ${CONFIG.escapeRadius} m away`, `get ${CONFIG.chaseRange} m away`, `give up after ${CONFIG.mistakes.forget} seconds`, `run for ${CONFIG.stamina.rascal} seconds`, `A bike costs €${CONFIG.bikePrice}`, `A round takes ${CONFIG.roundSeconds / 60} minutes`].filter((t) => !page.includes(t));
   say(!told.length, "the rules on the page match the game", told.join("; ") || "yes");
   say(!named.length, "no place names in the program, only in the maps", named.join(" ") || "none");
   if (existsSync("dist")) { const bytes = read("dist").reduce((s, f) => s + statSync(f).size, 0); say(bytes < 20e6 * names.length, "the game stays small", `${(bytes / 1e6).toFixed(1)} MB with ${names.length} maps`); }

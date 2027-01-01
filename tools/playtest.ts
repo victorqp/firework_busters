@@ -23,6 +23,8 @@ const { CONFIG, celebrationSeconds } = await import("../template/game/shared/con
 // Try other numbers without changing the game, for example TUNE='{"catchReward":60}'.
 if (process.env.TUNE) Object.assign(CONFIG, JSON.parse(process.env.TUNE));
 const { stickSpeed, stickTurn } = await import("../template/game/shared/stick.ts");
+const { wayTo } = await import("../template/game/client/guide.ts");
+const { inFront } = await import("../template/game/shared/cover.ts");
 
 const LAG = Number(process.env.LAG ?? 0);
 const { Room } = await import("../template/game/shared/room.ts");
@@ -79,7 +81,7 @@ for (let n = part; n < rounds; n += parts) {
   const traffic: any = n % 12 === part ? new Traffic(new THREE.Scene(), world, map, "night") : null;
   // How good this player is: how fast they react, how well they hold a line.
   const react = 0.25 + rand() * 0.45, shaky = 0.05 + rand() * 0.22;
-  let hunting = false, trapped = 0, pressed = false; const trail: Pt[] = []; let yaw = rand() * 6.28, wobble = 0, path: Pt[] = [], goal = "", rethink = 0, still = 0, from = { ...p }, pen = { ...p }, press = -1, hold = 0, detour = 0, side = 1, coast = 0, armed = 0, fled = 0, freeAt = 0, bought = -1;
+  let waited = 0, hunting = false, trapped = 0, pressed = false; const trail: Pt[] = []; let yaw = rand() * 6.28, wobble = 0, path: Pt[] = [], goal = "", rethink = 0, still = 0, from = { ...p }, pen = { ...p }, press = -1, hold = 0, detour = 0, side = 1, coast = 0, armed = 0, fled = 0, freeAt = 0, bought = -1;
   for (let t = 0; !sim.state.over && t < 900; t += DT) {
     const began = performance.now();
     // While fireworks fill the screen the game stands still, for the player as well.
@@ -89,7 +91,7 @@ for (let n = part; n < rounds; n += parts) {
     let to: { x: number; y: number } | null = null, run = true, name = "";
     if (role === "rascal") {
       if (chase || me.pending) { name = "away"; const o = me.pending?.origin ?? chase.pos; if (goal !== name || !path.length) fled = 0; if (!fled || rethink <= 0) { fled = 1; to = away([o, ...(chase ? [chase.pos] : [])], 100, 210); } }
-      else { const list = me.carrying ? s.spots : s.pickups; to = list.reduce((a: any, b: any) => (Math.hypot(a.x - p.x, a.y - p.y) <= Math.hypot(b.x - p.x, b.y - p.y) ? a : b)); name = me.carrying ? "spot" : "dealer"; run = !me.carrying || rand() < 0.5; }
+      else { const list = me.carrying ? me.spots : s.pickups; to = !list.length ? null : list.reduce((a: any, b: any) => (Math.hypot(a.x - p.x, a.y - p.y) <= Math.hypot(b.x - p.x, b.y - p.y) ? a : b)); name = me.carrying ? "spot" : "dealer"; run = !me.carrying || rand() < 0.5; }
     } else if (chase) { to = chase.pos; name = "chase"; }
     else if (s.alerts.length) { to = s.alerts.at(-1).at; name = "alert"; }
     else { name = "look"; if (!path.length) { const a = rand() * 6.28; to = { x: hub.x + Math.cos(a) * 170 * rand(), y: hub.y + Math.sin(a) * 170 * rand() }; } run = false; }
@@ -104,6 +106,8 @@ for (let n = part; n < rounds; n += parts) {
       const foes = name === "away" ? sim.tracked(me).map((o: any) => ({ ...o.pos })) : [], shy = foes.length ? ([x, y]: Pt) => foes.reduce((s: number, v: any) => s + Math.max(0, 45 - Math.hypot(v.x - x, v.y - y)) * 4, 0) : undefined;
       path = open || back < 0 ? map.nav.route(a, b, shy) ?? [] : [...trail.slice(back).reverse(), ...(map.nav.route(map.entry(...trail[back]), b) ?? [])];
       if (!open && back >= 0) { rethink = 9; }
+      // Along the street one is on, as the arrow in the game shows it.
+      const street = name === "away" || name === "chase" ? [] : wayTo(map, p, to); if (street.length) path = street;
       const [q, r] = path; if (open && q && r && Math.hypot(r[0] - p.x, r[1] - p.y) < Math.hypot(r[0] - q[0], r[1] - q[1]) && map.free([p.x, p.y], r)) path.shift();
       { const end = path.at(-1) ?? [p.x, p.y]; if (map.free(end as Pt, [to.x, to.y]) && Math.hypot(to.x - end[0], to.y - end[1]) < 28) path.push([to.x, to.y]); }
       if (name === "chase" && Math.hypot(to.x - p.x, to.y - p.y) < 22 && map.free([p.x, p.y], [to.x, to.y])) path = [[to.x, to.y]];
@@ -135,7 +139,7 @@ for (let n = part; n < rounds; n += parts) {
     // The other thumb.
     if (role === "rascal") {
       if (!me.carrying && doing && speed < 0.5 && (hold += DT) > react + 0.8) { hold = 0; const kinds = (["large", "medium", "small"] as const).filter((k) => me.money >= (k === "small" ? 0 : CONFIG.fireworks[k].price)); if (sim.buy("me", kinds[Math.floor(rand() * kinds.length)])) { if (bought < 0) sum.firstBuy.push(t); bought = t; path = []; } }
-      if (me.carrying) { const want = doing && speed < 0.5; if (want) hold += DT; else if (!doing) hold = 0; const down = want && hold > react; if (down !== pressed) { pressed = down; sim.hold("me", down); } }
+      if (me.carrying) { /* Nobody lights under the eyes of the patrol, but nobody waits for ever either. */ const watched = me.igniting === null && sim.state.actors.some((o: any) => o.role === "patrol" && Math.hypot(o.pos.x - p.x, o.pos.y - p.y) < 30 && (sim.aware ? sim.aware(o, me) && sim.inView(o, me) : inFront(o.pos, o.yaw, me.pos))); waited = watched ? waited + DT : 0; const want = doing && speed < 0.5 && (!watched || waited > 15); if (want) hold += DT; else if (!doing) hold = 0; const down = want && hold > react; if (down !== pressed) { pressed = down; sim.hold("me", down); } }
     } else {
       const reach = sim.catchable(me), prey = chase && Math.hypot(chase.pos.x - p.x, chase.pos.y - p.y);
       if (chase && press < 0 && armed <= 0 && (reach ? sim.suspects(me, reach) : prey < 5)) { press = react; coast = 1.6; }
@@ -150,7 +154,6 @@ for (let n = part; n < rounds; n += parts) {
       if (e.type === "caught" && e.by === "me") sum.catches++;
       if (e.type === "caught" && e.id === "me" && hunting) { sum.seized++; hunting = false; }
       if (e.type === "spotted" && (e.id === "me" || e.by === "me")) sum.chases++;
-      if (e.type === "wrong" && e.by === "me") note("fined by accident", p.x, p.y);
     }
     // Every time somebody is after this rascal: did they get away or not?
     if (role === "rascal") { const after = sim.tracked(me).length > 0; if (after && !hunting) { hunting = true; sum.hunted++; } else if (!after && hunting) { hunting = false; sum.shaken++; } }

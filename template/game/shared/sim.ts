@@ -1,3 +1,4 @@
+import { Cover, inFront } from "./cover.ts";
 import { CONFIG, type Firework } from "./config.ts";
 import { insideRing, type Pt } from "./places.ts";
 import { Network } from "./roads.ts";
@@ -8,24 +9,30 @@ import { Walls } from "./walls.ts";
 import { Water } from "./water.ts";
 
 /** Everything about the map that the rules and the bots need. */
-export interface GameMap { nav: Network; /** Crossings where dealers, launch spots and players may be placed. */ open: Set<number>; walls: Walls; surface: Surface; water: Water;
+export interface GameMap { nav: Network; /** Crossings where dealers, launch spots and players may be placed. */ open: Set<number>; walls: Walls; surface: Surface; water: Water; /** Trees and hedges to hide behind. */ cover: Cover;
   /** Whether somebody can walk in a straight line over open ground, so not through a fence, a hedge or water. */
   free: (from: Pt, to: Pt) => boolean;
   /** The crossing to walk to first from anywhere: the closest that is not behind a house, a fence or a canal. */
   entry: (x: number, y: number) => number }
 
 interface Brain {
-  goal: "idle" | "lure" | "shout" | "shop" | "carry" | "light" | "escape" | "flee" | "patrol" | "chase" | "alert";
+  goal: "idle" | "shout" | "shop" | "carry" | "light" | "escape" | "flee" | "patrol" | "chase" | "alert" | "hide";
   path: Pt[]; think: number; until: number; cool: number; target: string | null; seen: Vec | null; noticed: number; run: boolean;
   /** In a chase after a player: seconds since that player was last in view, and how long to stand and look around. */
   hidden?: number; look?: number;
+  /** Seconds the patrol still stands and looks at the end of a street, and how long a rascal has been behind a tree. */
+  rest?: number; hiding?: number;
+  /** Seconds until the hand is on the button. */
+  press?: number;
   /** Seconds this chaser can still run; below zero they are panting. */
   breath?: number;
-  /** The player this bot keeps close to, far from where the round began. */
-  host?: string;
+  /** The part of the map where this bot stays for now, far from where the round began. */
+  home?: Vec;
 }
 export interface Actor extends Player {
   name: string; bot: boolean; z: number; yaw: number;
+  /** Where this rascal can light the fireworks they carry; only they know. */
+  spots: Vec[];
   /** 1 is fresh, 0 is out of breath; `tired` lasts until some of it is back. */
   stamina: number; tired: boolean;
   /** Everything won this round, which is what the leaderboard counts. */
@@ -37,31 +44,30 @@ export interface Actor extends Player {
   brain: Brain | null;
   /** Opponents this player is in a chase with, by id. */
   tracks: string[];
-  /** Seconds without a chase, and how long that may take before a bot is sent; only counts for humans. */
-  bored: number; patience: number;
+
 }
 export type GameEvent =
   | { type: "launched"; id: string; at: Vec; kind: Firework }
   | { type: "escaped"; id: string; amount: number }
   | { type: "caught"; by: string; id: string; confiscated: "firework" | "reward"; penalised: boolean }
-  | { type: "wrong"; by: string; id: string }
   | { type: "report"; at: Vec }
   /** A patrol member found a rascal who is up to something; only for those two. */
   | { type: "spotted"; by: string; id: string }
   | { type: "over" };
 export interface GameState {
-  left: number; zone: Vec; actors: Actor[]; pickups: Vec[]; spots: Vec[];
+  left: number; zone: Vec; actors: Actor[]; pickups: Vec[];
   /** Seconds until each dealer moves on, and where fireworks went off lately. */
   stays: number[]; used: Vec[];
   alerts: { at: Vec; left: number; kind: "launch" | "report" }[]; over: boolean;
 }
 
+const other = (role: Role): Role => (role === "patrol" ? "rascal" : "patrol");
 const BOT_NAMES = ["Sven", "Fleur", "Daan", "Noor", "Bram", "Lotte", "Jip", "Saar", "Teun", "Mila", "Stijn", "Roos", "Guus", "Evi", "Koen", "Fenna", "Joep", "Isa", "Ruben", "Vera", "Thijs", "Lieke", "Max", "Tess", "Bas", "Nina", "Luuk", "Sofie", "Pim", "Anouk"];
 const dist = rules.distance;
 const newBrain = (): Brain => ({ goal: "idle", path: [], think: 0, until: 0, cool: 0, target: null, seen: null, noticed: 0, run: false });
 
 /** Build the map data from a world file; coordinates in metres. Roads run on past `area`, but nothing is placed outside it. */
-export function gameMap(ways: { kind: string; line: Pt[] }[], walls: Iterable<number[]>, decks: DeckSegment[], area: Pt[][] = [], ground?: (x: number, y: number) => number, barriers: Iterable<number[]> = [], water: Pt[][][] = []): GameMap {
+export function gameMap(ways: { kind: string; line: Pt[] }[], walls: Iterable<number[]>, decks: DeckSegment[], area: Pt[][] = [], ground?: (x: number, y: number) => number, barriers: Iterable<number[]> = [], water: Pt[][][] = [], cover = new Cover()): GameMap {
   const nav = new Network(), surface = new Surface(decks, ground), blocks = new Walls();
   for (const [ax, ay, bx, by] of walls) blocks.add(ax, ay, bx, by);
   for (const { kind, line } of ways) if (kind !== "bus") nav.add(line, false, 0);
@@ -79,7 +85,21 @@ export function gameMap(ways: { kind: string; line: Pt[] }[], walls: Iterable<nu
     close.sort((p, q) => p[0] - q[0]);
     return (close.slice(0, 24).find(([d, n]) => d < 1 || (blocks.clear([x, y], nav.nodes[n]) && closed.clear([x, y], nav.nodes[n]) && wet.clear([x, y], nav.nodes[n]))) ?? close[0])?.[1] ?? nav.nearest(x, y, open);
   };
-  return { nav, entry, open, walls: blocks, surface, free, water: wet };
+  return { nav, entry, open, walls: blocks, surface, free, water: wet, cover };
+}
+
+const SQUARE = 100, grounds = new WeakMap<GameMap, Map<string, number[]>>();
+/** The places of a map where somebody may stand, by squares of a hundred metres: a round asks for those nearby all the time. */
+function ground(map: GameMap) {
+  let cells = grounds.get(map);
+  if (!cells) {
+    grounds.set(map, (cells = new Map()));
+    for (const [n, [x, y]] of map.nav.nodes.entries()) if (map.open.has(n) && !map.surface.raised(x, y)) {
+      const k = `${Math.floor(x / SQUARE)},${Math.floor(y / SQUARE)}`, cell = cells.get(k);
+      if (cell) cell.push(n); else cells.set(k, [n]);
+    }
+  }
+  return cells;
 }
 
 /** One round: rules, places, timers and bots. Has no idea of screens or networks, so a server can run it too. */
@@ -92,7 +112,7 @@ export class Sim {
     if ("restore" in setup) {
       this.state = setup.restore;
       // Rounds saved by an earlier version do not have these yet.
-      for (const a of this.state.actors) { a.tracks ??= []; a.bored ??= 0; a.patience ??= CONFIG.boredom[a.role].first; }
+      for (const a of this.state.actors) { a.tracks ??= []; a.spots ??= []; }
       this.state.used ??= [];
       this.state.stays ??= this.state.pickups.map(() => this.stay());
       this.nodes = this.within(this.state.zone, CONFIG.zoneRadius);
@@ -100,16 +120,15 @@ export class Sim {
       return;
     }
     const zone = this.settle(setup.centre);
-    this.state = { left: CONFIG.roundSeconds, zone, actors: [], pickups: [], spots: [], stays: [], used: [], alerts: [], over: false };
+    this.state = { left: CONFIG.roundSeconds, zone, actors: [], pickups: [], stays: [], used: [], alerts: [], over: false };
     this.nodes = this.within(zone, CONFIG.zoneRadius);
     for (let i = 0; i < CONFIG.pickups; i++) this.state.pickups.push(this.hideout(this.state.pickups, 110, 0));
     this.outposts();
-    for (let i = 0; i < CONFIG.launchSpots; i++) this.state.spots.push(this.newSpot());
     for (const h of setup.humans) {
       const a = this.join(h.id, h.name, h.role, false);
       if (!h.wish) continue;
       // At the chosen place, or as close to it as can be: not next to a place of interest, and not far from the action.
-      const fine = (p: Vec) => ![...this.state.pickups, ...this.state.spots].some((q) => dist(p, q) < 60), all = this.nodes.map((n) => this.vec(n)).filter(fine);
+      const fine = (p: Vec) => !this.state.pickups.some((q) => dist(p, q) < 60), all = this.nodes.map((n) => this.vec(n)).filter(fine);
       const way = this.nodes.length ? nearest(this.nodes.map((n) => this.vec(n)), setup.centre) : null, linked = way && dist(way, setup.centre) < 40 && this.map.free([way.x, way.y], [setup.centre.x, setup.centre.y]);
       if (linked && dist(setup.centre, zone) < CONFIG.zoneRadius && fine(setup.centre)) a.pos = { ...setup.centre }; else if (all.length) a.pos = nearest(all, setup.centre);
     }
@@ -136,10 +155,12 @@ export class Sim {
     return found.length > 8 ? found : this.nodes;
   }
 
+  /** Crossings and bends within r metres where somebody may stand, in the order of the map. */
   private within(c: Vec, r: number) {
-    const out: number[] = [];
-    this.map.nav.nodes.forEach(([x, y], i) => { if (this.map.open.has(i) && Math.hypot(x - c.x, y - c.y) < r && !this.map.surface.raised(x, y)) out.push(i); });
-    return out;
+    const cells = ground(this.map), out: number[] = [], nodes = this.map.nav.nodes;
+    for (let i = Math.floor((c.x - r) / SQUARE); i <= Math.floor((c.x + r) / SQUARE); i++) for (let j = Math.floor((c.y - r) / SQUARE); j <= Math.floor((c.y + r) / SQUARE); j++)
+      for (const n of cells.get(`${i},${j}`) ?? []) if (Math.hypot(nodes[n][0] - c.x, nodes[n][1] - c.y) < r) out.push(n);
+    return out.sort((p, q) => p - q);
   }
   private vec(node: number): Vec { const [x, y] = this.map.nav.nodes[node]; return { x, y }; }
   private pick<T>(list: T[]): T { return list[Math.floor(this.random() * list.length)]; }
@@ -186,11 +207,11 @@ export class Sim {
     return this.vec(this.pick(good));
   }
   /** Somewhere new: not where fireworks went off lately, and within reach of `from` or else of a dealer. */
-  private newSpot(from?: Vec): Vec {
-    const { pickups, spots, used } = this.state, { spotAway } = CONFIG;
-    return this.hideout(spots, 90, 1, (p) => {
+  private newSpot(from: Vec, spots: Vec[], last: Vec[] = []): Vec {
+    const { pickups, used } = this.state, { spotAway } = CONFIG;
+    return this.hideout(spots, 60, 1, (p) => {
       const d = from ? dist(p, from) : Math.min(...pickups.map((q) => dist(p, q)));
-      return d > spotAway.from && d < spotAway.to * (from ? 1 : 1.4) && pickups.every((q) => dist(p, q) > 70) && used.every((q) => dist(p, q) > 100);
+      return d > spotAway.from && d < spotAway.to * (from ? 1 : 1.4) && pickups.every((q) => dist(p, q) > 70) && used.every((q) => dist(p, q) > 60) && last.every((q) => dist(p, q) > 40);
     }, from && this.about(from, spotAway.to + 20));
   }
   private stay() { const { least, most } = CONFIG.dealerStays; return least + this.random() * (most - least); }
@@ -198,52 +219,83 @@ export class Sim {
   private dealers(dt: number) {
     const { pickups, stays, actors } = this.state;
     pickups.forEach((p, i) => {
-      if ((stays[i] -= dt) > 0 || actors.some((a) => !a.bot && a.role === "rascal" && dist(a.pos, p) < 40)) return;
+      if ((stays[i] -= dt) > 0 || actors.some((a) => a.role === "rascal" && dist(a.pos, p) < 40)) return;
       stays[i] = this.stay();
-      pickups[i] = this.hideout([...pickups.filter((q) => q !== p), ...this.state.spots], 110, 0, undefined, this.about(p, 160));
+      pickups[i] = this.hideout(pickups.filter((q) => q !== p), 110, 0, undefined, this.about(p, 160));
     });
   }
 
   join(id: string, name: string, role: Role, bot: boolean): Actor {
     // Teams start apart, and nobody starts next to a dealer or a launch spot.
     const foes = this.state.actors.filter((a) => a.role !== role).map((a) => a.pos);
-    const people = bot ? this.state.actors.filter((a) => !a.bot) : [], host = people.length ? this.pick(people) : null;
-    const company = host && this.random() < (host.role === role ? CONFIG.nearby.pals : CONFIG.nearby.foes) ? host.pos : null;
-    const pos = this.place([...foes, ...this.state.pickups, ...this.state.spots], 60, 0, company ? this.around(company) : undefined);
-    const a: Actor = { ...rules.newPlayer(id, role, pos), name, bot, z: 0, yaw: this.random() * 6.28, stamina: 1, tired: false, earned: 0, catches: 0, launches: 0, hold: false, grace: 0, brain: bot ? newBrain() : null, tracks: [], bored: 0, patience: CONFIG.boredom[role].first };
+    const pos = this.place([...foes, ...this.state.pickups], 60, 0);
+    const a: Actor = { ...rules.newPlayer(id, role, pos), name, bot, spots: [], z: 0, yaw: this.random() * 6.28, stamina: 1, tired: false, earned: 0, catches: 0, launches: 0, hold: false, grace: 0, brain: bot ? newBrain() : null, tracks: [] };
     this.state.actors.push(a);
     return a;
   }
 
-  private around(c: Vec) { return (p: Vec) => { const d = dist(p, c); return d > CONFIG.nearby.from && d < CONFIG.nearby.to; }; }
-  /** Bring some idle bots close to somebody who just came in, without anybody seeing them move. */
-  private gather(a: Actor) {
-    const { actors } = this.state, people = actors.filter((o) => !o.bot);
-    const free = (o: Actor) => o.brain && !guilty(o) && !["chase", "shout", "alert", "lure"].includes(o.brain.goal) && !people.some((p) => dist(p.pos, o.pos) < 100 && (p !== a || this.inView(p, o)));
-    const foes = actors.filter((o) => o.role !== a.role && free(o)).slice(0, 2), pals = actors.filter((o) => o.role === a.role && free(o)).slice(0, 1);
-    for (const o of [...foes, ...pals]) {
-      if (this.around(a.pos)(o.pos)) continue;
-      const others = [...people.map((p) => p.pos), ...this.state.pickups, ...this.state.spots];
-      const pos = this.place(others, CONFIG.nearby.from, 0, this.around(a.pos), this.about(a.pos, CONFIG.nearby.to));
-      if (people.some((p) => dist(p.pos, pos) < 60 || (dist(p.pos, pos) < 100 && this.map.walls.clear([p.pos.x, p.pos.y], [pos.x, pos.y])))) continue;
-      Object.assign(o, { pos, z: this.map.surface.height(pos.x, pos.y, 0) ?? 0 });
-      Object.assign(o.brain!, { goal: "idle", path: [], think: 0, host: this.far(a.pos) ? a.id : undefined });
-    }
-  }
+  /** Whether somebody would see a person appear there. */
+  private noticed(pos: Vec) { return this.state.actors.some((p) => !p.bot && (dist(p.pos, pos) < 60 || (dist(p.pos, pos) < 100 && this.map.walls.clear([p.pos.x, p.pos.y], [pos.x, pos.y])))); }
 
-  /** Wherever a player goes there is something to do: a few bots of both teams, and places to light fireworks. */
-  private company() {
-    const { actors, spots } = this.state, people = actors.filter((a) => !a.bot);
-    // Launch spots far away serve one player; without anybody near they go again.
-    this.state.spots = spots.filter((p) => !this.far(p) || people.some((a) => dist(a.pos, p) < 450));
-    for (const o of actors) if (o.brain?.host && (!this.actor(o.brain.host) || !this.far(this.actor(o.brain.host).pos))) { o.brain.host = undefined; o.brain.path = []; }
-    for (const a of people) {
-      if (!this.far(a.pos)) continue;
-      const near = (role: Role) => actors.filter((o) => o.bot && o.role === role && dist(o.pos, a.pos) < CONFIG.nearby.to * 1.7).length;
-      if (near(a.role === "patrol" ? "rascal" : "patrol") < 3 || near(a.role) < 1) this.gather(a);
-      for (let i = 0; i < 2 && this.state.spots.filter((p) => dist(p, a.pos) < CONFIG.spotAway.to + 40).length < 2; i++) this.state.spots.push(this.newSpot(a.pos));
-    }
+  /** How many opponents there are around somebody for every one of their own team. In every part of the map it should be about one, whoever plays them. */
+  private odds(a: Actor, without?: Actor): number {
+    let own = 0, foes = 0;
+    for (const o of this.state.actors) if (o !== without && o.penalty <= 0 && dist(o.pos, a.pos) < CONFIG.company.reach) { if (o.role === a.role) own++; else foes++; }
+    return foes / Math.max(1, own);
   }
+  /** Somebody of that team for the surroundings of a place, unseen: one who is not needed where they are, or else a new one. */
+  private bring(role: Role, a: Actor, at: Vec = a.pos, join = true): boolean {
+    const { actors } = this.state, people = actors.filter((o) => !o.bot), { reach, most } = CONFIG.company;
+    // Whoever can be spared best: not busy, and those they leave behind are still better off than this one is now.
+    const now = this.odds(a), left = new Map<Actor, number>();
+    for (const o of actors) if (o.brain && o.role === role && !o.pending && o.igniting === null && !o.tracks.length && o.penalty <= 0 && !["chase", "shout", "alert", "flee"].includes(o.brain.goal) && dist(o.pos, a.pos) > reach)
+      left.set(o, Math.min(9, ...actors.filter((p) => p.role !== role && p.penalty <= 0 && dist(p.pos, o.pos) < reach).map((p) => this.odds(p, o))));
+    const spare = [...left.keys()].filter((o) => left.get(o)! > now + 0.01).sort((p, q) => left.get(q)! - left.get(p)! || dist(p.pos, at) - dist(q.pos, at));
+    // Out of sight, but near enough to count as an opponent, and rather on the side where the other is heading.
+    const nodes = this.within(at, CONFIG.nearby.to), near = (p: Vec) => dist(p, a.pos) > CONFIG.nearby.from && dist(p, a.pos) < reach * 0.85;
+    if (!nodes.length) return false;
+    const pos = this.place([...people.map((p) => p.pos), ...this.state.pickups], CONFIG.nearby.from, 0, near, nodes);
+    if (!near(pos)) return false;
+    const settle = (o: Actor, pos: Vec, home?: Vec) => { Object.assign(o, { pos, z: this.map.surface.height(pos.x, pos.y, 0) ?? 0 }); Object.assign(o.brain!, { goal: "idle", path: [], think: 0, home: home && this.far(home) ? { ...home } : undefined }); };
+    const o = spare.find((x) => !this.noticed(x.pos));
+    if (o && !this.noticed(pos)) { settle(o, pos, at); return true; }
+    // Somebody is looking: then they walk there.
+    if (spare.length && dist(spare[0].pos, at) < 300) { Object.assign(spare[0].brain!, { goal: role === "patrol" ? "patrol" : "shop", home: this.far(at) ? { ...at } : undefined }); this.go(spare[0], at); return true; }
+    if (this.noticed(pos)) return false;
+    if (!join || actors.filter((x) => x.id.startsWith("extra")).length >= most * 2) return false;
+    // Always one for each team, or the larger one would have the advantage.
+    const add = (r: Role) => { const free = BOT_NAMES.filter((n) => !actors.some((x) => x.name.toLowerCase() === n.toLowerCase())); return this.join(`extra-${r}-${actors.length}`, free.length ? this.pick(free) : `Player ${actors.length}`, r, true); };
+    settle(add(role), pos, at);
+    const second = add(other(role));
+    if (this.noticed(second.pos)) second.pos = this.place(people.map((p) => p.pos), 120, 0);
+    return true;
+  }
+  /** Somebody just came in: do not let them look for opponents. */
+  private gather(a: Actor) { if (this.odds(a) < CONFIG.company.ratio) this.bring(other(a.role), a, a.pos, false); }
+
+  /** Wherever players go there is something to do: opponents, and places to light fireworks. */
+  private company(dt: number) {
+    const { actors } = this.state;
+    for (const o of actors) if (o.brain?.home && !actors.some((p) => p.role !== o.role && dist(p.pos, o.brain!.home!) < 400)) { o.brain.home = undefined; o.brain.path = []; }
+    // Nobody is left without opponents, bot or person: a rascal would earn without any risk, and a patrol nothing at all.
+    for (const a of [...actors]) {
+      if (a.tracks.length || a.penalty > 0 || this.odds(a) >= CONFIG.company.ratio) { this.alone.delete(a.id); continue; }
+      const t = (this.alone.get(a.id) ?? 0) + dt;
+      this.alone.set(a.id, t);
+      if (t < CONFIG.company.wait) continue;
+      this.alone.set(a.id, 0);
+      // Whoever keeps going meets them ahead: somebody left behind would never catch up.
+      const was = this.before.get(a.id) ?? a.pos, k = Math.min(6, 130 / (dist(was, a.pos) || 1)), ahead = { x: a.pos.x + (a.pos.x - was.x) * k, y: a.pos.y + (a.pos.y - was.y) * k };
+      if (!this.bring(other(a.role), a, this.within(ahead, 120).length > 5 ? ahead : a.pos)) this.alone.set(a.id, CONFIG.company.wait - 3);
+    }
+    for (const a of actors) this.before.set(a.id, { ...a.pos });
+  }
+  /** For how long somebody has been short of opponents. */
+  private readonly alone = new Map<string, number>();
+  /** The launch spots that came with the last purchase of everybody, also when they were caught with it. */
+  private readonly lit = new Map<string, Vec[]>();
+  /** Where everybody was a moment ago, to know which way they are going. */
+  private readonly before = new Map<string, Vec>();
   private sinceCompany = 0;
 
   /** Those a player is in a chase with, wherever they are now. */
@@ -257,9 +309,10 @@ export class Sim {
   private follow() {
     const { actors } = this.state, rascals = actors.filter((a) => a.role === "rascal"), patrol = actors.filter((a) => a.role === "patrol");
     for (const p of patrol) for (const r of rascals) {
-      if (p.bot && r.bot) continue;
       const on = p.tracks.includes(r.id);
-      if (on ? guilty(r) && r.grace <= 0 && dist(p.pos, r.pos) <= CONFIG.chaseRange && !(p.bot && (p.brain?.hidden ?? 0) > CONFIG.mistakes.forget) : !guilty(r) || r.grace > 0 ? false : p.bot ? (p.brain?.goal === "chase" || p.brain?.goal === "shout") && p.brain.target === r.id && dist(p.pos, r.pos) <= CONFIG.recognise.running : p.penalty <= 0 && this.suspects(p, r)) {
+      // A bot that has lost sight of somebody gives up of its own accord; a person decides that for themselves.
+      const goes = on ? dist(p.pos, r.pos) <= CONFIG.chaseRange && (p.brain?.hidden ?? 0) <= CONFIG.mistakes.forget : p.penalty <= 0 && this.suspects(p, r);
+      if (guilty(r) && r.grace <= 0 && goes) {
         if (on) continue;
         p.tracks.push(r.id);
         r.tracks.push(p.id);
@@ -274,44 +327,6 @@ export class Sim {
     b.tracks = b.tracks.filter((id) => id !== a.id);
   }
 
-  /** See to it that everybody gets their chase: send a bot to players who have not had one for a while. */
-  private entertain(a: Actor, dt: number) {
-    if (a.tracks.length) { a.bored = 0; a.patience = CONFIG.boredom[a.role].later; return; }
-    if ((a.bored += dt) < a.patience || a.penalty > 0) return;
-    // A rascal with empty hands has nothing to be chased for yet.
-    if (a.role === "rascal" && (!guilty(a) || a.grace > 0)) return;
-    const { actors } = this.state;
-    if (actors.some((o) => o.brain?.goal === "lure" && o.brain.target === a.id)) return;
-    const free = actors.filter((o) => o.brain && o.role !== a.role && o.penalty <= 0 && o.grace <= 0 && !o.pending && o.igniting === null && !o.tracks.length && !["chase", "shout", "lure"].includes(o.brain.goal));
-    if (!free.length) return;
-    const o = free.sort((p, q) => dist(p.pos, a.pos) - dist(q.pos, a.pos))[0];
-    // Nobody can tell where a rascal got the fireworks, and an innocent one would only cost the player a fine.
-    if (o.role === "rascal" && !o.carrying && dist(o.pos, a.pos) > 30) o.carrying = "small";
-    Object.assign(o.brain!, { goal: "lure", target: a.id, until: 60, path: [], run: true });
-    a.bored = a.patience - 12; // try another one soon if this does not work out
-  }
-  /** On the way to a player. True while busy with that. */
-  private lured(a: Actor, b: Brain): boolean {
-    if (b.goal !== "lure") return false;
-    const to = b.target ? this.actor(b.target) : null;
-    if (!to || b.until <= 0 || a.tracks.length || (a.role === "rascal" && !a.carrying) || (a.role === "patrol" && !guilty(to))) { Object.assign(b, { goal: "idle", target: null, path: [] }); return false; }
-    b.run = a.stamina > 0.1 && dist(a.pos, to.pos) > 6;
-    // Straight on where the player can be seen, or where the paths end short of them.
-    const near = dist(a.pos, to.pos), node = this.map.nav.nodes[this.map.entry(to.pos.x, to.pos.y)], ended = Math.hypot(node[0] - a.pos.x, node[1] - a.pos.y) < 2 || (b.path.length === 1 && b.path[0][0] === b.seen?.x);
-    if (ended) b.seen = { ...to.pos };
-    if ((near < 25 && this.inView(a, to) && this.map.water.clear([a.pos.x, a.pos.y], [to.pos.x, to.pos.y])) || ended) b.path = [[to.pos.x, to.pos.y]];
-    else {
-      const end = b.path.at(-1);
-      if (!end || Math.hypot(end[0] - to.pos.x, end[1] - to.pos.y) > 15) {
-        this.go(a, to.pos);
-        // Do not turn back to a crossing that was already passed.
-        const [p, q] = b.path;
-        if (q && Math.hypot(q[0] - a.pos.x, q[1] - a.pos.y) < Math.hypot(q[0] - p[0], q[1] - p[1])) b.path.shift();
-      }
-    }
-    return true;
-  }
-
   nameOf(id: string) { return this.actor(id)?.name ?? "Somebody"; }
   board() { return standings(this.state); }
   actor(id: string) { return this.state.actors.find((a) => a.id === id)!; }
@@ -319,9 +334,14 @@ export class Sim {
   /** Whether one actor currently recognises another, which decides about name tags. */
   sees(viewer: Actor, target: Actor): boolean {
     // In a chase a player keeps recognising the other for as long as they are in view.
-    if (!viewer.bot && viewer.tracks.includes(target.id) && this.inView(viewer, target)) return true;
+    if (viewer.tracks.includes(target.id) && this.inView(viewer, target)) return true;
     if (dist(viewer.pos, target.pos) > CONFIG.recognise.ally) return false;
-    return rules.recognises(viewer, target, this.map.walls.clear([viewer.pos.x, viewer.pos.y], [target.pos.x, target.pos.y]));
+    return (viewer.role === target.role || this.aware(viewer, target)) && rules.recognises(viewer, target, this.inView(viewer, target));
+  }
+  /** Whether somebody looks that way, or hears the other. The same for bots and people. */
+  aware(viewer: Actor, target: Actor): boolean {
+    const d = dist(viewer.pos, target.pos), { hear, touch } = CONFIG.eyes;
+    return d < touch || inFront(viewer.pos, viewer.yaw, target.pos) || (d < hear && (target.speed > CONFIG.disguiseMaxSpeed || target.igniting !== null));
   }
   /** Whether the viewer can tell that a recognised rascal is up to something. */
   suspects(viewer: Actor, target: Actor): boolean {
@@ -330,22 +350,17 @@ export class Sim {
   }
   topSpeed(a: Actor) { return a.onBike ? CONFIG.bikeSpeed : a.penalty > 0 ? CONFIG.walkSpeed : a.tired ? CONFIG.tiredSpeed : CONFIG.runSpeed; }
   dealerNear(a: Actor) { return this.state.pickups.some((p) => dist(p, a.pos) < CONFIG.buyRange); }
-  spotNear(a: Actor) { return this.state.spots.some((p) => dist(p, a.pos) < CONFIG.igniteRange); }
+  spotNear(a: Actor) { return a.spots.some((p) => dist(p, a.pos) < CONFIG.igniteRange); }
 
   /** Position of a human, as reported by the client. */
   move(id: string, x: number, y: number, z: number, speed: number, yaw: number) { Object.assign(this.actor(id), { pos: { x, y }, z, speed, yaw }); }
   buy(id: string, kind: Firework) { const a = this.actor(id); 
     if (!this.dealerNear(a) || !rules.buyFirework(a, kind)) return false;
-    // Somewhere else every time, or it would be running up and down between two places. Others who are on their way keep theirs.
-    if (!a.bot) {
-      const { spots } = this.state, here = (p: Vec) => (this.far(a.pos) ? dist(p, a.pos) < CONFIG.spotAway.to + 60 : !this.far(p));
-      const busy = this.state.actors.some((o) => o !== a && !o.bot && o.carrying && spots.length && here(nearest(spots, o.pos)));
-      if (!busy) {
-        this.state.used = [...this.state.used, ...spots.filter(here)].slice(-8);
-        this.state.spots = spots.filter((p) => !here(p));
-        for (let i = 0; i < CONFIG.launchSpots; i++) this.state.spots.push(this.newSpot(a.pos));
-      }
-    }
+    // Whoever buys gets places of their own to light them, somewhere else every time. Nobody is in anybody's way.
+    const last = this.lit.get(id) ?? [];
+    a.spots = [];
+    while (a.spots.length < CONFIG.launchSpots) a.spots.push(this.newSpot(a.pos, a.spots, last));
+    this.lit.set(id, [...a.spots]);
     return true;
   }
   hold(id: string, on: boolean) { this.actor(id).hold = on; }
@@ -360,22 +375,23 @@ export class Sim {
 
   /** Who a catch would hit: guilty rascals first, then the nearest. */
   catchable(by: Actor): Actor | null {
-    const near = this.state.actors.filter((a) => a.role === "rascal" && a.penalty <= 0 && a.grace <= 0 && dist(a.pos, by.pos) <= (by.bot ? CONFIG.catchRange : CONFIG.catchReach) && Math.abs(a.z - by.z) < 1.5);
+    const near = this.state.actors.filter((a) => a.role === "rascal" && a.penalty <= 0 && a.grace <= 0 && dist(a.pos, by.pos) <= CONFIG.catchReach && Math.abs(a.z - by.z) < 1.5);
     return near.sort((a, b) => Number(guilty(b)) - Number(guilty(a)) || dist(a.pos, by.pos) - dist(b.pos, by.pos))[0] ?? null;
   }
   catch(id: string): void {
     const by = this.actor(id), target = this.catchable(by);
     if (!target) return;
-    const r = rules.attemptCatch(by, target, by.bot ? CONFIG.catchRange : CONFIG.catchReach);
+    const r = rules.attemptCatch(by, target);
     if (r.ok) {
       by.catches++;
       by.earned += CONFIG.catchReward;
       target.hold = false;
+      target.spots = [];
       target.grace = CONFIG.graceSeconds;
       if (target.brain) Object.assign(target.brain, { goal: "idle", path: [], until: 0, think: 1.5 });
       if (r.penalised) target.onBike = false;
       this.events.push({ type: "caught", by: id, id: target.id, confiscated: r.confiscated, penalised: r.penalised });
-    } else if (r.reason === "innocent") this.events.push({ type: "wrong", by: id, id: target.id });
+    }
   }
 
   tick(dt: number): GameEvent[] {
@@ -391,9 +407,8 @@ export class Sim {
       a.stamina = Math.max(0, Math.min(1, a.stamina + (running ? -dt / CONFIG.stamina[a.role] * (a.tired ? 0 : 1) : dt / CONFIG.restSeconds)));
       if (a.stamina <= 0) a.tired = true; else if (a.stamina > 0.3) a.tired = false;
       if (a.role === "rascal") this.light(a, dt);
-      if (!a.bot) this.entertain(a, dt);
     }
-    if ((this.sinceCompany += dt) > 3) { this.sinceCompany = 0; this.company(); }
+    if ((this.sinceCompany += dt) > 3) { this.company(this.sinceCompany); this.sinceCompany = 0; }
     this.follow();
     if (s.left <= 0) {
       s.left = 0;
@@ -416,9 +431,8 @@ export class Sim {
     if (what === "launched" && kind) {
       a.launches++;
       a.hold = false;
-      const { spots } = this.state, used = spots.findIndex((p) => dist(p, a.pos) < CONFIG.igniteRange);
+      a.spots = [];
       this.state.used = [...this.state.used, { ...a.pos }].slice(-8);
-      if (used >= 0) { spots.splice(used, 1); spots.push(this.newSpot(this.far(a.pos) ? a.pos : undefined)); }
       this.alert({ ...a.pos }, "launch");
       this.events.push({ type: "launched", id: a.id, at: { ...a.pos }, kind });
     }
@@ -439,7 +453,7 @@ export class Sim {
     } else if (actors.filter((a) => a.role === role).length >= CONFIG.maxPerRole) return null;
     const a = this.join(id, name, role, false);
     if (!bots.length) this.addBot(other);
-    const near = [...this.state.pickups, ...this.state.spots, ...actors.filter((o) => o.role !== role).map((o) => o.pos)];
+    const near = [...this.state.pickups, ...actors.filter((o) => o.role !== role).map((o) => o.pos)];
     if (wish && dist(wish, this.state.zone) < CONFIG.zoneRadius * 1.2 && !near.some((p) => dist(p, wish) < 60)) a.pos = { ...wish };
     a.z = this.map.surface.height(a.pos.x, a.pos.y, 0) ?? 0;
     this.gather(a);
@@ -461,8 +475,8 @@ export class Sim {
     Object.assign(a, { id: `bot-${a.role}-${Math.floor(this.random() * 1e9)}`, name: names.length ? this.pick(names) : "Player", bot: true, hold: false, brain: newBrain(), tracks: [] });
   }
 
-  /** Whether the way between two actors is free, whoever they are. */
-  inView(a: Actor, b: Actor) { return this.map.walls.clear([a.pos.x, a.pos.y], [b.pos.x, b.pos.y]); }
+  /** Whether nothing hides the second from the first, whoever they are: no house, no high hedge, and no tree they stand behind. */
+  inView(a: Actor, b: Actor) { return this.map.walls.clear([a.pos.x, a.pos.y], [b.pos.x, b.pos.y]) && (dist(a.pos, b.pos) < CONFIG.eyes.touch || !this.map.cover.hides(a.pos, b.pos, b.speed <= CONFIG.disguiseMaxSpeed)); }
 
   private alert(at: Vec, kind: "launch" | "report") {
     this.state.alerts.push({ at, left: 60, kind });
@@ -481,8 +495,8 @@ export class Sim {
     if (Math.hypot(end[0] - to.x, end[1] - to.y) > 1 && Math.hypot(end[0] - to.x, end[1] - to.y) < 25 && this.map.free(end, [to.x, to.y])) path.push([to.x, to.y]);
   }
   private wander(a: Actor, centre?: Vec, radius: number = CONFIG.zoneRadius) {
-    const host = a.brain?.host ? this.actor(a.brain.host) : null;
-    if (!centre) { centre = host ? host.pos : this.state.zone; if (host) radius = CONFIG.nearby.to; }
+    const home = a.brain?.home;
+    if (!centre) { centre = home ?? this.state.zone; if (home) radius = CONFIG.company.reach; }
     const nodes = this.about(centre, radius), middle = centre, near = nodes.filter((n) => dist(this.vec(n), middle) < radius);
     this.go(a, this.vec(this.pick(near.length ? near : nodes)));
   }
@@ -496,21 +510,27 @@ export class Sim {
       if (a.role === "rascal") this.rascal(a, b); else this.patrol(a, b);
     }
     if (b.goal === "light") { a.speed = 0; return; }
+    // At the end of a street the patrol stands still and looks to both sides before walking on.
+    if (b.goal === "patrol" && !b.path.length && (b.rest ?? 0) > 0) { b.rest! -= dt; a.speed = 0; a.yaw += Math.sin(b.rest! * 2.4) * 2 * dt; return; }
     const target = b.goal === "chase" && b.target ? this.actor(b.target) : null;
     const { pace: { least, most }, breath, puff } = CONFIG.mistakes, fresh = () => breath.least + this.random() * (breath.most - breath.least);
-    if (target && !target.bot) {
+    // The same for everybody they are after: bots make their mistakes with bots as well.
+    if (target) {
       if (this.puzzled(a, b, target, dt)) return;
       b.breath = (b.breath ?? fresh()) - dt;
       if (b.breath < -puff) b.breath = fresh();
     } else { b.hidden = b.look = 0; b.breath = undefined; }
     const own = least + (most - least) * ((a.name.length * 7 + a.name.charCodeAt(0)) % 10) / 9;
-    const speed = b.run ? Math.min(this.topSpeed(a), CONFIG.runSpeed * (a.role !== "patrol" ? 0.95 : target && !target.bot ? ((b.breath ?? 0) < 0 ? CONFIG.tiredSpeed / CONFIG.runSpeed : own) : 0.97)) : CONFIG.walkSpeed * (0.9 + (a.name.length % 5) * 0.06);
-    if (target && b.seen && dist(a.pos, target.pos) < 25 && this.map.walls.clear([a.pos.x, a.pos.y], [target.pos.x, target.pos.y]) && this.map.water.clear([a.pos.x, a.pos.y], [target.pos.x, target.pos.y])) {
+    const speed = b.run ? Math.min(this.topSpeed(a), CONFIG.runSpeed * (a.role !== "patrol" ? 0.95 : target ? ((b.breath ?? 0) < 0 ? CONFIG.tiredSpeed / CONFIG.runSpeed : own) : 0.97)) : CONFIG.walkSpeed * (0.9 + (a.name.length % 5) * 0.06);
+    if (target && b.seen && dist(a.pos, target.pos) < 25 && this.inView(a, target) && this.map.water.clear([a.pos.x, a.pos.y], [target.pos.x, target.pos.y])) {
       this.step(a, target.pos, speed, dt);
-      if (b.cool <= 0 && dist(a.pos, target.pos) <= CONFIG.catchRange && Math.abs(a.z - target.z) < 1.5) { b.cool = 1.2; this.catch(a.id); }
+      // Like a person, a bot needs a moment to press the button, and the other may be out of reach again by then.
+      if (dist(a.pos, target.pos) > CONFIG.catchReach || Math.abs(a.z - target.z) >= 1.5) b.press = undefined;
+      else if ((b.press ??= CONFIG.mistakes.press.least + this.random() * (CONFIG.mistakes.press.most - CONFIG.mistakes.press.least)) > 0) b.press -= dt;
+      else if (b.cool <= 0) { b.cool = 1.2; b.press = undefined; this.catch(a.id); }
       return;
     }
-    while (b.path.length && Math.hypot(b.path[0][0] - a.pos.x, b.path[0][1] - a.pos.y) < 0.6) b.path.shift();
+    while (b.path.length && Math.hypot(b.path[0][0] - a.pos.x, b.path[0][1] - a.pos.y) < (b.goal === "hide" ? 0.25 : 0.6)) b.path.shift();
     if (b.path.length) this.step(a, { x: b.path[0][0], y: b.path[0][1] }, speed, dt); else a.speed = 0;
   }
 
@@ -531,6 +551,7 @@ export class Sim {
     if (b.hidden > forget) { Object.assign(b, { goal: "patrol", target: null, seen: null, path: [], run: false }); return false; }
     if ((b.look ?? 0) <= 0) return false;
     b.look! -= dt;
+    a.yaw += (a.name.length % 2 ? 2.6 : -2.6) * dt; // looking around
     a.speed = 0;
     return true;
   }
@@ -545,16 +566,16 @@ export class Sim {
   }
 
   private rascal(a: Actor, b: Brain) {
-    if (this.lured(a, b)) return;
     const { state } = this, foes = state.actors.filter((o) => o.role === "patrol" && this.sees(a, o));
-    const threats = foes.filter((o) => dist(o.pos, a.pos) < 8 || (o.speed > CONFIG.disguiseMaxSpeed && dist(o.pos, a.pos) < 32));
-    if (guilty(a) && threats.length && b.goal !== "flee") {
+    // Whoever is after them shows on the map, for a bot as for a person.
+    const after = this.tracked(a), threats = [...after, ...foes.filter((o) => !after.includes(o) && (dist(o.pos, a.pos) < 8 || (o.speed > CONFIG.disguiseMaxSpeed && dist(o.pos, a.pos) < 32)))];
+    if (guilty(a) && threats.length && (b.goal !== "flee" || !b.path.length)) {
       Object.assign(b, { goal: "flee", until: 7, run: true });
       a.hold = false;
       this.go(a, this.away(a.pos, threats.map((t) => t.pos), 90, 190), threats.map((t) => t.pos));
       return;
     }
-    if (b.goal === "flee" && b.until > 0 && b.path.length) return;
+    if (b.goal === "flee" && (b.until > 0 || after.length) && b.path.length) return;
     const quiet = !foes.length;
     if (a.pending) {
       if (b.goal !== "escape" || !b.path.length) { b.goal = "escape"; this.go(a, this.away(a.pos, [a.pending.origin, ...foes.map((f) => f.pos)], CONFIG.escapeRadius + 15, 200)); }
@@ -562,11 +583,13 @@ export class Sim {
       return;
     }
     if (a.carrying) {
-      // Leave alone the spot a human is on the way to.
-      const claimed = state.actors.filter((o) => o !== a && !o.bot && o.carrying).map((o) => nearest(state.spots, o.pos)), open = state.spots.filter((p) => !claimed.includes(p));
-      const spot = nearest(open.length ? open : state.spots, a.pos);
+      const spot = nearest(a.spots, a.pos);
+      // Somebody of the patrol looks this way: behind a tree until they turn round or walk on, but not for ever.
+      const eyes = foes.filter((f) => dist(f.pos, a.pos) < 32 && (dist(f.pos, a.pos) < 12 || inFront(f.pos, f.yaw, a.pos)));
+      if (!eyes.length) b.hiding = 0;
+      else if ((b.hiding ?? 0) < 16 && !a.tracks.length && this.hide(a, b, nearest2(eyes, a.pos))) { a.hold = false; b.hiding = (b.hiding ?? 0) + 0.32; return; }
       if (dist(spot, a.pos) < CONFIG.igniteRange * 0.6) {
-        const clear = !foes.some((f) => dist(f.pos, a.pos) < 30);
+        const clear = !eyes.length;
         b.goal = clear ? "light" : "idle";
         a.hold = clear;
         if (!clear && !b.path.length) { b.run = false; this.wander(a, a.pos, 70); }
@@ -584,14 +607,25 @@ export class Sim {
       b.think = 1.5 + this.random() * 2;
       return;
     }
-    if (b.goal !== "shop" || !b.path.length) { b.goal = "shop"; this.go(a, this.random() < 0.7 ? nearest(state.pickups, a.pos) : this.pick(this.dealersFor(a))); }
+    if (b.goal !== "shop" || !b.path.length) { b.goal = "shop"; this.go(a, !b.home && this.random() < 0.7 ? nearest(state.pickups, a.pos) : this.pick(this.dealersFor(a))); }
     b.run = quiet && a.stamina > (b.run ? 0.35 : 0.8);
   }
 
-  /** Dealers a bot would think of: those of the round, or the ones around the player it keeps company. */
+  /** Walk to the far side of a tree close by and wait there. False when there is none. */
+  private hide(a: Actor, b: Brain, from: Vec): boolean {
+    const places = this.map.cover.trees(a.pos, 14).map((t) => { const d = dist(t, from) || 1; return { x: t.x + ((t.x - from.x) / d) * 0.95, y: t.y + ((t.y - from.y) / d) * 0.95 }; })
+      .filter((p) => dist(p, from) > 6 && this.map.free([a.pos.x, a.pos.y], [p.x, p.y]) && !this.map.water.at(p.x, p.y));
+    if (!places.length) return false;
+    const to = nearest(places, a.pos);
+    b.goal = "hide"; b.run = false;
+    if (dist(to, a.pos) < 0.35) { b.path = []; a.yaw = Math.atan2(-(from.x - a.pos.x), from.y - a.pos.y); } else b.path = [[to.x, to.y]];
+    return true;
+  }
+
+  /** Dealers a bot would think of: those of the round, or those in the part of the map where it is. */
   private dealersFor(a: Actor): Vec[] {
-    const { pickups } = this.state, close = a.brain?.host ? pickups.filter((p) => dist(p, a.pos) < 420) : pickups.slice(0, CONFIG.pickups);
-    return close.length ? close : [nearest(pickups, a.pos)];
+    const { pickups } = this.state, home = a.brain?.home, close = home ? pickups.filter((p) => dist(p, home) < 220) : pickups.slice(0, CONFIG.pickups);
+    return close.length ? close : [nearest(pickups, home ?? a.pos)];
   }
 
   private away(from: Vec, danger: Vec[], min: number, max: number): Vec {
@@ -618,16 +652,15 @@ export class Sim {
     const suspects = this.state.actors.filter((o) => this.suspects(a, o)).sort((p, q) => dist(p.pos, a.pos) - dist(q.pos, a.pos));
     if (suspects.length) {
       // A player gets their head start as well when this bot was after somebody else.
-      if (b.goal === "chase" && !suspects[0].bot && b.target !== suspects[0].id) {
+      if (b.goal === "chase" && b.target !== suspects[0].id) {
         const now = b.target ? this.actor(b.target) : null;
         if (now && suspects.includes(now)) suspects.unshift(now); else { this.shout(a, b, suspects[0]); return; }
       }
       // It takes a moment to react.
       if (b.goal !== "chase") {
-        const first = suspects[0];
-        b.target = first.id;
-        if (!first.bot) { this.shout(a, b, first); return; }
-        if ((b.noticed += 0.32) < 0.9) return;
+        b.target = suspects[0].id;
+        this.shout(a, b, suspects[0]);
+        return;
       }
       Object.assign(b, { goal: "chase", target: suspects[0].id, seen: { ...suspects[0].pos }, until: 6, run: true });
       this.go(a, suspects[0].pos);
@@ -635,11 +668,6 @@ export class Sim {
     }
     b.noticed = 0;
     if (b.goal === "shout") { this.shout(a, b, b.target ? this.actor(b.target) : null); return; }
-    if (b.goal === "lure") {
-      const to = b.target ? this.actor(b.target) : null;
-      if (to && guilty(to) && to.grace <= 0 && dist(a.pos, to.pos) < CONFIG.shoutRange && this.inView(a, to)) { this.shout(a, b, to); return; }
-    }
-    if (this.lured(a, b)) return;
     if (b.goal === "chase") {
       const t = b.target ? this.actor(b.target) : null;
       if (t && guilty(t) && t.grace <= 0 && b.until > 0) { if (!b.path.length && b.seen) this.wander(a, b.seen, 50); return; }
@@ -650,11 +678,16 @@ export class Sim {
       Object.assign(b, { goal: "patrol", path: [], seen: null });
     }
     b.run = false;
-    if (!b.path.length) { b.goal = "patrol"; this.wander(a); }
+    if (b.path.length) return;
+    b.goal = "patrol";
+    if ((b.rest ?? 0) > 0) return;
+    b.rest = 1.2 + this.random() * 1.8;
+    this.wander(a);
   }
 }
 
 export const guilty = (a: Player) => Boolean(a.carrying || a.pending);
+const nearest2 = (list: Actor[], to: Vec): Vec => nearest(list.map((a) => a.pos), to);
 export const nearest = (list: Vec[], to: Vec) => list.reduce((a, b) => (dist(a, to) <= dist(b, to) ? a : b));
 
 /** Final standings: players by winnings, and which side earned more together. */

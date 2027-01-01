@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import { CONFIG, type Firework } from "../shared/config.ts";
+import { inFront } from "../shared/cover.ts";
 import { catchTrophy, distance, nextStep, priceFor, type Role, type Vec } from "../shared/rules.ts";
 import { Sim, type Actor, type GameEvent, type GameMap, type GameState } from "../shared/sim.ts";
 import type { Round } from "./online.ts";
@@ -75,7 +76,8 @@ export class Mission {
       if (this.act === "light") { this.sim.hold("me", true); buzz(20); }
       if (this.act === "catch") {
         // Pressed a moment too early: keep the hand out until the rascal is in reach.
-        if (this.sim.catchable(this.me)) this.sim.catch("me"); else if (this.chase.length) this.armed = CONFIG.catchEarly;
+        const to = this.sim.catchable(this.me);
+        if (to && this.guilty(to)) this.sim.catch("me"); else if (this.chase.length) this.armed = CONFIG.catchEarly;
       }
     }, up = () => this.sim.hold("me", false);
     button.addEventListener("pointerdown", (e) => {
@@ -123,7 +125,7 @@ export class Mission {
     this.keep();
     if (this.armed > 0) {
       const to = this.sim.catchable(this.me);
-      if (to && (this.sim.rucksack(to) || this.sim.suspects(this.me, to))) { this.armed = 0; this.sim.catch("me"); } else this.armed -= dt;
+      if (to && this.guilty(to)) { this.armed = 0; this.sim.catch("me"); } else this.armed -= dt;
       $("act").classList.toggle("armed", this.armed > 0);
     }
     this.chase = this.sim.tracked(this.me).map((a) => ({ ...a.pos, color: RED, label: a.name }));
@@ -133,7 +135,7 @@ export class Mission {
     this.crew.hunt(this.chase, this.me, camera);
     this.sound.chase(this.chase.length > 0);
     // There are dealers all over the map; only the closest ones can be seen anyway.
-    const closest = (list: Vec[]) => [...list].sort((p, q) => distance(p, this.me.pos) - distance(q, this.me.pos)), near = { pickup: closest(this.sim.state.pickups), spot: closest(this.sim.state.spots) };
+    const closest = (list: Vec[]) => [...list].sort((p, q) => distance(p, this.me.pos) - distance(q, this.me.pos)), near = { pickup: closest(this.sim.state.pickups), spot: closest(this.me.spots) };
     for (const b of this.beacons) {
       const at = near[b.kind][b.i];
       if (!at) { b.mesh.visible = false; continue; }
@@ -152,6 +154,7 @@ export class Mission {
   private orders(): string {
     const { me, sim } = this, chase = this.nearestChase();
     if (me.role === "rascal" && !chase && me.penalty <= 0 && !me.pending) {
+      if (me.carrying && me.igniting === null && !me.tracks.length && sim.state.actors.some((a) => a.role === "patrol" && distance(a.pos, me.pos) < 32 && inFront(a.pos, a.yaw, me.pos) && sim.sees(me, a))) return "The patrol looks your way. Wait behind a tree, or until they turn round";
       if (me.carrying && sim.spotNear(me)) return me.onBike ? "You are there. Get off your bike" : me.igniting !== null ? "Keep holding, and stand still!" : `You are there. Stand still and hold the button for ${CONFIG.fireworks[me.carrying].igniteSeconds} s`;
       if (!me.carrying && sim.dealerNear(me)) return "This is the dealer. Press Buy";
     }
@@ -160,7 +163,7 @@ export class Mission {
     const by = sim.catchable(me), reached = by && sim.sees(me, by) && !sim.rucksack(by) && !sim.suspects(me, by) ? by : null;
     const near = sim.state.actors.filter((a) => a !== me && sim.suspects(me, a)).sort((a, b) => distance(a.pos, me.pos) - distance(b.pos, me.pos))[0];
     if (near) return me.onBike ? `There is ${near.name}! Get off your bike to catch them` : `That is ${near.name}, a rascal! Get right up to them and press Catch`;
-    if (reached) return `${reached.name} is a rascal but has no fireworks now. Wait for proof, a mistake costs €${CONFIG.falseCatchFine}`;
+    if (reached) return `${reached.name} is a rascal but has no fireworks yet. Follow them, but not too close`;
     if (chase) return `${chase.label} is ${Math.round(distance(chase, me.pos))} m away. Follow the red dot on the map`;
     const alert = this.alert();
     if (!alert) return nextStep(me);
@@ -168,6 +171,8 @@ export class Mission {
     if (alert.kind === "launch") return far ? `Go to ${street} now! Whoever lit the fireworks is getting away. Follow the arrow` : `They are close, running or trying to blend in. Look for a red name`;
     return far ? `Go to ${street}! Somebody is lighting fireworks there. Follow the arrow` : "It should be around here. Look for somebody kneeling down";
   }
+  /** Somebody who may be caught, as far as one can see. */
+  private guilty(a: Actor) { return this.sim.rucksack(a) || this.sim.suspects(this.me, a); }
   private armed = 0;
   /** The rascal a patrol member is running after, when close enough to grab soon. */
   prey() { const c = this.me.role === "patrol" && this.me.penalty <= 0 ? this.nearestChase() : null; return c && distance(c, this.me.pos) < 14 ? c : null; }
@@ -199,16 +204,16 @@ export class Mission {
     $("stamina").style.setProperty("--left", String(me.stamina));
     $("stamina").classList.toggle("tired", me.tired);
 
-    // Whether whoever is in reach has fireworks or has just lit them; null with nobody there.
-    const reach = me.role === "patrol" ? sim.catchable(me) : null, proof = reach ? sim.rucksack(reach) || sim.suspects(me, reach) : null;
+    // Whether whoever is in reach has fireworks or has just lit them. Without that there is no button: see `orders`.
+    const reach = me.role === "patrol" ? sim.catchable(me) : null, proof = reach ? this.guilty(reach) : false;
     let act: Mission["act"] = "", label = "";
     if (me.penalty > 0) act = "";
     // The button is only there when there is somebody to catch, just like the one to buy.
-    else if (me.role === "patrol" && (reach || this.prey() || this.armed > 0)) { act = "catch"; label = me.onBike ? "Get off first" : proof === false ? "No proof" : "Catch"; }
+    else if (me.role === "patrol" && (proof || this.prey() || this.armed > 0)) { act = "catch"; label = me.onBike ? "Get off first" : "Catch"; }
     else if (!me.carrying && !me.pending && sim.dealerNear(me)) { act = "buy"; label = "Buy"; }
     else if (me.carrying && sim.spotNear(me)) { act = "light"; label = me.onBike ? "Get off first" : me.igniting !== null ? "Keep holding" : "Hold to light"; }
     this.act = act;
-    const button = $("act"), ready = act === "catch" ? !me.onBike && proof === true : Boolean(act) && !me.onBike;
+    const button = $("act"), ready = act === "catch" ? !me.onBike && proof : Boolean(act) && !me.onBike;
     button.hidden = !act;
     button.classList.toggle("ready", ready);
     button.querySelector("use")!.setAttribute("href", act === "catch" ? "#i-badge" : act === "buy" ? "#i-bag" : "#i-spark");
@@ -223,7 +228,7 @@ export class Mission {
     if (moved && distance(moved, me.pos) < 300 && me.role === "rascal" && !me.carrying && !me.pending) say(`A dealer moved to ${this.nameAt(moved.x, moved.y)}`);
     this.dealers = s.pickups.length ? now : "";
     if (me.role === "rascal" && !me.pending) {
-      const places = me.carrying ? s.spots : s.pickups, color = me.carrying ? VIOLET : GOLD, label = me.carrying ? "Launch spot" : "Dealer";
+      const places = me.carrying ? me.spots : s.pickups, color = me.carrying ? VIOLET : GOLD, label = me.carrying ? "Launch spot" : "Dealer";
       this.markers.push(...places.map((p) => ({ ...p, color, label })));
       if (places.length) this.goal = { ...this.guide.closest(me.pos, places, performance.now()), color, label };
     }
@@ -312,8 +317,7 @@ export class Mission {
       this.flash("alarm");
       if (mine(e.id)) urgent(`${name(e.by)} has spotted you!`, `Run round a corner! Out of sight they lose you${this.me.igniting !== null ? ". You keep your fireworks if you are not caught" : ""}`, "bad", 1.6);
       else urgent(`Rascal found: ${name(e.id)}`, "Run right up to them and press Catch", "good", 1.3);
-    } else if (e.type === "wrong" && mine(e.by)) headline("Wrong person", `${name(e.id)} has no fireworks. That mistake costs €${CONFIG.falseCatchFine}`, "bad");
-    else if (e.type === "report" && this.me.role === "patrol") say(`Tip-off! Somebody is lighting fireworks near ${this.nameAt(e.at.x, e.at.y)}. Follow the arrow`, 6);
+    } else if (e.type === "report" && this.me.role === "patrol") say(`Tip-off! Somebody is lighting fireworks near ${this.nameAt(e.at.x, e.at.y)}. Follow the arrow`, 6);
     else if (e.type === "over") this.finish();
   }
 

@@ -19,6 +19,7 @@ import { Scenery, type Mode } from "./scene.ts";
 import { gather, keepLobby, loadLobby } from "./lobby.ts";
 import { endSession, keepSession, loadSession, type Session } from "./session.ts";
 import { Sound } from "./sound.ts";
+import { tools, visiting } from "./tester.ts";
 import { Traffic } from "./traffic.ts";
 import { openBoard, sendScores } from "./board.ts";
 import { $, buzz, catchBack, choice, cleanName, closeTop, immerse, markLongSheets, sheetOpen, isTouch, saveSettings, say, settings, type Quality } from "./ui.ts";
@@ -30,7 +31,7 @@ if (isTouch) document.body.classList.add("touch");
 // The title is in the page itself, to be there before the program is; this only matters when it was renamed.
 if ($("start").querySelector("h1")!.textContent !== CONFIG.title.replaceAll(" ", "")) $("start").querySelector("h1")!.replaceChildren(...CONFIG.title.split(" ").map((word) => Object.assign(document.createElement("span"), { textContent: word })));
 markLongSheets();
-const TIPS = ["Walk to blend in. Running gives you away.", "A rocket sticking out of a rucksack? That is a rascal.", "Yellow vest, cap and blue light: that is the patrol.", "Being chased? Run round a corner. Out of sight, the patrol loses you.", "Rascals tire sooner than the patrol.", "A bike is fast, but you cannot light or catch from it.", "The more festive the house, the easier to find it again."];
+const TIPS = ["Walk to blend in. Running gives you away.", "A rocket sticking out of a rucksack? That is a rascal.", "Yellow vest, cap and blue light: that is the patrol.", "The patrol has no eyes in the back of its head. Wait behind a tree until they turn round.", "Being chased? Run round a corner. Out of sight, the patrol loses you.", "Rascals tire sooner than the patrol.", "A bike is fast, but you cannot light or catch from it.", "The more festive the house, the easier to find it again."];
 let tip = Math.floor(Math.random() * TIPS.length);
 const nextTip = () => { $("tip").textContent = TIPS[tip++ % TIPS.length]; };
 if (/^https:\/\/github\.com\/[\w.-]+(\/[\w.-]+)?$/.test(CONFIG.sourceUrl)) {
@@ -75,7 +76,7 @@ const TYPED = "firework-busters.typed";
 /** The nickname somebody was typing before choosing another neighbourhood. */
 const typed = () => { try { return sessionStorage.getItem(TYPED); } catch { return null; } };
 /** The start screen of a region. */
-const home = (id: string) => location.pathname + (id === CONFIG.defaultRegion ? "" : `?region=${id}`);
+const home = (id: string) => { const q = new URLSearchParams({ ...(id === CONFIG.defaultRegion ? {} : { region: id }), ...(visiting ? { tester: "1" } : {}) }).toString(); return location.pathname + (q && `?${q}`); };
 const OFFLINE = "Online play is not available right now. You can still play solo.";
 /** Send the link to a room. Returns what to tell the player, or nothing when the phone took over. */
 async function share(room: string): Promise<string> {
@@ -140,8 +141,9 @@ function play(world: World, mode: Mode, intro: Intro | null, start: Pt | null, r
     camera.updateProjectionMatrix();
     controls.grab(view);
   };
-  if (CONFIG.testTools && !online) (globalThis as any).teleport = (x: number, y: number) => { Object.assign(me, { x, y }); me.z = surface.height(x, y, 0) ?? 0; };
-  if (CONFIG.testTools && !online) big.onDive = (to, shown) => {
+  if (tools && !online) (globalThis as any).teleport = (x: number, y: number) => { Object.assign(me, { x, y }); me.z = surface.height(x, y, 0) ?? 0; };
+  if (tools && !online) (globalThis as any).dive = (to: { x: number; y: number }) => big.onDive?.(to, { ...to, metres: 400 });
+  if (tools && !online) big.onDive = (to, shown) => {
     land();
     const spot = spawn(world, [to.x, to.y]);
     // The player is there at once, so houses, cars and people around the landing spot get ready on the way down.
@@ -259,7 +261,8 @@ function play(world: World, mode: Mode, intro: Intro | null, start: Pt | null, r
   $("pause").onclick = () => pause(true);
   $("resume").onclick = () => closeTop();
   $("rules").onclick = () => { guide.hidden = false; };
-  $("ranking").onclick = $("all-time").onclick = () => { void openBoard(region); };
+  $("ranking").onclick = $("all-time").onclick = $("tester-board").onclick = () => { void openBoard(region); };
+  $("tester-board").hidden = !visiting;
   $("invite").onclick = () => {
     if (!online) return say("You are playing solo. Choose Friends on the start screen to play together");
     void share(online.room).then((copied) => { if (copied) say(copied); });
@@ -293,7 +296,7 @@ function play(world: World, mode: Mode, intro: Intro | null, start: Pt | null, r
   $("really").onclick = () => { leaving = true; endSession(); online?.leave(); location.href = home(region); };
   // Until the missions exist, this button previews the effect 60 m ahead: small, medium, large in turn.
   let preview = 0;
-  $("preview").hidden = !CONFIG.testTools || Boolean(online);
+  $("preview").hidden = !tools || Boolean(online);
   $("preview").onclick = () => {
     pause(false);
     if (party.view) return;
@@ -359,7 +362,7 @@ function play(world: World, mode: Mode, intro: Intro | null, start: Pt | null, r
     bicycle.update(dt, me.x, me.y, eye, controls.yaw, input.speed * dt, (controls.yaw - yawBefore) / Math.max(dt, 1e-3));
     camera.updateMatrixWorld();
     // Menus stop the clock in a solo round. Online it runs on, and the server stops it for shared celebrations.
-    if (!dive && party.view !== "full" && (online || !sheetOpen())) { mission.update(dt, me, input.speed, controls.yaw, camera); showBikePrice(); } else mission.settle();
+    if (!dive && party.view !== "full" && (online || !sheetOpen())) { if (visiting) mission.sim.state.left = CONFIG.roundSeconds; mission.update(dt, me, input.speed, controls.yaw, camera); showBikePrice(); } else mission.settle();
     if (dive) {
       dive.t += dt / DIVE_SECONDS;
       const p = divePose(dive.plan, Math.min(1, dive.t)), fog = scenery.scene.fog as THREE.Fog, k = Math.min(1, p.height / 120);
@@ -458,8 +461,8 @@ Promise.all([loadWorld(region, (part) => { if (part < 1) fuse(0.12 + part * 0.6,
   for (const el of document.querySelectorAll(".place")) el.textContent = world.name;
   for (const el of document.querySelectorAll<HTMLElement>("[data-city]")) el.hidden = el.dataset.city !== world.city;
   // Somebody shared this room. That goes before a game this browser still remembers.
-  const invited = new URLSearchParams(location.search).get("room")?.toLowerCase() ?? "", room = /^(pub-)?[a-z0-9]{4,8}$/.test(invited) ? invited : "";
-  const last = loadSession(region), saved = room && last?.room !== room ? null : last;
+  const invited = new URLSearchParams(location.search).get("room")?.toLowerCase() ?? "", room = !visiting && /^(pub-)?[a-z0-9]{4,8}$/.test(invited) ? invited : "";
+  const last = visiting ? null : loadSession(region), saved = room && last?.room !== room ? null : last;
   if (saved?.game) return play(world, saved.mode ?? "night", null, null, saved.role, saved);
   if (saved?.room) {
     $("region").textContent = "Back to your game…";
@@ -504,8 +507,15 @@ Promise.all([loadWorld(region, (part) => { if (part < 1) fuse(0.12 + part * 0.6,
     $<HTMLButtonElement>("online").value = "solo";
     $("online").querySelector("span")!.replaceChildren("Play solo");
   }
+  if (visiting) {
+    // Nothing but the map: no name, no others.
+    nickname.closest<HTMLElement>(".field")!.hidden = true;
+    for (const id of ["friends", "online", "own-name"]) $(id).hidden = true;
+    notice("Test mode. Open the map, tap any place and dive there. Nothing counts for the leaderboard.");
+  }
   card.onsubmit = async (e) => {
     e.preventDefault();
+    if (visiting) { const page = placePage(); back = () => page.back() || closeTop(); intro.resting = true; start = await page.ask("Tap the map to choose a place"); back = closeTop; if (!start) { intro.resting = false; return; } await painted(); play(world, settings.light, intro, start, new FormData(card).get("role") as Role); page.close(); return; }
     if (card.classList.contains("busy")) return;
     const name = cleanName(nickname.value), field = nickname.closest<HTMLElement>(".field")!;
     const again = (why: string) => { field.classList.remove("wrong"); void field.offsetWidth; field.classList.add("wrong"); notice(why, true); nickname.focus(); };
@@ -580,6 +590,6 @@ Promise.all([loadWorld(region, (part) => { if (part < 1) fuse(0.12 + part * 0.6,
     }
   };
   // The phone may have dropped the page while the link was being sent; the friends are still expected in the same room.
-  const before = loadLobby(region);
+  const before = visiting ? null : loadLobby(region);
   if (before && settings.name && (!room || room === before.room)) void enter(before.room, settings.name, before.role, before.wish);
 }, (err) => { clearInterval(tips); $("fuse").hidden = true; $("region").textContent = "The map could not be loaded"; $("tip").textContent = `${err.message}. Check your connection and reload the page.`; });

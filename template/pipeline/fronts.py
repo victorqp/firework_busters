@@ -39,6 +39,26 @@ def front(b, origin):
     return (a[0], a[1]), (c[0], c[1]), max(q[2] for q in p), (nx, ny)
 
 
+def whole(b, origin):
+    """The stretch of the whole house as seen from the street: a front often has parts that stand back or stick out.
+    Left and right end along the line of the main wall, in metres from its left end."""
+    f = front(b, origin)
+    if not f:
+        return None
+    (ax, ay), (cx, cy), _, (nx, ny) = f
+    long = math.hypot(cx - ax, cy - ay) or 1
+    ux, uy, lo, hi = (cx - ax) / long, (cy - ay) / long, 0., long
+    for k, face in enumerate(b["w"]):
+        g = front({**b, "d": k}, origin) if not b.get("e") or b["e"][k] else None
+        if not g or g[3][0] * nx + g[3][1] * ny < .95:
+            continue
+        back = -((g[0][0] - ax) * nx + (g[0][1] - ay) * ny)
+        if -2.5 < back < 4:
+            s = [(q[0] - ax) * ux + (q[1] - ay) * uy for q in g[:2]]
+            lo, hi = min(lo, *s), max(hi, *s)
+    return lo, hi
+
+
 def rows(world):
     """Rows of houses, each split into stretches that lie in one plane."""
     homes = {b["id"]: b for c in world["chunks"].values() for b in c["buildings"] if b["n"] and b["d"] >= 0 and max(b["v"][2::3]) > 360}

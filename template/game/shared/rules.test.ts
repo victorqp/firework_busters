@@ -30,14 +30,14 @@ test("the reward is paid only after escaping", () => {
 });
 
 test("a catch needs range and evidence", () => {
-  const [patrol, rascal] = pair(1.5);
+  const [patrol, rascal] = pair(CONFIG.catchReach + 0.5);
   rascal.carrying = "small";
   assert.deepEqual(r.attemptCatch(patrol, rascal), { ok: false, reason: "too-far" });
   rascal.pos = at(1);
   assert.deepEqual(r.attemptCatch(patrol, rascal), { ok: true, confiscated: "firework", penalised: false });
   assert.equal(patrol.money, CONFIG.startMoney + CONFIG.catchReward);
   assert.deepEqual(r.attemptCatch(patrol, rascal), { ok: false, reason: "innocent" });
-  assert.equal(patrol.money, CONFIG.startMoney + CONFIG.catchReward - CONFIG.falseCatchFine);
+  assert.equal(patrol.money, CONFIG.startMoney + CONFIG.catchReward, "that costs nothing");
 });
 
 test("the fifth warning costs half the money and time", () => {

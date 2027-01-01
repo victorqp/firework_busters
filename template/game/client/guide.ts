@@ -4,6 +4,22 @@ import type { GameMap } from "../shared/sim.ts";
 type Spot = { x: number; y: number };
 
 /** Which way to go: along streets and over bridges, not straight through houses and canals. */
+/** The way on foot. Halfway down a long street the nearest corner may be the one behind, and the one ahead out of sight: so
+ * both ends of the street one is on count as well, along that street, and the shortest way of all is taken. Otherwise the
+ * arrow would send somebody up and down it for ever. */
+export function wayTo(map: GameMap, me: Spot, goal: Spot): Pt[] {
+  const end = map.entry(goal.x, goal.y), near = map.entry(me.x, me.y), nodes = map.nav.nodes, far = (n: number, [x, y]: Pt) => Math.hypot(nodes[n][0] - x, nodes[n][1] - y);
+  const on = map.nav.beside(me.x, me.y, 9).find((s) => map.open.has(s.a) && map.open.has(s.b) && (s.d < 1 || map.free([me.x, me.y], s.at)));
+  if (!on) return map.nav.route(near, end) ?? [];
+  // Straight across to a corner only where that saves something: along the street nothing is parked in the way.
+  const path = map.nav.route([[near, far(near, [me.x, me.y]) + 5], [on.a, on.d + far(on.a, on.at)], [on.b, on.d + far(on.b, on.at)]], end) ?? [];
+  const first = path[0], along = first && [on.a, on.b].some((n) => nodes[n] === first);
+  if (!along || on.d <= 1) return path;
+  // Some way ahead on that street, not straight across to it: a row of parked cars would be in the way.
+  const left = Math.hypot(first[0] - on.at[0], first[1] - on.at[1]), k = Math.min(1, 15 / (left || 1)), ahead: Pt = [on.at[0] + (first[0] - on.at[0]) * k, on.at[1] + (first[1] - on.at[1]) * k];
+  return map.free([me.x, me.y], first) ? path : [map.free([me.x, me.y], ahead) ? ahead : on.at, ...path];
+}
+
 export class Guide {
   private path: Pt[] = [];
   private goal: Spot | null = null;
@@ -15,8 +31,8 @@ export class Guide {
   /** How far it is on foot. */
   private walk(me: Spot, to: Spot): number {
     if (Math.hypot(to.x - me.x, to.y - me.y) < 45 && this.map.free([me.x, me.y], [to.x, to.y])) return Math.hypot(to.x - me.x, to.y - me.y);
-    const path = this.map.nav.route(this.map.entry(me.x, me.y), this.map.entry(to.x, to.y));
-    if (!path?.length) return Infinity;
+    const path = wayTo(this.map, me, to);
+    if (!path.length) return Infinity;
     const all = [[me.x, me.y], ...path, [to.x, to.y]];
     return all.slice(1).reduce((s, p, i) => s + Math.hypot(p[0] - all[i][0], p[1] - all[i][1]), 0);
   }
@@ -41,7 +57,7 @@ export class Guide {
     if (!this.goal || now > this.next || Math.hypot(goal.x - this.goal.x, goal.y - this.goal.y) > 12) {
       this.next = now + 1500;
       this.goal = { x: goal.x, y: goal.y };
-      this.path = this.map.nav.route(this.map.entry(me.x, me.y), this.map.entry(goal.x, goal.y)) ?? [];
+      this.path = wayTo(this.map, me, goal);
     }
     if (!this.path.length) return direct;
     // The farthest corner that is in sight, so the arrow points down the street and not at one's feet.

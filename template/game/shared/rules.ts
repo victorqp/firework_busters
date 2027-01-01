@@ -96,15 +96,12 @@ export function tick(p: Player, dt: number): "launched" | "escaped" | null {
   return null;
 }
 
-export function attemptCatch(patrol: Player, target: Player, reach: number = CONFIG.catchRange): CatchResult {
+export function attemptCatch(patrol: Player, target: Player, reach: number = CONFIG.catchReach): CatchResult {
   if (patrol.role !== "patrol" || target.role !== "rascal" || patrol.onBike || patrol.penalty > 0) {
     return { ok: false, reason: "not-allowed" };
   }
   if (distance(patrol.pos, target.pos) > reach) return { ok: false, reason: "too-far" };
-  if (!target.carrying && !target.pending) {
-    patrol.money = Math.max(0, patrol.money - CONFIG.falseCatchFine);
-    return { ok: false, reason: "innocent" };
-  }
+  if (!target.carrying && !target.pending) return { ok: false, reason: "innocent" };
   const confiscated = target.pending ? "reward" : "firework";
   target.pending = null;
   target.carrying = null;

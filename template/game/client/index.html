@@ -53,6 +53,7 @@
   <div id="status"><span id="left" title="Time left in this round"><svg viewBox="0 0 24 24"><use href="#i-clock"/></svg><em id="clock"></em></span><span id="pips" class="rascal-only" aria-label="Warnings"><i></i><i></i><i></i><i></i><i></i></span><span class="patrol-only"><svg viewBox="0 0 24 24"><use href="#i-badge"/></svg><em id="caught"></em></span></div>
   <button id="purse" aria-label="Your money. Open the standings"><svg viewBox="0 0 24 24"><use href="#i-coin"/></svg><b id="money">€0</b><i id="gain"></i></button>
   <button id="pause" class="round" aria-label="Menu and settings"><svg viewBox="0 0 24 24"><use href="#i-gear"/></svg></button>
+  <button id="tester-board" class="round" aria-label="Leaderboard" hidden><svg viewBox="0 0 24 24"><use href="#i-trophy"/></svg></button>
   <div id="actions">
     <button id="act" class="round huge" hidden><svg viewBox="0 0 24 24"><use href="#i-spark"/></svg><b></b><kbd>E</kbd></button>
     <button id="bike" class="round big"><svg viewBox="0 0 24 24"><use href="#i-bike"/></svg><b>Bike</b><kbd>B</kbd></button>
@@ -178,11 +179,11 @@
     <li><em class="idle">Name</em><span><b>Grey name</b>A rascal without fireworks. Keep an eye on them, but do not catch them yet.</span></li>
   </ul>
   <h3>When can the patrol catch?</h3>
-  <ul><li><b>With proof:</b> the rascal carries fireworks, is lighting them, or lit them and is not yet 80 m away.</li><li><b>Without proof,</b> a rascal has a grey name and may not be caught. A mistake costs €10.</li></ul>
+  <ul><li><b>Red name:</b> the rascal carries fireworks, is lighting them, or lit them and is not yet 80 m away.</li><li><b>Grey name:</b> no fireworks yet, so there is nothing to catch them for. Follow them, and the button appears as soon as they have some.</li></ul>
   <h3>How does a rascal get away?</h3>
   <ul><li><b>Turn corners.</b> Bots that lose sight of you stop to look around, sometimes run the wrong way, and give up after 6 seconds.</li><li><b>Or get 80 m away.</b> That also shakes off real players. A bike is faster than anybody on foot.</li><li><b>Save your breath.</b> Rascals can run for 30 seconds. Walk when nobody is near.</li></ul>
   <h3>Good to know</h3>
-  <ul><li>Runners are recognised from 40 m, a rascal who walks only from 12 m. Then their name appears.</li><li>Running tires you out. Rascals get tired sooner.</li><li>Once a rascal is found out, both sides see each other as a red dot on the map until the rascal gets away.</li><li>People on your team are blue dots on the map, wherever they are.</li><li>There are dealers all over the map, so go wherever you like. They move now and then, and every purchase brings new launch spots nearby. The patrol meets rascals everywhere too.</li><li>The map shows the patrol where fireworks went off.</li><li>Five warnings cost a rascal half their money and a minute of litter duty.</li><li>Out of money? The smallest fireworks then cost whatever you have left.</li><li>A bike costs €100. You cannot light or catch from it.</li><li>A round takes 10 minutes. The clock at the top right shows how much is left. The team that earns most wins.</li></ul>
+  <ul><li>Runners are recognised from 40 m, a rascal who walks only from 12 m. Then their name appears.</li><li>People only see what is in front of them. Stay behind the back of the patrol, or stand still behind a large tree or a high hedge until they have gone. Running and lighting are heard from 9 m.</li><li>Running tires you out. Rascals get tired sooner.</li><li>Once a rascal is found out, both sides see each other as a red dot on the map until the rascal gets away.</li><li>People on your team are blue dots on the map, wherever they are.</li><li>There are dealers all over the map, so go wherever you like. They move now and then, and every purchase brings new launch spots nearby. The patrol meets rascals everywhere too.</li><li>The map shows the patrol where fireworks went off.</li><li>Five warnings cost a rascal half their money and a minute of litter duty.</li><li>Out of money? The smallest fireworks then cost whatever you have left.</li><li>A bike costs €100. You cannot light or catch from it.</li><li>A round takes 10 minutes. The clock at the top right shows how much is left. The team that earns most wins.</li></ul>
   <button class="chunky gold" data-close>Got it</button>
 </section></div>
 
@@ -214,7 +215,7 @@
   <ul id="sources">
     <li><b>Buildings</b><a href="https://docs.3dbag.nl/en/copyright/" target="_blank" rel="noopener noreferrer">3DBAG by tudelft3d and 3DGI</a><i>CC BY 4.0</i><p>Shapes and heights, simplified to a 5 cm grid.</p></li>
     <li><b>Streets, water and street furniture</b><a href="https://www.pdok.nl/" target="_blank" rel="noopener noreferrer">BGT, Kadaster via PDOK</a><i>CC0 1.0</i><p>Roads, paths, water, gardens, lamps, benches and more.</p></li>
-    <li><b>Hills, ditches and walls</b><a href="https://www.ahn.nl/" target="_blank" rel="noopener noreferrer">AHN via PDOK</a><i>CC0 1.0</i><p>Heights from the national laser scan.</p></li>
+    <li><b>Hills, trees and walls</b><a href="https://www.ahn.nl/" target="_blank" rel="noopener noreferrer">AHN5, Actueel Hoogtebestand Nederland</a><i>CC BY 4.0</i><p>Heights from the national laser scan.</p></li>
     <li><b>Paths and place network</b><a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">© OpenStreetMap contributors</a><i>ODbL</i><p>Routes for walking, cycling and traffic.</p></li>
     <li><b>Building looks</b><a href="https://www.mapillary.com/" target="_blank" rel="noopener noreferrer">Mapillary contributors</a><i>CC BY-SA 4.0</i><p>Wall colours, materials, frames and doors were noted from street photos. No photos are included.</p></li>
     <li><b>Roof and paving colours</b><a href="https://www.pdok.nl/introductie/-/article/pdok-luchtfoto-rgb-open-" target="_blank" rel="noopener noreferrer">Luchtfoto RGB, Beeldmateriaal Nederland via PDOK</a><i>CC BY 4.0</i><p>Sampled from the national aerial photo (8 cm). The photo itself is not included.</p></li>

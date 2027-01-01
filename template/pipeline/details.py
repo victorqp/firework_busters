@@ -5,7 +5,9 @@ road and pavement, a flush band between pavement and cycle path, grass growing o
 A chunk gets "edge": [type, what lies behind it, line], with the harder or lower ground on the left of the line:
   k raised kerb, b flush band, g grass over the edge, w leaves over the edge, d gutter or drain
 """
+import json
 import math
+from pathlib import Path
 
 import numpy as np
 import shapely
@@ -267,11 +269,47 @@ class Details:
                 rows[:] = keep
             print(f"playground equipment from the register: {len(put)}, instead of {gone} guesses")
 
+    def fit_trees(self):
+        """A tree next to a house is pruned on that side, or grew up narrow: no limb goes through a wall. Adds how wide a crown may be, in per cent."""
+        shapes, tops, n = [], [], 0
+        for c in self.chunks.values():
+            for b in c["buildings"]:
+                low = [((b["o"][0] + b["v"][k * 3]) / 100, (b["o"][1] + b["v"][k * 3 + 1]) / 100) for f in b["w"] for k in f[0] if b["v"][k * 3 + 2] < 50]
+                walls = [LineString(q) for f in b["w"] for q in [[((b["o"][0] + b["v"][k * 3]) / 100, (b["o"][1] + b["v"][k * 3 + 1]) / 100) for k in f[0]]] if len(q) > 1]
+                if low and walls:
+                    shapes.append(unary_union(walls))
+                    tops.append(max(b["v"][2::3]) / 100)
+        tree = STRtree(shapes or [Point(0, 0)])
+        for c in self.chunks.values():
+            for t in c["props"].get("tree", []):
+                del t[4:]
+                high = (t[2] or 7) if len(t) > 2 else 7
+                near = [shapes[i].distance(Point(t[0] / 100, t[1] / 100)) for i in tree.query(Point(t[0] / 100, t[1] / 100), predicate="dwithin", distance=.42 * high) if tops[i] > high * .28] if shapes else []
+                if near:
+                    while len(t) < 4:
+                        t.append("" if len(t) == 3 else 0)
+                    t.append(max(35, round(min(near) / (.42 * high) * 100)))
+                    n += 1
+        print(f"trees next to a wall: {n}")
+
+    def yards_seen(self):
+        """What yards.py found in front of the houses, and the low walls that were noted from photos."""
+        seen, path = self.load("yards") or {}, Path(__file__).resolve().parents[2] / "regions" / f"{self.cfg['id']}.looks.json"
+        walls = json.loads(path.read_text()).get("yards", {}) if path.exists() else {}
+        for c in self.chunks.values():
+            for b in c["buildings"]:
+                for key, known in (("j", seen), ("u", walls)):
+                    b.pop(key, None)
+                    if b["g"] and b["id"] in known:
+                        b[key] = known[b["id"]]
+
     def terraces(self):
         """Tables with chairs and parasols outside, where OpenStreetMap says there are any: in the mapped area, or else in front of the door."""
         paved = [make_valid(shape(f["geometry"])) for layer in ("wegdeel", "onbegroeidterreindeel", "ondersteunendwegdeel") for f in self.load(f"bgt_{layer}")
                  if f["properties"].get("relatieve_hoogteligging", 0) == 0 and (layer != "wegdeel" or f["properties"].get("functie") in ("voetpad", "voetgangersgebied", "voetpad op trap"))]
         ground, busy, ways = STRtree(paved), self.buildings_tree(), self.ways_to_keep()
+        roads = [make_valid(shape(f["geometry"])) for f in self.load("bgt_wegdeel") if f["properties"].get("relatieve_hoogteligging", 0) == 0 and f["properties"].get("functie") in self.CAR | {"OV-baan", "fietspad", "parkeervlak"}]
+        driven = STRtree(roads or [Point(0, 0)])
         put, count = [], 0
 
         def place(x, y, deg):
@@ -317,7 +355,7 @@ class Details:
                 continue
             b, p, x, y = min(near, key=lambda f: math.dist(f[2:], (spot.x, spot.y)))
             if len(p) == 6:
-                p.append(1)  # the tables of its own are no longer needed: either there are none, or they are here
+                p.append(1)  # known, whether there are any or not
             if seats == "no" or any(a.distance(Point(x, y)) < 9 for a in areas):
                 continue
             ring = [((b["o"][0] + b["v"][n * 3]) / 100, (b["o"][1] + b["v"][n * 3 + 1]) / 100, b["v"][n * 3 + 2] / 100) for n in b["w"][p[0]][0]]
@@ -331,10 +369,10 @@ class Details:
             for out in (1.5, 3.7, 5.9, 8.1):
                 for k in range(max(1, int(wide // 2.2))):
                     s = (k - (max(1, int(wide // 2.2)) - 1) / 2) * 2.2
-                    if done < 9 and place(x + nx * out - ny * s, y + ny * out + nx * s, math.degrees(math.atan2(ny, nx))):
+                    # Nobody is served on the other side of a road.
+                    way = LineString([(x, y), (x + nx * out - ny * s, y + ny * out + nx * s)])
+                    if done < 9 and not any(roads[i].intersection(way).length > 1 for i in driven.query(way, predicate="intersects")) and place(x + nx * out - ny * s, y + ny * out + nx * s, math.degrees(math.atan2(ny, nx))):
                         done += 1
-            if not done:
-                p.pop()
         print(f"tables outside: {count}")
 
     def stops(self):

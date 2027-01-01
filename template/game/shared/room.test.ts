@@ -32,7 +32,7 @@ test("opponents behind a wall are not sent, and strangers have no name", () => {
   const s = sim();
   calm(s);
   const me = s.state.actors.find((a: any) => a.name === "Pat"), foe = s.state.actors.find((a: any) => a.name === "Ras");
-  me.pos = { x: 0, y: 0 };
+  me.pos = { x: 0, y: 0 }; me.yaw = Math.PI / 2; // looks to the west, where the other will be
   foe.pos = { x: 40, y: 0 }; // other side of the wall
   run(room, 0.2);
   assert.equal(last(w, "s").seen.length, 0);
@@ -75,7 +75,7 @@ test("a dropped player keeps the place for a while, then a bot takes over", () =
   room.drop(key, again);
   run(room, 50);
   assert.ok(!sim().state.actors.some((x: any) => x.name === "Ras"));
-  assert.equal(sim().state.actors.length, 10);
+  for (const role of ["patrol", "rascal"]) { const n = sim().state.actors.filter((x: any) => x.role === role).length; assert.ok(n >= 5 && n <= 5 + CONFIG.company.most, `${n} ${role}`); }
 });
 
 test("a celebration freezes the round for everybody, results are reported and a new round starts", () => {
@@ -83,7 +83,7 @@ test("a celebration freezes the round for everybody, results are reported and a 
   room.join(w, hi(key, "Ras", "rascal"));
   calm(sim());
   const a = sim().state.actors.find((x: any) => x.name === "Ras");
-  a.carrying = "small"; a.pos = { ...sim().state.spots[0] };
+  a.carrying = "small"; a.spots = [{ ...a.pos }];
   room.message(key, { t: "hold", on: true });
   run(room, 8.2);
   assert.equal(last(w, "party").view, "full");
@@ -120,8 +120,8 @@ test("dealers, launch spots and players are only placed inside the area", () => 
   const small = gameMap(lines.map((line) => ({ kind: "foot", line })), [], [], [[[-400, -400], [200, -400], [200, 400], [-400, 400]]]);
   for (let i = 0; i < 40; i++) {
     const sim: any = new Sim(small, { centre: { x: 180, y: 0 }, humans: [] });
-    for (let k = 0; k < 10; k++) { sim.state.spots.shift(); sim.state.spots.push(sim.newSpot()); }
-    for (const p of [...sim.state.pickups, ...sim.state.spots, ...sim.state.actors.map((a: any) => a.pos)]) assert.ok(p.x <= 200, `placed at ${p.x}, ${p.y}`);
+    for (let k = 0; k < 10; k++) for (const a of sim.state.actors) if (a.role === "rascal") a.spots.push(sim.newSpot(a.pos, []));
+    for (const p of [...sim.state.pickups, ...sim.state.actors.flatMap((a: any) => a.spots), ...sim.state.actors.map((a: any) => a.pos)]) assert.ok(p.x <= 200, `placed at ${p.x}, ${p.y}`);
   }
 });
 
@@ -145,7 +145,7 @@ test("a chase warns only the two in it, and shows them each other out of sight",
   calm(sim());
   const at = (n: string) => sim().state.actors.find((a: any) => a.name === n);
   at("By").pos = { x: -390, y: -390 };
-  at("Pat").pos = { x: 0, y: 0 }; at("Ras").pos = { x: 5, y: 0 }; at("Ras").carrying = "small";
+  at("Pat").pos = { x: 0, y: 0 }; at("Pat").yaw = -Math.PI / 2; at("Ras").pos = { x: 5, y: 0 }; at("Ras").carrying = "small";
   run(room, 0.3);
   const spotted = (w: any) => w.got.filter((m: any) => m.t === "e" && m.e.type === "spotted").map((m: any) => [m.e.by, m.e.id]);
   assert.deepEqual([spotted(p), spotted(r), spotted(other)], [[["me", "Ras"]], [["Pat", "me"]], []]);
@@ -170,11 +170,11 @@ test("dealers stay a while and then move, launch spots are new for every purchas
   run(room, 160);
   assert.notEqual(JSON.stringify(s.pickups), first);
   me.pos = { ...s.pickups[0] }; me.money = 500;
-  const before = JSON.stringify(s.spots);
+  const before = JSON.stringify(me.spots);
   room.message("rascal-key", { t: "buy", kind: "small" });
   assert.equal(me.carrying, "small");
-  assert.notEqual(JSON.stringify(s.spots), before);
-  assert.ok(s.spots.some((p: any) => Math.hypot(p.x - me.pos.x, p.y - me.pos.y) < CONFIG.spotAway.to));
+  assert.notEqual(JSON.stringify(me.spots), before);
+  assert.ok(me.spots.some((p: any) => Math.hypot(p.x - me.pos.x, p.y - me.pos.y) < CONFIG.spotAway.to));
 });
 
 test("friends gather in a private room until the first of them starts", () => {
@@ -247,7 +247,7 @@ test("fireworks far from everybody do not stop the game", () => {
   room.join(w, hi("patrol-key", "Pat", "patrol"));
   calm(sim());
   const me = sim().state.actors.find((a: any) => a.name === "Pat"), r = sim().state.actors.find((a: any) => a.role === "rascal");
-  me.pos = { x: -390, y: -390 }; r.pos = { x: 390, y: 380 }; r.carrying = "small"; sim().state.spots[0] = { ...r.pos }; r.igniting = 7.9; r.hold = true; r.speed = 0; r.brain.goal = "light";
+  me.pos = { x: -390, y: -390 }; r.pos = { x: 390, y: 380 }; r.carrying = "small"; r.spots = [{ ...r.pos }]; r.igniting = 7.9; r.hold = true; r.speed = 0; r.brain.goal = "light";
   run(room, 0.5);
   assert.equal(last(w, "party").view, "sky");
   const left = sim().state.left; run(room, 1);
@@ -259,7 +259,7 @@ test("a bot that loses sight of a player hesitates and then gives up, although t
   calm(sim);
   sim.state.actors = [me, bot];
   // The wall stands at x = 20, between the two.
-  Object.assign(me, { pos: { x: 25, y: 0 }, carrying: "small", bored: -1e9 });
+  Object.assign(me, { pos: { x: 25, y: 0 }, carrying: "small" });
   Object.assign(bot, { pos: { x: 10, y: 0 }, tracks: ["me"] }); me.tracks = [bot.id];
   Object.assign(bot.brain, { goal: "chase", target: "me", seen: { x: 10, y: 5 }, until: 99, run: true, think: 1e9, path: [[10, 200]] });
   sim.tick(0.05);

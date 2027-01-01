@@ -25,7 +25,12 @@ from shapely.prepared import prep
 import numpy as np
 
 from details import Details
+from pitches import pitches
+from passages import Passages
 import paving
+from agree import Addresses, agree
+from carports import carports, seen
+from measured import measure
 from paint import layouts, lift, paint, palette, styles
 from relief import Heights, relief
 
@@ -72,7 +77,7 @@ def polygons(geom):
     return [p for g in getattr(geom, "geoms", []) for p in polygons(g)]
 
 
-class Builder(Details):
+class Builder(Details, Passages):
     CHUNK, GROUND, CAR = CHUNK, GROUND, CAR
 
     def __init__(self, cfg):
@@ -166,6 +171,8 @@ class Builder(Details):
                     part = part.intersection(cell.intersection(self.area) if edges.intersects(cell) else cell)
                     if kind == "water":  # quays and culverts: what one can walk on is not water
                         part = part.difference(unary_union([dry[i] for i in dry_tree.query(cell, predicate="intersects")]).buffer(.05))
+                    if kind == "grass.rough":  # the register of a city and the national map do not agree to the decimetre
+                        part = part.difference(unary_union([dry[i] for i in dry_tree.query(cell, predicate="intersects")]).buffer(.03))
                     part = set_precision(part.simplify(0.12), 0.05)
                     rings = [[self.flat(r.coords[:-1]) for r in (p.exterior, *p.interiors)] for p in polygons(part)]
                     if rings:
@@ -416,16 +423,19 @@ class Builder(Details):
             for i in tree.query(spot, predicate="intersects"):
                 for k in kinds:
                     uses[i][k] += float(p.get("oppervlakte") or 50) / len(kinds)
-            if {1, 6} & set(kinds):
-                shops.append((spot, "shop" if 1 in kinds else "food"))
+            # Only what is registered as a shop. "Meeting" (6) is a restaurant now and then, but as often child care, a community
+            # centre or a church hall: without a word from OpenStreetMap it gets no front, or a school turns into a restaurant.
+            if 1 in kinds and 4 not in kinds:
+                shops.append((spot, "shop"))
         for i, b in enumerate(every):
             u = uses.get(i)
             b["t"] = 0 if not u or u[0] > sum(u.values()) * .3 else max(u, key=u.get)
             if not u and shapes[i].area > 250:
                 b["t"] = 3  # large and without an address: a hall
             b["p"] = []
-        churches, found = [], []
-        for e in self.load("osm")["elements"] + (self.load("osm_places") or {"elements": []})["elements"]:
+        extra = [{"type": "node", "id": -1 - i, "lon": p["lonlat"][0], "lat": p["lonlat"][1], "tags": p["tags"]} for i, p in enumerate(self.cfg.get("places", []))]
+        churches, found, addresses = [], [], Addresses(self.load("bag_verblijfsobject"), shapes)
+        for e in extra + self.load("osm")["elements"] + (self.load("osm_places") or {"elements": []})["elements"]:
             tags = e.get("tags") or {}
             kind = self.category(tags)
             church = tags.get("building") in ("church", "cathedral", "chapel")  # also when it is only a sight by now
@@ -445,9 +455,11 @@ class Builder(Details):
                 churches.append((spot, 3 if built else 0))
             if not kind:
                 continue
+            spot = addresses.settle(spot, tags, kind, [q for q, *_ in found])
             if self.inside.contains(spot) and not any(spot.distance(q) < 6 and (n == tags.get("name", "") or k == kind) for q, k, n in found):
                 found.append((spot, kind, tags.get("name", "")))
         self.known_places = len(found)
+        print(f"places at their address instead: {len(addresses.moved)}", addresses.moved[:40])
         for spot, homes in churches:
             for i in tree.query(spot.buffer(12), predicate="intersects"):
                 if shapes[i].area > 250 and max(every[i]["v"][2::3]) > 1000 and shapes[i].distance(spot) < 12 and ((uses.get(i) or {}).get(0, 0) <= homes or homes and shapes[i].contains(spot)):
@@ -900,7 +912,10 @@ class Builder(Details):
             # Passages through buildings are walls in the game, so the way ends in front of them.
             solid = [self.solid[i] for i in houses.query(line, predicate="intersects")]
             if solid and line.intersection(unary_union(solid)).length > 2:
-                line = line.difference(unary_union(solid).buffer(.6))
+                # Half a metre from every wall, except in an opening that is there to walk through.
+                block = unary_union(solid).buffer(.6)
+                gaps = [self.pass_ways[i].buffer(.1) for i in self.pass_tree.query(line, predicate="intersects")] if self.pass_ways else []
+                line = line.difference(block.difference(unary_union(gaps)) if gaps else block)
             if kind in ("car", "bus"):
                 # Only where there is a road to drive on: not beyond the edge or where it dives under something.
                 line = line.intersection(self.area)
@@ -1409,11 +1424,14 @@ class Builder(Details):
         count = self.buildings()
         path = self.raw / "heights.npz"
         self.heights = Heights(self.raw) if path.exists() else None
-        self.solid = [g for g in self.footprints.values() if g.area > 0]
+        self.passages()
+        opened = unary_union(self.pass_ways) if self.pass_ways else Point(0, 0)
+        self.solid = [g.difference(opened) if self.pass_ways and len(self.pass_tree.query(g, predicate="intersects")) else g for g in self.footprints.values() if g.area > 0]
         self.street_names = {}
         self.addresses()
         self.fronts()
         self.places()
+        agree(self.chunks, self.origin, self.load("osm")["elements"] + (self.load("osm_places") or {"elements": []})["elements"], self.to_rd.transform)
         shades = self.colours()
         self.props()
         self.fences()
@@ -1429,7 +1447,13 @@ class Builder(Details):
         self.covers()
         self.stoops()
         self.doors()
+        if self.heights:
+            measure(self.chunks, self.raw, self.heights, self.origin)
+            carports(self.chunks, self.origin, self.raw, self.heights, self.key, seen(self.cfg))
+        self.fit_trees()
+        self.yards_seen()
         self.toys()
+        pitches(self.chunks, self.origin, self.load("osm")["elements"] + (self.load("osm_places") or {"elements": []})["elements"], self.to_rd.transform, self.raw, self.key, self.inside.contains)
         self.terraces()
         self.stops()
         print("kept clear:", dict(self.moved))

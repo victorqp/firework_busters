@@ -89,9 +89,29 @@ export class Network {
     return best;
   }
 
+  private stretches?: Map<string, [number, number][]>;
+  /** The stretches of way within `reach` metres of a place, nearest first: both ends, and the point on it that is nearest. */
+  beside(x: number, y: number, reach: number): { a: number; b: number; at: Pt; d: number }[] {
+    if (!this.stretches) {
+      this.stretches = new Map();
+      this.links.forEach((list, a) => list.forEach(({ to: b }) => {
+        if (a > b && this.links[b].some((l) => l.to === a)) return; // both ways are one stretch
+        const [ax, ay] = this.nodes[a], [bx, by] = this.nodes[b], n = Math.ceil(Math.hypot(bx - ax, by - ay) / (CELL / 2)) || 1, seen = new Set<string>();
+        for (let i = 0; i <= n; i++) seen.add(`${Math.floor((ax + ((bx - ax) * i) / n) / CELL)},${Math.floor((ay + ((by - ay) * i) / n) / CELL)}`);
+        for (const k of seen) { const cell = this.stretches!.get(k); if (cell) cell.push([a, b]); else this.stretches!.set(k, [[a, b]]); }
+      }));
+    }
+    const out = new Map<string, { a: number; b: number; at: Pt; d: number }>(), i = Math.floor(x / CELL), j = Math.floor(y / CELL);
+    for (let u = i - 1; u <= i + 1; u++) for (let v = j - 1; v <= j + 1; v++) for (const [a, b] of this.stretches.get(`${u},${v}`) ?? []) {
+      const [ax, ay] = this.nodes[a], [bx, by] = this.nodes[b], dx = bx - ax, dy = by - ay, t = Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / (dx * dx + dy * dy || 1))), at: Pt = [ax + t * dx, ay + t * dy], d = Math.hypot(x - at[0], y - at[1]);
+      if (d <= reach) out.set(`${a},${b}`, { a, b, at, d });
+    }
+    return [...out.values()].sort((p, q) => p.d - q.d);
+  }
+
   /** Shortest route between two nodes. `toll` can make places expensive, to walk around danger. */
-  route(from: number, to: number, toll: (p: Pt) => number = () => 0): Pt[] | null {
-    const cost = new Map([[from, 0]]), came = new Map<number, number>(), done = new Set<number>(), heap: [number, number][] = [[0, from]];
+  route(from: number | [node: number, metres: number][], to: number, toll: (p: Pt) => number = () => 0): Pt[] | null {
+    const cost = new Map<number, number>(), came = new Map<number, number>(), done = new Set<number>(), heap: [number, number][] = [];
     const [tx, ty] = this.nodes[to];
     const push = (v: [number, number]) => { heap.push(v); for (let i = heap.length - 1; i;) { const p = (i - 1) >> 1; if (heap[p][0] <= heap[i][0]) break; [heap[p], heap[i]] = [heap[i], heap[p]]; i = p; } };
     const pop = () => {
@@ -99,6 +119,8 @@ export class Network {
       if (heap.length) { heap[0] = end; for (let i = 0;;) { let c = 2 * i + 1; if (c >= heap.length) break; if (c + 1 < heap.length && heap[c + 1][0] < heap[c][0]) c++; if (heap[i][0] <= heap[c][0]) break; [heap[i], heap[c]] = [heap[c], heap[i]]; i = c; } }
       return top;
     };
+    // With several places to start from, each with the metres to get there, the best of them is taken.
+    for (const [n, c] of typeof from === "number" ? [[from, 0]] : from) if (c < (cost.get(n) ?? Infinity)) { cost.set(n, c); push([c + (typeof from === "number" ? 0 : Math.hypot(this.nodes[n][0] - tx, this.nodes[n][1] - ty)), n]); }
     while (heap.length) {
       const [, at] = pop();
       if (at === to) {

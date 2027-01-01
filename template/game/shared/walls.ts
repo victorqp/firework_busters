@@ -46,11 +46,18 @@ export class Walls {
 
   /** Distance to the nearest wall, looking no further than `reach`. */
   distance(x: number, y: number, reach: number): number {
-    let best = reach;
-    for (let i = Math.floor((x - reach) / CELL); i <= Math.floor((x + reach) / CELL); i++)
-      for (let j = Math.floor((y - reach) / CELL); j <= Math.floor((y + reach) / CELL); j++)
-        for (const s of this.cells.get(key(i, j)) ?? []) best = Math.min(best, Math.hypot(...offset(x, y, this.all, s)));
-    return best;
+    // From the cell of the point outward, ring by ring, until no nearer wall is possible. Asked for many places at a time.
+    const w = this.all, ci = Math.floor(x / CELL), cj = Math.floor(y / CELL), inner = Math.min(x - ci * CELL, (ci + 1) * CELL - x, y - cj * CELL, (cj + 1) * CELL - y);
+    let best = reach * reach;
+    for (let r = 0; r === 0 || (inner + (r - 1) * CELL) ** 2 < best; r++)
+      for (let i = ci - r; i <= ci + r; i++) for (let j = cj - r; j <= cj + r; j += Math.abs(i - ci) === r || r === 0 ? 1 : 2 * r) {
+        const cell = this.cells.get(key(i, j));
+        if (cell) for (const s of cell) {
+          const ax = w[s], ay = w[s + 1], dx = w[s + 2] - ax, dy = w[s + 3] - ay, px = x - ax, py = y - ay, t = Math.max(0, Math.min(1, (px * dx + py * dy) / (dx * dx + dy * dy || 1)));
+          best = Math.min(best, (px - t * dx) ** 2 + (py - t * dy) ** 2);
+        }
+      }
+    return Math.sqrt(best);
   }
 
   /** Push somebody out of the walls. */
