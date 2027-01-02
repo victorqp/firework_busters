@@ -26,12 +26,23 @@ It is New Year's Eve and fireworks are banned. Not everybody got the memo.
 - 🎄 **Proper New Year mood.** Fairy lights, trees in windows, the odd glowing reindeer
 - 🚲 **A bike**, of course. This is the Netherlands. 35 km/h and no helmet
 - 👯 **Up to 30 players** per room, with bots for the empty places
-- 📱 **Phone or computer**, nothing to install, about 2 MB
+- 📱 **Phone or computer**, nothing to install
 - 🕵️ **Fair play.** The server never tells you about an opponent you cannot see, except during a chase
 - 💸 **Free to host** on Cloudflare
 
-![Meerhoven at night and by day, with the Hovenring bridge](docs/meerhoven.png)
-<sub>Drawn from the game's own model by `tools/shot.ts`, No photos.</sub>
+**Meerhoven, Eindhoven**: the Hovenring, and copper-clad houses in Grasrijk
+![Meerhoven: the Hovenring by day, and a patrol officer chasing a rascal past houses with green copper at night](docs/scene-meerhoven.jpg)
+
+**Amsterdam**: the Westerkerk, and the Prinsengracht
+![Amsterdam: the Westerkerk by day, and a chase along the Prinsengracht under fireworks at night](docs/scene-amsterdam.jpg)
+
+**Delft**: the Markt with the town hall, and a canal in the old town
+![Delft: the market square with the town hall by day, and a chase along a canal at night](docs/scene-delft.jpg)
+
+**The Hague**: the Hofvijver with the Binnenhof, and the Grote Kerk
+![The Hague: the Hofvijver pond with the Binnenhof by day, and a chase past the Grote Kerk at night](docs/scene-the-hague.jpg)
+
+<sub>Drawn by the game itself, no photos. To share: a [poster](docs/poster.png) (portrait) and a [wide picture](docs/social-preview.png).</sub>
 
 > 🇳🇱 **Only the Netherlands, for now.** The game is made from Dutch open data: every building in 3D,
 > a street map with single trees, lamps and hedges, and all addresses, free to use for everyone.
@@ -46,12 +57,12 @@ The repository comes with a finished region to play and to learn from.
 |---|---|
 | 📍 Area | Six neighbourhoods, 5 km²: Grasrijk, Zandrijk, Waterrijk, Meerbos, Bosrijk and Meerrijk |
 | 🏠 Buildings | 6,783, of which 4,110 with their real house number |
-| 🎨 Looks | About 3,000 terraced houses with the colours and materials seen in street photos |
-| 🌳 Streets | 11,500 trees, 4,200 street lamps, 6,000 parked cars standing the way the real bays run, 228 corners with street signs |
+| 🎨 Looks | 3,700 buildings with the colours and materials seen in street photos, 1,600 of them with their own doors and windows |
+| 🌳 Streets | 11,400 trees, 4,200 street lamps, 6,100 parked cars standing the way the real bays run, 228 corners with street signs |
 | 🚲 Cycle paths | 274, all of them rideable, including the ramps up to the Hovenring |
 | ⛰️ Ground | Hills, banks and ditches from the national height data, one value per 2 metres |
 | 🪞 Landmarks | The Hovenring, a 3D-printed house and a house of mirrors |
-| 📦 Download | 2.5 MB |
+| 📦 Download | 3.6 MB |
 
 Its settings are in [`regions/meerhoven.json`](regions/meerhoven.json) and the looks of its houses
 in [`regions/meerhoven.looks.json`](regions/meerhoven.looks.json). A second, much simpler example is
@@ -64,11 +75,11 @@ Choose one on the start screen:
 
 | Region | What is special | Settings | Download |
 |---|---|---|---|
-| Meerhoven, Eindhoven | New neighbourhoods with parks and the Hovenring | [`meerhoven.json`](regions/meerhoven.json) | 3.1 MB |
-| Lombok, Utrecht | The simplest example: one address and a radius | [`utrecht-lombok.json`](regions/utrecht-lombok.json) | 0.7 MB |
-| Delft city centre | Canals between brick quays, old gables, two great churches | [`delft.json`](regions/delft.json) | 7.9 MB |
-| Amsterdam city centre | The canal belt, 650 houseboats, 21 landmarks | [`amsterdam.json`](regions/amsterdam.json) | 9.7 MB |
-| The Hague city centre | Squares, palaces, towers and 2,700 named shops and places | [`the-hague.json`](regions/the-hague.json) | 8.5 MB |
+| Meerhoven, Eindhoven | New neighbourhoods with parks and the Hovenring | [`meerhoven.json`](regions/meerhoven.json) | 3.6 MB |
+| Lombok, Utrecht | The simplest example: one address and a radius | [`utrecht-lombok.json`](regions/utrecht-lombok.json) | 0.8 MB |
+| Delft city centre | Canals between brick quays, old gables, two great churches | [`delft.json`](regions/delft.json) | 8.3 MB |
+| Amsterdam city centre | The canal belt, 650 houseboats, 21 landmarks | [`amsterdam.json`](regions/amsterdam.json) | 9.8 MB |
+| The Hague city centre | Squares, palaces, towers and 2,700 named shops and places | [`the-hague.json`](regions/the-hague.json) | 8.8 MB |
 
 ## 🚀 Try it on your own computer
 
