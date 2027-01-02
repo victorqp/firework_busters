@@ -240,18 +240,21 @@ class Details:
             "evenwichttoestel": "beam", "evenwichtsparcours": "beam", "evenwichtsbalk": "beam", "skatetoestel": "skate", "skatebaan": "skate", "glijbaan": "slide", "tafeltennistafel": "tabletennis", "schaaktafel": "tabletennis", "basketbalpaal": "basket", "basketkorf": "basket",
             "doel-basket": "basket", "hobbelelement": "rocker", "hobbeltoestel": "rocker", "veertoestel": "rocker", "veerwip": "rocker", "torsiveerwip": "rocker", "speelhuisje": "playhouse", "speelhuis": "playhouse", "klimhuis-glijbaan": "combo", "boot": "playhouse", "zandspeeltoestel": "playhouse",
             "volleybalinstallatie": "volleynet", "kabelbaan": "cableway", "bokspringpaal": "boulders", "palen": "boulders", "stappaal": "boulders", "zwerfkeien": "boulders", "betonelement": "boulders", "poefs": "boulders", "speelelement": "boulders", "sportcombinatie": "fitness",
-            "sporttoestel": "fitness", "turntoestel": "fitness", "klimnet": "climb", "draadcircus": "climb", "schommelcombinatie": "swing", "hangmat": "swing", "voetbalkooi": "goal"}
+            "sporttoestel": "fitness", "turntoestel": "fitness", "klimnet": "climb", "draadcircus": "climb", "schommelcombinatie": "swing", "hangmat": "swing", "voetbalkooi": "goal", "spreekbuis": "talktube"}
 
     def toys(self):
         """Playgrounds as the city has them in its books: every swing, goal and slide where it stands."""
-        put = []
+        put, known = [], []
         for r in self.load("city_speeltoestellen") + self.load("city_things_speeltoestellen"):
             name = (r.get("element") or r.get("toestelgroep") or "").lower()
-            model = self.TOYS.get(name) or self.TOYS.get(name.split(" ")[0])
+            model = self.TOYS.get((r.get("omschrijving_element") or "").lower()) or self.TOYS.get(name) or self.TOYS.get(name.split(" ")[0])
             at = r.get("geo_point_2d")
-            if not model or not at:
+            if not at:
                 continue
             x, y = self.to_rd.transform(at["lon"], at["lat"])
+            known.append((x, y))  # also what there is no model for: then nothing is made up in its place
+            if not model:
+                continue
             p = Point(x, y)
             if not self.inside.contains(p) or self.misplaced(x, y) or any(math.dist(q, (x, y)) < .5 for q in put):
                 continue
@@ -260,8 +263,8 @@ class Details:
             q = line.interpolate(line.project(p))
             put.append((x, y))
             self.chunks[self.key(x, y)]["props"]["toy"].append([*self.cm(x, y), round(math.degrees(math.atan2(q.y - y, q.x - x))) + (90 if model == "goal" else 0), model])
-        if put:
-            tree, gone = STRtree([Point(q) for q in put]), 0
+        if known:
+            tree, gone = STRtree([Point(q) for q in known]), 0
             for c in self.chunks.values():
                 rows = c["props"].get("play", [])
                 keep = [s for s in rows if not len(tree.query(Point(s[0] / 100 + self.origin[0], s[1] / 100 + self.origin[1]), predicate="dwithin", distance=14))]
@@ -535,9 +538,9 @@ class Details:
                 pts = [((b["o"][0] + b["v"][i]) / 100, (b["o"][1] + b["v"][i + 1]) / 100, b["v"][i + 2] / 100) for i in range(0, len(b["v"]), 3)]
                 walls = {}
                 for k, face in enumerate(b["w"]):
-                    foot = [pts[i] for i in face[0] if pts[i][2] < .6]
-                    if b["e"][k] and len(foot) > 1:
-                        a, z = max(((p, q) for p in foot for q in foot), key=lambda s: math.dist(s[0][:2], s[1][:2]))
+                    stands = self.standing(b, face, pts, .6)
+                    if b["e"][k] and stands:
+                        a, z = stands
                         ring = [pts[i] for i in face[0]]
                         nx = sum((q[1] - r[1]) * (q[2] + r[2]) for q, r in zip(ring, ring[1:] + ring[:1]))
                         ny = sum((q[2] - r[2]) * (q[0] + r[0]) for q, r in zip(ring, ring[1:] + ring[:1]))

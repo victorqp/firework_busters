@@ -186,7 +186,7 @@ function check(id: string) {
   const fronts = chunks.flatMap((c) => c.buildings).flatMap((b) => b.p ?? []), usual = chunks.flatMap((c) => c.buildings).filter((b) => b.t).length;
   say(Array.isArray(world.places) && (world.places[0] < 5 || fronts.length > world.places[0] * 0.4), "shops, restaurants, bars, gyms and the like have their own front", `${fronts.length} fronts for ${world.places?.[0] ?? "?"} known places: ${Object.entries(fronts.reduce((o: any, p) => ({ ...o, [p[4]]: (o[p[4]] ?? 0) + 1 }), {})).map(([k, v]) => `${v} ${k}`).join(", ")}`);
   const things = Object.entries(chunks.reduce((o: Record<string, number>, c) => { for (const [k, v] of Object.entries(c.props) as any) o[k] = (o[k] ?? 0) + v.length; return o; }, {}));
-  const drawn = new Set([...FURNITURE, "tree", "lamp", "bollard", "sign", "corner", "name", "dash", "fence", "wall", "shrub", "park", "canopy", "place", "boat", "gully", "manhole", "hydrant", "grate", "mast", "pass", "gate", "pitch", "carport", "garage", "stoop", "steps", "awning", "platform", "zebra", "stop", "tramsign", "tramstop", "rail", "toy"]), blank = things.filter(([k]) => !drawn.has(k));
+  const drawn = new Set([...FURNITURE, "tree", "lamp", "bollard", "sign", "corner", "name", "dash", "fence", "wall", "shrub", "park", "canopy", "fuel", "net", "place", "boat", "gully", "manhole", "hydrant", "grate", "mast", "pass", "gate", "pitch", "carport", "garage", "stoop", "steps", "awning", "platform", "zebra", "stop", "tramsign", "tramstop", "rail", "toy"]), blank = things.filter(([k]) => !drawn.has(k));
   say(!blank.length && FURNITURE.every((k) => furniture(modelFor(k, 0.5))), "everything in the street has a model", blank.length ? `not drawn: ${blank.map(([k, n]) => `${n} ${k}`).join(", ")}` : things.filter(([k]) => FURNITURE.includes(k)).map(([k, n]) => `${n} ${k}`).join(", "));
   // The register calls child care, community centres and church halls "meeting", just like restaurants.
   const odd = chunks.flatMap((c) => c.buildings).filter((b) => b.t === 4 && (b.p ?? []).some((p: any) => !p[5] && ["food", "bar", "cafe"].includes(p[4])));
@@ -207,6 +207,13 @@ function check(id: string) {
   // -- Whether one can get everywhere, and every house looks like one from the street
   {
     const run = (file: string) => { const r = spawnSync(process.execPath, ["--experimental-transform-types", "--no-warnings", file, id], { encoding: "utf8", maxBuffer: 1e8 }); return r.status === 0 ? JSON.parse(r.stdout) : null; };
+    // Against the sources the map was made from, which are only on the computer where it was made.
+    if (!publishing && existsSync(`data/raw/${id}/bgt_wegdeel.json`)) {
+      const r = spawnSync(process.platform === "win32" ? ".venv/Scripts/python" : ".venv/bin/python", ["template/pipeline/audit.py", `regions/${id}.json`], { encoding: "utf8", maxBuffer: 1e8 }), lines = (r.stdout ?? "").split("\n").filter((l) => /^(ok  |FAIL) /.test(l));
+      for (const l of lines) console.log(l);
+      wrong += lines.filter((l) => l.startsWith("FAIL")).length;
+      if (!lines.length) say(false, "the map can be held against its sources", (r.stderr ?? "").slice(-300));
+    }
     const way = run("tools/reach.ts"), faces = run("tools/fronts.ts");
     if (!way) say(false, "one can walk everywhere", "tools/reach.ts failed"); else {
       few("places that nobody can walk to from the street", way.lost.length, way.nodes, 0.0006, way.lost.map((p: number[]) => `(${p})`));
@@ -215,6 +222,12 @@ function check(id: string) {
     if (!faces) say(false, "houses have a front", "tools/fronts.ts failed"); else {
       few("houses without any door or window on the street side", faces.bare.length, faces.homes, 0.002, faces.bare.map((p: any[]) => `${p[0]} ${p[1]}`));
       few("houses without a door or window on the ground floor", faces.few.length, faces.homes, 0.02, faces.few.map((p: any[]) => `${p[0]} ${p[1]}`));
+      const which = (list: any[][]) => list.map((p) => `${p[0]} ${p[1]}`);
+      few("homes without a door", faces.doorless.length, faces.homes, 0.005, which(faces.doorless));
+      few("homes with a door that is too narrow", faces.narrow.length, faces.homes, 0.004, which(faces.narrow));
+      few("doors and windows over one another", faces.over.length, faces.homes, 0.0005, which(faces.over));
+      few("upper floors without a window", faces.blind.length, faces.homes, 0.015, which(faces.blind));
+      few("doors and windows from a photo that are not drawn", faces.lost.length, faces.homes, 0.003, which(faces.lost));
     }
   }
   // -- Whether it plays well
@@ -277,7 +290,7 @@ function check(id: string) {
   }
 
   // Everybody else in the street, watched by somebody who strolls around.
-  const watched = spawnSync(process.execPath, ["--experimental-transform-types", "--no-warnings", "tools/crowd.ts", id, "12"], { encoding: "utf8", maxBuffer: 1e8 }), crowd = watched.status === 0 ? JSON.parse(watched.stdout) : null;
+  const watched = spawnSync(process.execPath, ["--experimental-transform-types", "--no-warnings", "tools/crowd.ts", id, "20"], { encoding: "utf8", maxBuffer: 1e8 }), crowd = watched.status === 0 ? JSON.parse(watched.stdout) : null;
   if (!crowd) say(false, "the streets can be watched", watched.stderr.slice(0, 300));
   else {
     const all = (what: string, kinds = ["foot", "bike", "car", "bus"]) => kinds.reduce((n, k) => n + (crowd.sum[k]?.[what] ?? 0), 0), at = (what: string, kinds = ["foot", "bike", "car", "bus"]) => kinds.flatMap((k) => crowd.found[`${k} ${what}`] ?? []).filter((_: any, i: number) => i % 40 === 0).map((p: number[]) => `(${p})`);

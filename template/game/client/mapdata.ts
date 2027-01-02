@@ -4,7 +4,9 @@ import type { Plane } from "../shared/relief.ts";
 import { unpackRules, type RulesFile } from "../shared/rulesfile.ts";
 import type { GameMap } from "../shared/sim.ts";
 import { carportFence, type Carport } from "./carports.ts";
+import { footing } from "./footing.ts";
 import { passageWalls } from "./passages.ts";
+import { vaultWalls } from "./vaults.ts";
 import { points, type World } from "./world.ts";
 
 /** Collect from the world file what the rules need: ways, building walls and raised paths. */
@@ -12,10 +14,11 @@ export function toRules(world: World): RulesFile {
   const walls: number[] = [];
   for (const chunk of Object.values(world.chunks)) for (const b of chunk.buildings) for (const [ring] of b.w) {
     if (Math.max(...ring.map((i) => b.v[i * 3 + 2])) <= 80) continue; // no higher than a step
-    const ids = ring.filter((i) => b.v[i * 3 + 2] < 100), low = ids.map((i) => [b.o[0] + b.v[i * 3], b.o[1] + b.v[i * 3 + 1]]), open = (p: number, q: number) => b.k?.some(([r, s]) => (p === r && q === s) || (p === s && q === r));
-    for (let i = 0; i + 1 < low.length; i++) if (!open(ids[i], ids[i + 1])) if (low[i][0] !== low[i + 1][0] || low[i][1] !== low[i + 1][1]) walls.push(...low[i], ...low[i + 1]);
+    const at = (i: number) => [b.o[0] + b.v[i * 3], b.o[1] + b.v[i * 3 + 1]];
+    for (const [p, q] of footing(ring, (i) => b.v[i * 3 + 2] < 100, b.k, Boolean(b.i))) { const s = at(p), e = at(q); if (s[0] !== e[0] || s[1] !== e[1]) walls.push(...s, ...e); }
   }
   for (const l of world.landmarks) if (l.kind === "mirror") l.footprint.forEach(([x, y], i) => { const [bx, by] = l.footprint[(i + 1) % l.footprint.length]; walls.push(...[x, y, bx, by].map((v) => Math.round(v * 100))); });
+  for (const l of world.landmarks) if (l.kind === "vaults" || l.kind === "loose") for (const [[ax, ay], [bx, by]] of vaultWalls(l)) walls.push(...[ax, ay, bx, by].map((v) => Math.round(v * 100)));
   for (const { props } of Object.values(world.chunks)) for (const p of props.pass ?? []) for (const [[ax, ay], [bx, by]] of passageWalls(p)) walls.push(...[ax, ay, bx, by].map((v) => Math.round(v * 100)));
   for (const { props } of Object.values(world.chunks)) for (const p of props.carport ?? []) walls.push(...carportFence(p as unknown as Carport).flat().map((v) => Math.round(v * 100)));
   const barriers: number[] = [], fence = (line: Pt[]) => { for (let i = 0; i + 1 < line.length; i++) barriers.push(...[...line[i], ...line[i + 1]].map((v) => Math.round(v * 100))); }, ring = (flat: number[]) => { const p = points(flat); fence([...p, p[0]]); };

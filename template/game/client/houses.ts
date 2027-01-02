@@ -2,10 +2,14 @@ import * as THREE from "three";
 import { insideRing, type Pt } from "../shared/places.ts";
 import { Mesher, cutLevel, newell, triangulate } from "./mesher.ts";
 import * as decor from "./decor.ts";
+import { footing } from "./footing.ts";
 import { writeNumber } from "./lettering.ts";
 import { rand } from "./textures.ts";
+import { behind, drawFace } from "./faces.ts";
+import { gable, type Gable } from "./gables.ts";
+import { under as covered, type Stand, type Vaults } from "./vaults.ts";
 import { Openings, type Opening } from "./openings.ts";
-import type { Building, Layout, World } from "./world.ts";
+import { points, type Building, type Layout, type World } from "./world.ts";
 import { FRONT_HEIGHT, storefront, type Front, type Kind, type Sign } from "./storefront.ts";
 
 export const MATERIALS = ["brick", "plaster", "shingle", "boards", "timber"] as const;
@@ -36,6 +40,12 @@ const BRICKS = ["#6b4a3e", "#7d5444", "#8f6a55", "#a58a72", "#b9a78f", "#5a4a45"
 const PANES = ["#33424e", "#3f505c", "#4a5862"].map((c) => new THREE.Color(c)), CURTAIN = ["#efece4", "#e4ddd0", "#d9dcdc", "#c9b9a4"].map((c) => new THREE.Color(c)), REVEAL = new THREE.Color("#1b2026"), LEDGE = new THREE.Color("#b9b4a9"), SILL = 0.045, STOREY = 2.9, CLAD = 6.5, ATTIC = new THREE.Color("#4a4b4e");
 const GLOW = ["#ffcf8a", "#ffdfae", "#f5bd74", "#fff0d6"].map((c) => new THREE.Color(c));
 
+/** How far a point is from a piece of line. */
+function toLine([x, y]: Pt, [ax, ay]: Pt, [bx, by]: Pt): number {
+  const l = (bx - ax) ** 2 + (by - ay) ** 2, t = l ? Math.max(0, Math.min(1, ((x - ax) * (bx - ax) + (y - ay) * (by - ay)) / l)) : 0;
+  return Math.hypot(x - ax - t * (bx - ax), y - ay - t * (by - ay));
+}
+
 /** Colour and material near the ground of a house whose looks are known, for the wall around its yard; null when they are not. */
 export function groundFloor(b: Building, world: World): { color: THREE.Color; material: Material } | null {
   const style = world.styles[b.s], own = world.palette[b.c[1]] ?? world.palette[b.c[0]];
@@ -53,6 +63,8 @@ export function* house(b: Building, world: World, parts: HouseParts, night: bool
   let wall = shade(0, BRICKS[Math.floor(rand(b.y * 131 + Math.round(b.o[0] / 15000) * 7 + Math.round(b.o[1] / 15000) * 13) * BRICKS.length)]);
   if (b.y > 1000 && b.y < 1925 && b.c[0] < 0) wall = new THREE.Color(OLD_BRICKS[Math.floor(rand(seed + 21) * OLD_BRICKS.length)]);
   let base = b.c[1] < 0 ? wall : shade(1, ""), material: Material = "brick", baseMaterial: Material = "brick";
+  // Plastered or of sandstone, says the register.
+  if (b.a?.[1] && !world.styles[b.s]) { wall = new THREE.Color(b.a[1] === "stone" ? "#b9ab8f" : b.a[1] === "plaster" ? ["#d8d2c4", "#e4e0d6", "#cfc6b2"][Math.floor(rand(seed + 5) * 3)] : "#4d5a4a"); material = b.a[1] === "wood" ? "boards" : "plaster"; }
   let frame = new THREE.Color("#e6e4de"), door = new THREE.Color(["#4a3a34", "#3a4650", "#7a2f26", "#e2e0da"][Math.floor(rand(seed + 3) * 4)]);
   if (style) {
     wall = new THREE.Color(style.wall);
@@ -76,36 +88,130 @@ export function* house(b: Building, world: World, parts: HouseParts, night: bool
   const use = b.t ?? 0, party = use ? { ...decor.plan(b), level: 0 } : decor.plan(b);
   let shops: Front[] = [], doors: number[] = [];
   const front = b.w[b.d]?.[0].map((i) => v[i]), facing = front ? newell(front) : null;
+  /** The walls of the hollows below the first floor, and the one at the back of it that has the front door when nothing else is known. */
+  let entered = false;
+  const inner = new Set<number>();
+  for (const [flat, cm] of b.i ?? []) {
+    const ring = points(flat);
+    b.w.forEach((face, k) => { if (face[0].length === 4 && face[0].every((i) => { const x = (b.o[0] + b.v[i * 3]) / 100, y = (b.o[1] + b.v[i * 3 + 1]) / 100, z = b.v[i * 3 + 2]; return (z === 0 || z === cm) && ring.some(([ax, ay], j) => toLine([x, y], [ax, ay], ring[(j + 1) % ring.length]) < 0.06); })) inner.add(k); });
+  }
+  const niche = ((): number => {
+    if (!facing || b.t) return -1;
+    const l = Math.hypot(facing.x, facing.z) || 1;
+    let best = -1, wide = 0.95;
+    // At the back of it, or else in its side.
+    const cut = b.w[b.d][0].some((i) => b.i?.some(([, cm]) => b.v[i * 3 + 2] === cm));
+    for (const ahead of cut ? [0.9, -0.4] : [0.9]) if (best < 0) for (const k of inner) if (b.e[k]) {
+      const ring = b.w[k][0].map((i) => v[i]), m = newell(ring), ml = Math.hypot(m.x, m.z) || 1, w = Math.max(...ring.map((p) => Math.hypot(p.x - ring[0].x, p.z - ring[0].z)));
+      if (m.dot(facing) / l / ml > ahead && w > wide) { best = k; wide = w; }
+    }
+    return best;
+  })();
+  const porch = b.l === undefined ? niche : -1;
   /** From where to where the house reaches along its front, over all walls that face the street, some of which stand back. */
   const whole = ((): [number, number, number, THREE.Vector3] | null => {
     if (!front || !facing || b.l === undefined) return null;
     const l = Math.hypot(facing.x, facing.z) || 1, ux = facing.z / l, uz = -facing.x / l, n = new THREE.Vector3(facing.x / l, 0, facing.z / l), deep = front[0].dot(n);
+    // Some houses stand back a long way beside a part that sticks out. As wide as the photo showed it is right.
+    const size = world.layouts?.[b.l]?.width ?? 0, reach = (far: number) => {
     let lo = Infinity, hi = -Infinity;
     b.w.forEach((face, k) => {
       if (!b.e[k]) return;
       const ring = face[0].map((i) => v[i]), m = newell(ring), back = deep - ring[0].dot(n);
-      if (m.dot(n) < 0.95 || back < -2.5 || back > 4) return;
+      if (m.dot(n) < 0.95 || back < -2.5 || back > far) return;
       for (const p of ring) { const a = p.x * ux + p.z * uz; lo = Math.min(lo, a); hi = Math.max(hi, a); }
     });
+    return [lo, hi]; }, near = reach(4), all = near[1] - near[0] < size * 0.75 ? reach(11) : near, [lo, hi] = Math.abs(all[1] - all[0] - size) < Math.abs(near[1] - near[0] - size) ? all : near;
     return hi > lo ? [lo, hi, deep, n] : null;
   })();
+  /** What the photo of this front showed, with a door where it showed none, and on which wall each part of it is. */
+  const seen = ((): { layout: Layout; on: number[] } | null => {
+    const known = b.l !== undefined ? world.layouts?.[b.l] : undefined;
+    if (!known || !whole) return null;
+    const [lo, hi, deep, n] = whole, k = (hi - lo) / known.width, list = known.parts.map((p) => [...p] as Layout["parts"][number]), flatKinds = ["panel", "canopy", "balcony", "landing", "porch", "aside", "recess", "sidedoor"];
+    const walls = b.w.map((face, i) => {
+      const ring = face[0].map((j) => v[j]), m = newell(ring), a = ring.map((p) => p.x * n.z - p.z * n.x);
+      return { i, ring: ring.map((p) => [p.x * n.z - p.z * n.x, p.y] as Pt), ok: b.e[i] === 1 && m.dot(n) > 0.95, from: Math.min(...a), to: Math.max(...a), low: Math.min(...ring.map((p) => p.y)), high: Math.max(...ring.map((p) => p.y)), back: deep - ring[0].dot(n) };
+    }).filter((w) => w.ok && w.back > -4 && w.back < 11 && w.to - w.from > 0.5).sort((p, q) => p.back - q.back);
+    // The surveys know where the entrance stands back. There the door is, also when the photo was read a little beside it.
+    const deep_ = walls.find((w) => w.i === niche), way = list.find((p) => p[0] === "door");
+    if (deep_ && (!way || deep_.to - deep_.from < 2.3) && !list.some((p) => p[0] === "recess")) {
+      const mid = ((deep_.from + deep_.to) / 2 - lo) / k, w = Math.min(way?.[3] ?? 1, (deep_.to - deep_.from - 0.1) / k), off = way ? Math.abs(way[1] + way[3] / 2 - mid) * k : 0;
+      if (!way) list.push(["door", mid - w / 2, 0, w, 2.3, 1]); else if (off < (deep_.to - deep_.from) / 2 + 1.2) { way[1] = mid - w / 2; way[3] = w; }
+    }
+    // Nothing at all of the ground floor was seen: then it gets what such a house usually has, see openings().
+    const hidden = !known.parts.some(([kind, , y]) => y < 1.95 && kind !== "panel" && kind !== "canopy") && walls.some((w) => w.low < 0.8 && w.to - w.from > 3);
+    if (!use && !hidden && !b.m && !list.some((p) => p[0] === "door" || p[0] === "sidedoor")) {
+      // Every home has a door. Where the photo did not show it, it stands where the front has room for it.
+      const busy = list.filter((p) => !flatKinds.includes(p[0]) && p[2] < 2.2).map((p) => [p[1] - 0.15, p[1] + p[3] + 0.15]), free = (x: number) => busy.every(([p, q]) => x + 1 < p || x > q);
+      let best: number | null = null;
+      for (const w of walls) if (best === null && w.low < 1 && w.to - w.from > 1.3) for (let x = (w.from - lo) / k + 0.2; x + 1.2 < (w.to - lo) / k; x += 0.1) if (free(x)) { best = x; break; }
+      // No room: then one of the windows on the ground is the door.
+      if (best === null) { const i = list.findIndex((p) => p[0] === "window" && p[2] < 1.95 && p[3] >= 0.9); if (i >= 0) { const [, x, , w] = list[i]; list.splice(i, 1, ["door", x, 0, 1, 2.3, 1], ...(w > 2 ? [["window", x + 1.1, 0.7, w - 1.1, 1.6, 1] as Layout["parts"][number]] : [])); } }
+      else list.push(["door", best, 0, 1, 2.3, 1]);
+    }
+    // Nobody builds one window over another, or half behind a door: what was read a little too wide gives way.
+    for (const d of list) if (d[0] === "door" && d[3] * k < 0.9) { const more = 0.92 / k - d[3]; d[1] = Math.max(0, d[1] - more / 2); d[3] += more; }
+    const solid = list.filter((p) => !flatKinds.includes(p[0])).sort((p, q) => Number(q[0] === "door") - Number(p[0] === "door") || Number(q[0] === "garage") - Number(p[0] === "garage") || q[3] * q[4] - p[3] * p[4]);
+    for (let i = 0; i < solid.length; i++) for (let j = 0; j < i; j++) {
+      const p = solid[i], q = solid[j], top = q[0] === "door" ? Math.max(2.3, q[2] + q[4]) : q[2] + q[4];
+      if (p[3] <= 0 || q[3] <= 0 || Math.min(p[1] + p[3], q[1] + q[3]) - Math.max(p[1], q[1]) < 0.02 || Math.min(p[2] + p[4], top) - Math.max(p[2], q[2]) < 0.05) continue;
+      const left = q[1] - 0.1 - p[1], right = p[1] + p[3] - (q[1] + q[3] + 0.1), above = p[2] + p[4] - top - 0.1;
+      if (Math.max(left, right) >= 0.3) { if (left >= right) p[3] = left; else { p[1] = q[1] + q[3] + 0.1; p[3] = right; } }
+      else if (above >= 0.3) { p[2] = top + 0.1; p[4] = above; } else p[3] = 0;
+    }
+    for (let i = list.length - 1; i >= 0; i--) if (list[i][3] <= 0) list.splice(i, 1);
+    const on = list.map(([kind, x, y, w, h]) => {
+      const mid = lo + (x + w / 2) * k, up = y + h / 2, tall = walls.filter((q) => up > q.low && up < q.high && (!b.i || mid < q.from || mid > q.to || insideRing([mid, up], q.ring)) && (kind !== "door" || (q.low < 1 && q.to - q.from > 1)));
+      const hit = tall.find((q) => mid >= q.from && mid < q.to && (kind !== "door" || q.to - q.from > 1)) ?? tall.filter((q) => q.to - q.from > Math.min(1, w * 0.8)).sort((p, q) => Math.max(p.from - mid, mid - p.to) - Math.max(q.from - mid, mid - q.to))[0];
+      return hit?.i ?? -1;
+    });
+    return { layout: { width: known.width, parts: list }, on };
+  })();
+  /** Doors and windows so far, so that no other one comes over them, also where a house was surveyed with two walls in one place. */
+  const placed: { nx: number; nz: number; out: number; a: number; y: number; w: number; h: number }[] = [];
+  /** The measured shape of a front that gets the gable the register tells of. */
+  const crown = ((): { kind: Gable; n: THREE.Vector3; from: number; width: number; shoulder: number; peak: number; pointed: boolean; group: number[] } | null => {
+    if (!b.a || !front || !facing || b.m) return null;
+    const l = Math.hypot(facing.x, facing.z) || 1, n = new THREE.Vector3(facing.x / l, 0, facing.z / l), along = (p: THREE.Vector3) => p.x * n.z - p.z * n.x, deep = front[0].dot(n);
+    // The survey often cuts a front in two at the ridge, so all walls in this plane that touch count as one.
+    const group = [b.d], spans = b.w.map((f) => { const r = f[0].map((i) => v[i]), a = r.map(along); return { r, lo: Math.min(...a), hi: Math.max(...a) }; });
+    let from = spans[b.d].lo, to = spans[b.d].hi;
+    for (let more = true; more;) {
+      more = false;
+      spans.forEach(({ r, lo, hi }, i) => { if (group.includes(i) || !b.e[i] || hi - lo < 0.5 || newell(r).dot(n) < 0.95 || Math.abs(deep - r[0].dot(n)) > 0.7 || lo > to + 0.3 || hi < from - 0.3) return; group.push(i); from = Math.min(from, lo); to = Math.max(to, hi); more = true; });
+    }
+    const all = group.flatMap((i) => spans[i].r), width = to - from, peak = Math.max(...all.map((p) => p.y));
+    // The shoulders: how high the wall is at its two sides.
+    const edge = (a: number) => Math.max(...all.filter((p) => Math.abs(along(p) - a) < 0.35).map((p) => p.y)), shoulder = Math.min(edge(from), edge(to));
+    return width > 2.4 && width < 14 && shoulder > 3.5 ? { kind: b.a[0], n, from, width, shoulder, peak, pointed: peak - shoulder > 0.9, group } : null;
+  })();
+  const hall = world.landmarks.find((l): l is Vaults | Stand => (l.kind === "vaults" || l.kind === "stand") && l.building === b.id);
   /** A round front was surveyed as a row of narrow walls, each a little further round. */
   const bow = Boolean(front && facing && !b.t && b.l === undefined && !(b.y > 1000 && b.y < 1925) && Math.max(...front.map((p) => Math.hypot(p.x - front[0].x, p.z - front[0].z))) < 2.2);
-  for (const [k, face] of b.w.entries()) {
+  // The wall with the door first, then the front: what comes later gives way.
+  const entry = porch >= 0 ? porch : seen ? seen.on[seen.layout.parts.findIndex((p) => p[0] === "door")] ?? -1 : -1, rank = (k: number) => (k === entry ? 0 : k === b.d ? 1 : 2);
+  for (const [k, face] of [...b.w.entries()].sort((p, q) => rank(p[0]) - rank(q[0]) || p[0] - q[0])) {
     if (k) yield; // a tower has hundreds of walls
     const rings = face.map((r) => r.map((i) => v[i])), n = newell(rings[0]), len = Math.hypot(n.x, n.z) || 1;
     const ux = n.z / len, uz = -n.x / len, along = (p: THREE.Vector3) => p.x * ux + p.z * uz;
     const low = Math.min(...rings[0].map((p) => p.y)), high = Math.max(...rings[0].map((p) => p.y));
     if (low < 1.5) {
       // Whatever is no higher than a step does not stop anybody.
-      const ends = high > 0.8 ? face[0].filter((i) => v[i].y < 1.5) : [];
       // Nor does an opening with a way through it, see passages.ts.
-      for (let i = 0; i + 1 < ends.length; i++) if (!b.k?.some(([p, q]) => (p === ends[i] && q === ends[i + 1]) || (q === ends[i] && p === ends[i + 1]))) block(v[ends[i]], v[ends[i + 1]]);
+      if (high > 0.8) for (const [p, q] of footing(face[0], (i) => v[i].y < 1.5, b.k, Boolean(b.i))) block(v[p], v[q]);
     }
+    // Under a roof of vaults only the lower part is seen; the vaults are drawn by themselves.
+    if (hall && rings[0].every((p) => covered(hall, p.x, -p.z)) && !plain) { const cut = hall.kind === "stand" ? hall.base : 4.5, c = low < cut ? cutLevel(rings[0], cut, true) : []; if (c.length > 2) triangulate([c], n, (p, q, r) => parts.walls.plaster.tri(p, q, r, n, (w) => [along(w) / 2, w.y / 2], wall)); continue; }
     const uv = (p: THREE.Vector3): [number, number] => [along(p) / 2, p.y / 2];
     if (plain) { triangulate(rings, n, (p, q, r) => plain.tri(p, q, r, n, (w) => [w.x + w.z, w.y / 1.6])); continue; }
     const emit = (part: THREE.Vector3[][], c: THREE.Color, m: Material) => triangulate(part, n, (p, q, r) => parts.walls[m].tri(p, q, r, n, uv, c));
-    if (rings.length === 1 && (base !== wall || baseMaterial !== material) && low < 1 && high > STOREY + 0.5) {
+    if (crown && crown.group.includes(k) && crown.pointed && crown.kind !== "point" && rings.length === 1) {
+      // The gable itself is drawn in gables.ts; beside it one sees the roof, a little further back.
+      const upper = cutLevel(rings[0], crown.shoulder, false), lower = cutLevel(rings[0], crown.shoulder, true);
+      if (lower.length > 2) emit([lower], wall, material);
+      if (upper.length > 2) triangulate([upper.map((p) => p.clone().addScaledVector(n, -0.25 / len))], n, (p, q, r) => parts.roofs.tri(p, q, r, n, uv, shade(2, "#4a4441")));
+    } else if (rings.length === 1 && (base !== wall || baseMaterial !== material) && low < 1 && high > STOREY + 0.5) {
       emit([cutLevel(rings[0], STOREY - 0.1, true)], base, baseMaterial);
       const upper = cutLevel(rings[0], STOREY - 0.1, false);
       if (material === "shingle" && high > CLAD + 0.6) {
@@ -114,29 +220,68 @@ export function* house(b: Building, world: World, parts: HouseParts, night: bool
         emit([cutLevel(upper, CLAD, false)], ATTIC, "boards");
       } else emit([upper], wall, material);
     } else emit(rings, high <= STOREY + 0.5 ? base : wall, high <= STOREY + 0.5 ? baseMaterial : material);
-    const places = (b.p ?? []).filter((p) => p[0] === k);
+    const ends = rings[0].filter((p) => p.y < low + 0.3), span = ends.length > 1 ? ends : rings[0];
+    if (b.m && Math.abs(n.y) < 0.2) { let p = span[0], q = span[0]; for (const e of span) { if (along(e) < along(p)) p = e; if (along(e) > along(q)) q = e; } if (behind(b.m, [p.x, -p.z], [q.x, -q.z], [n.x / len, -n.z / len])) continue; }
+    const cap = crown && crown.pointed && crown.kind !== "point" && crown.group.includes(k) ? crown.shoulder : Infinity;
+    // Where walls were measured one by one, the shops are on those.
+    const places = b.m?.length ? [] : (b.p ?? []).filter((p) => p[0] === k);
     if (places.length) {
       const o = rings[0][0], oa = along(o), at = (a: number, y: number, out: number) => new THREE.Vector3(o.x + (a - oa) * ux + n.x * out, y, o.z + (a - oa) * uz + n.z * out);
       shops = places.map(([, x, y, w, kind, name]): Front => ({ from: (x / 100) * ux - (y / 100) * uz - w / 200, width: w / 100, kind: kind as Kind, name }));
       shops.forEach((f, i) => storefront(parts, at, n, Math.max(0, low), high, f, seed + k * 31 + i * 7, night));
     } else shops = [];
     doors = (b.h ?? []).filter((h) => h[0] === k).map(([, x, y]) => (x / 100) * ux - (y / 100) * uz);
-    if (b.e[k] && top > 3.6 && Math.abs(n.y) < 0.2) openings(rings[0], n, along, ux, uz, low, high, k === b.d || (whole && n.dot(whole[3]) > 0.95 && Math.abs(whole[2] - rings[0][0].dot(whole[3]) - 0.75) < 3.25) ? "front" : (facing && Math.abs(facing.dot(n)) > 0.7) || (top > 15 && use === 0) ? "back" : "side", seed + k * 17);
+    if (b.e[k] && top > 3.6 && Math.abs(n.y) < 0.2) openings(cap < high ? cutLevel(rings[0], cap, true) : rings[0], n, along, ux, uz, low, Math.min(cap, high), k, k === b.d || k === porch || (whole && n.dot(whole[3]) > 0.95 && Math.abs(whole[2] - rings[0][0].dot(whole[3]) - 0.75) < 3.25) || seen?.on.includes(k) ? "front" : (facing && Math.abs(facing.dot(n)) > 0.7) || (top > 15 && use === 0) ? "back" : "side", seed + k * 17);
   }
+  if (crown && !plain) {
+    const { kind, n, from, width, shoulder, peak, pointed } = crown, o = front![0], oa = o.x * n.z - o.z * n.x;
+    gable(kind, parts, (a, y, out) => new THREE.Vector3(o.x + (a - oa) * n.z + n.x * out, y, o.z - (a - oa) * n.x + n.z * out), n, from, width, pointed || kind === "cornice" || kind === "raised" ? shoulder : shoulder - 0.9, pointed ? peak : Math.max(top, shoulder + 1.6), wall, material, night, seed, (a, y, w, h) => {
+      const out = o.x * n.x + o.z * n.z;
+      for (let again = 0; again < 3; again++) for (const p of placed) if (p.nx * n.x + p.nz * n.z > 0.95 && Math.abs(p.out - out) < 0.3 && p.a < a + w + 0.05 && p.a + p.w > a - 0.05 && p.y < y + h && p.y + p.h > y - 0.05) y = p.y + p.h + 0.2;
+      return y;
+    });
+  }
+  if (b.m && !plain) for (const f of b.m) { drawFace(f, parts, night, 0, frame, wall); yield; }
   if (!plain && top > 3) yield* trims();
   const flat = shade(3, "#77777a"), tile = shade(2, rand(seed + 1) > 0.25 ? "#3f3f43" : "#8a4a38");
   for (const face of b.r) {
     const rings = face.map((r) => r.map((i) => v[i])), n = newell(rings[0]);
+    if (hall && rings[0].every((p) => covered(hall, p.x, -p.z, 1.6))) continue;
     // Tiles run along the slope; a flat roof is felt or gravel and has none.
     const side = new THREE.Vector3(n.z, 0, -n.x).normalize(), steep = Math.max(0.2, Math.hypot(n.x, n.z));
     if (n.y > 0.97) triangulate(rings, n, (p, q, r) => parts.walls.plaster.tri(p, q, r, n, (w) => [w.x / 2, w.z / 2], flat));
     else triangulate(rings, n, (p, q, r) => parts.roofs.tri(p, q, r, n, (w) => [w.dot(side) / 2, w.y / steep / 2], tile));
   }
 
+  // Nobody climbs in through the window: where the front had no room for a door, it is in the next wall one comes to.
+  if (!entered && !plain && b.q >= 0 && !use && !b.m?.length && !b.p?.length && top > 3.6 && facing) {
+    const fl = Math.hypot(facing.x, facing.z) || 1;
+    const walls = [...b.w.entries()].flatMap(([k, face]) => {
+      const ring = face[0].map((i) => v[i]), m = newell(ring), l = Math.hypot(m.x, m.z) || 1, lo = Math.min(...ring.map((p) => p.y)), hi = Math.max(...ring.map((p) => p.y)), w = Math.max(...ring.map((p) => Math.hypot(p.x - ring[0].x, p.z - ring[0].z)));
+      // A photo showed that it is not in the front.
+      if (b.l !== undefined && world.layouts?.[b.l]?.parts.some((p) => p[0] === "sidedoor") && m.dot(facing) / l / fl > 0.9) return [];
+      return b.e[k] && Math.abs(m.y) < 0.2 && lo < 0.5 && hi - lo > 2.4 && w > 1.4 ? [{ k, ring, m, l, lo, hi, far: 1 - m.dot(facing) / l / fl - Math.min(w, 5) * 0.02 }] : [];
+    }).sort((p, q) => p.far - q.far);
+    for (const { k, ring, m, l, lo, hi } of walls) { if (entered) break; const ux = m.z / l, uz = -m.x / l; openings(ring, m, (p) => p.x * ux + p.z * uz, ux, uz, lo, hi, k, "door", seed + k); }
+  }
+
+  // Ceiling, floor and posts of the hollows.
+  for (const [flat, cm, posts, columns = []] of b.i ?? []) {
+    const ring = points(flat), high = cm / 100, up = new THREE.Vector3(0, 1, 0), level = (y: number) => [ring.map(([x, z]) => new THREE.Vector3(x, y, -z))];
+    if (plain) continue;
+    triangulate(level(high), up, (p, q, r) => parts.walls.plaster.tri(p, r, q, up.clone().negate(), (w) => [w.x / 2, w.z / 2], new THREE.Color("#8c8780")));
+    triangulate(level(0.035), up, (p, q, r) => parts.path.tri(p, q, r, up, (w) => [w.x, w.z]));
+    const all = [...posts, ...columns];
+    for (let i = 0; i < all.length; i += 2) {
+      const x = all[i] / 100, z = -all[i + 1] / 100, r = i < posts.length ? 0.06 : 0.17, c = style ? frame.clone().multiplyScalar(0.8) : new THREE.Color("#6d6a66");
+      for (const [nx, nz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) parts.frames.quad([0, 1, 2, 3].map((j) => new THREE.Vector3(x + nx * r + (j === 1 || j === 2 ? 1 : -1) * nz * r, j > 1 ? high : 0, z + nz * r - (j === 1 || j === 2 ? 1 : -1) * nx * r)) as [THREE.Vector3, THREE.Vector3, THREE.Vector3, THREE.Vector3], new THREE.Vector3(nx, 0, nz), c);
+    }
+  }
+
   if (front && facing && b.g > 0) {
     const l = Math.hypot(facing.x, facing.z) || 1;
     doors = (b.h ?? []).filter((h) => h[0] === b.d).map(([, x, y]) => (x / 100) * (facing.z / l) + (y / 100) * (facing.x / l));
-    const known = b.l !== undefined ? world.layouts?.[b.l] : undefined, way = known?.parts.find((p) => p[0] === "door");
+    const known = seen?.layout, way = known?.parts.find((p) => p[0] === "door");
     if (known && way) { const [lo, hi] = whole!; doors = [lo + (way[1] + way[3] / 2) * ((hi - lo) / known.width)]; }
     garden(front, facing);
   }
@@ -146,7 +291,7 @@ export function* house(b: Building, world: World, parts: HouseParts, night: bool
   function* trims(): Generator<void> {
     const zinc = new THREE.Color("#8b9093"), light = new THREE.Color("#dedbd3"), pale = rand(seed + 31) < 0.55;
     for (const [k, face] of b.w.entries()) {
-      if (!b.e[k]) continue;
+      if (!b.e[k] || inner.has(k)) continue;
       yield;
       const ring = face[0].map((i) => v[i]), n = newell(ring), high = Math.max(...ring.map((p) => p.y)), low = Math.min(...ring.map((p) => p.y));
       if (Math.abs(n.y) > 0.2 || high - low < 2.4) continue;
@@ -224,24 +369,52 @@ export function* house(b: Building, world: World, parts: HouseParts, night: bool
     }
   }
 
-  function openings(ring: THREE.Vector3[], n: THREE.Vector3, along: (p: THREE.Vector3) => number, ux: number, uz: number, low: number, high: number, side: "front" | "back" | "side", s: number) {
+  function openings(ring: THREE.Vector3[], n: THREE.Vector3, along: (p: THREE.Vector3) => number, ux: number, uz: number, low: number, high: number, nr: number, side: "front" | "back" | "side" | "door", s: number) {
     const flatRing = ring.map((p) => [along(p), p.y] as Pt), from = Math.min(...flatRing.map((p) => p[0])), width = Math.max(...flatRing.map((p) => p[0])) - from;
     const ahead = Boolean(facing && facing.dot(n) > 0.94 * Math.hypot(facing.x, facing.z));
     const round = bow && side !== "back" && facing && facing.dot(n) > 0.3 * Math.hypot(facing.x, facing.z) && width > 0.8 && width < 2.3 && high - low > 2;
-    if (!round && (width < (ahead && aged ? 1.1 : 1.6) || high - low < 2.2)) return;
+    const mine = side === "front" && Boolean(seen?.on.includes(nr));
+    if (!round && !mine && side !== "door" && (width < (ahead && aged ? 1.1 : 1.6) || high - low < 2.2)) return;
     // A fin, or the side of a stack of balconies; but the front of a tall old house is often made of narrow parts.
-    if (top > 15 && width < 3.7 && !aged && !(facing && Math.abs(facing.dot(n)) > 0.94 * Math.hypot(facing.x, facing.z))) return;
+    if (!mine && side !== "door" && top > 15 && width < 3.7 && !aged && !(facing && Math.abs(facing.dot(n)) > 0.94 * Math.hypot(facing.x, facing.z))) return;
     const o = ring[0], oa = along(o);
     const at = (a: number, y: number, out: number) => new THREE.Vector3(o.x + (a - oa) * ux + n.x * out, y, o.z + (a - oa) * uz + n.z * out);
     // Where a way goes through the building there is nothing to put a window or a door in.
     const gaps = (b.k ?? []).map(([p, q]) => [v[p], v[q]]).filter((e) => e.every((p) => Math.abs((p.x - o.x) * n.x + (p.z - o.z) * n.z) < 0.1) && e.every((p) => along(p) > from - 0.1 && along(p) < from + width + 0.1)).map(([p, q]) => [Math.min(along(p), along(q)), Math.max(along(p), along(q))]);
-    const open = (a: number, y: number, w: number) => y < 2.5 && gaps.some(([p, q]) => a + w > p - 0.05 && a < q + 0.05);
+    // Nor below a storey that sticks out.
+    if (b.i && low < 0.5 && !inner.has(nr)) {
+      const cuts = flatRing.flatMap(([a, y], i) => { const [c, z] = flatRing[(i + 1) % flatRing.length]; return (y > 1) !== (z > 1) ? [a + ((1 - y) / (z - y)) * (c - a)] : []; }).sort((p, q) => p - q);
+      let at = from;
+      for (let i = 0; i + 1 < cuts.length; i += 2) { if (cuts[i] - at > 0.3) gaps.push([at, cuts[i]]); at = cuts[i + 1]; }
+      if (from + width - at > 0.3) gaps.push([at, from + width]);
+    }
+    const ux0 = -uz, uz0 = ux, open = (a: number, y: number, w: number) => y < 2.5 && gaps.some(([p, q]) => a + w > p - 0.05 && a < q + 0.05);
     const rect = (m: Mesher, a: number, y: number, w: number, h: number, out: number, c: THREE.Color) => open(a, y, w) ? undefined : m.quad([at(a, y, out), at(a + w, y, out), at(a + w, y + h, out), at(a, y + h, out)], n, c);
     const hole = (a: number, y: number, w: number, h: number, o: Opening, f: THREE.Color, c: THREE.Color, z = 0.006) => open(a, y, w) ? undefined :
       parts.openings.add([at(a, y, z), at(a + w, y, z), at(a + w, y + h, z), at(a, y + h, z)], n, w, h, o, f, c, low < 1 && y < STOREY - 0.3 ? base : wall);
+    /** What is left of a place for a door or a window beside those that are there already; null when that is too little. */
+    const room = (a: number, y: number, w: number, h: number, door = false): [number, number] | null => {
+      const nx = n.x / (Math.hypot(n.x, n.z) || 1), nz = n.z / (Math.hypot(n.x, n.z) || 1), out = o.x * nx + o.z * nz;
+      for (const p of placed) {
+        if (p.nx * nx + p.nz * nz < 0.95 || Math.abs(p.out - out) > 0.3 || Math.min(y + h, p.y + p.h) - Math.max(y, p.y) < 0.06 || Math.min(a + w, p.a + p.w) - Math.max(a, p.a) < 0.01) continue;
+        const left = p.a - 0.08 - a, right = a + w - (p.a + p.w + 0.08);
+        if (Math.max(left, right) < (door ? 0.8 : 0.32)) return null;
+        if (left >= right) w = left; else { a = p.a + p.w + 0.08; w = right; }
+      }
+      placed.push({ nx, nz, out, a, y, w, h });
+      return [a, w];
+    };
     const pane = (a: number, y: number, w: number, h: number, split: number, key: number, rows = 1) => {
       // Every corner has to lie on the wall, also below a sloping roof.
-      if (![[a - 0.15, y - 0.1], [a + w + 0.15, y - 0.1], [a + w + 0.15, y + h + 0.2], [a - 0.15, y + h + 0.2]].every((c) => insideRing(c as Pt, flatRing))) return false;
+      const lies = (x: number, q: number, t: number) => [[x - 0.15, y - 0.1], [x + q + 0.15, y - 0.1], [x + q + 0.15, y + t + 0.2], [x - 0.15, y + t + 0.2]].every((c) => insideRing(c as Pt, flatRing));
+      if (!lies(a, w, h)) {
+        // There it is smaller, or moves to where the wall is higher.
+        if (y < 2.5 || side === "side" || crown) return false;
+        let found = false;
+        for (const [q, t] of [[w, h], [w, h * 0.75], [w * 0.7, h * 0.7], [Math.min(w, 0.7), Math.min(h, 0.8)]]) { for (const d of [0, 0.4, -0.4, 0.8, -0.8, 1.2, -1.2, 1.6, -1.6]) if (!found && t >= 0.7 && lies(a + (w - q) / 2 + d, q, t)) { a += (w - q) / 2 + d; w = q; h = t; found = true; } if (found) break; }
+        if (!found) return false;
+      }
+      const fits = room(a, y, w, h); if (!fits) return false; [a, w] = fits;
       const on = night && rand(key * 7 + 1) < 0.42, luck = rand(key * 3 + 8), cloth = w > 0.6 && h > 1 && !on ? (luck < 0.2 ? 1 : luck < 0.32 ? 2 : 0) : 0;
       hole(a, y, w, h, { across: split, rows, lit: on, cloth, seed: key }, rows > 1 ? new THREE.Color("#efece2") : frame, on ? GLOW[Math.floor(rand(key + 2) * GLOW.length)] : PANES[Math.floor(rand(key + 6) * PANES.length)]);
       // The sill sticks out of the wall, with a shadow below it, or at night with some of the light from inside on it.
@@ -256,7 +429,7 @@ export function* house(b: Building, world: World, parts: HouseParts, night: bool
       if (material === "brick" && split < 3) parts.walls.brick.quad([at(a - 0.1, y + h, 0.008), at(a + w + 0.1, y + h, 0.008), at(a + w + 0.1, y + h + 0.21, 0.008), at(a - 0.1, y + h + 0.21, 0.008)], n, wall.clone().multiplyScalar(0.8), (p) => [p.y / 2, along(p) / 2]);
       return true;
     };
-    const doorway = (a: number, y: number, w: number, h: number, f: THREE.Color, c: THREE.Color, key: number, z = 0.006) => hole(a, y, w, h, { door: true, lit: night && rand(key * 5 + 3) < 0.55, seed: Math.floor(rand(key) * 97) }, f, c, z);
+    const doorway = (a: number, y: number, w: number, h: number, f: THREE.Color, c: THREE.Color, key: number, z = 0.006) => (z < 0.01 && !room(a, y, w, h, true)) || open(a, y, w) ? undefined : (entered = true, hole(a, y, w, h, { door: true, lit: night && rand(key * 5 + 3) < 0.55, seed: Math.floor(rand(key) * 97) }, f, c, z));
     /** Metal bars in front of a tall window. */
     const railing = (a: number, y: number, w: number, h: number, out: number) => {
       const dark = new THREE.Color("#2b2f33");
@@ -278,19 +451,26 @@ export function* house(b: Building, world: World, parts: HouseParts, night: bool
       // Measured over the whole house; this wall gets what lies on it. Its neighbour may stand back or stick out.
       // Two walls never stand exactly parallel, and far from the middle of the map a hair's breadth of a turn is metres. So measure from this wall itself.
       const axis = whole?.[3], here = axis ? Math.min(...ring.map((p) => p.x * axis.z - p.z * axis.x)) : from, [lo, hi] = whole ? [whole[0] - here + from, whole[1] - here + from] : [from, from + width], FRONT = 0.018, k = (hi - lo) / l.width, glow = (i: number) => night && rand(s + i * 7) < 0.45, pick = (i: number) => (glow(i) ? GLOW[i % GLOW.length] : PANES[i % PANES.length]);
-      l.parts.forEach(([kind, x0, y, w0, h0, more], i) => {
-        const left = lo + x0 * k, right = left + w0 * k, mid = (left + right) / 2, wide = kind === "panel";
+      // Doors first: a window gives way to a door.
+      const first = (k: string) => (k === "door" ? 0 : k === "garage" ? 1 : 2);
+      l.parts.map((p, i) => [p, i] as const).sort(([p, i], [q, j]) => first(p[0]) - first(q[0]) || i - j).forEach(([[kind, x0, y, w0, h0, more], i]) => {
+        if (kind === "aside" || kind === "recess" || kind === "sidedoor") return;
+        const left = lo + x0 * k, right = left + w0 * k, mid = (left + right) / 2, wide = kind === "panel" && !(b.i && y < 2 && seen && !fit);
         // A panel of colour may run over several walls; a window or a door is in the wall where its middle is.
-        if (wide ? right < from || left > from + width : mid < from || mid >= from + width || y + h0 / 2 < low || y + h0 / 2 > high) return;
-        const a = Math.max(from + 0.02, left), w = Math.min(right, from + width - 0.02) - a, h = Math.min(h0, high - 0.06 - y);
+        if (wide ? right < from || left > from + width : seen && !fit ? seen.on[i] !== nr : mid < from || mid >= from + width || y + h0 / 2 < low || y + h0 / 2 > high) return;
+        // It moves along a little where the wall ends, and is only made smaller where the wall is narrower than it is.
+        const full = Math.min(right - left, width - 0.04); let a = wide ? Math.max(from + 0.02, left) : Math.max(from + 0.02, Math.min(from + width - 0.02 - full, left)), w = wide ? Math.min(right, from + width - 0.02) - a : full, h = Math.min(h0, high - 0.06 - y);
         if (w < 0.08 || h < 0.1) return;
         // What was not measured has to stay clear of a sloping roof.
         if (fit && ![[a - 0.15, y + h + 0.25], [a + w + 0.15, y + h + 0.25]].every((c) => insideRing(c as Pt, flatRing))) return;
+        // A window ends where the wall does.
+        if (b.i && y < 2.3) for (const [p, q] of gaps) if (a < q + 0.05 && a + w > p - 0.05) { const l = p - 0.1 - a, r = a + w - q - 0.1; if (Math.max(l, r) < (kind === "door" ? 0.85 : 0.3)) return; if (l >= r) w = l; else { a = q + 0.1; w = r; } }
+        if (["window", "frenchwindow", "box", "slit", "door", "garage", "shutter"].includes(kind)) { const fits = room(a, y, w, kind === "door" ? Math.max(2.25, h) : h, kind === "door"); if (!fits) return; [a, w] = fits; }
         drawn++;
         if (kind === "panel") parts.walls.plaster.quad([at(a, y, 0.01), at(a + w, y, 0.01), at(a + w, y + h, 0.01), at(a, y + h, 0.01)], n, new THREE.Color(String(more)), (p) => [along(p) / 2, p.y / 2]);
         else if (kind === "slit") hole(a, y, w, h, { across: 1, lit: false, seed: i }, frame, PANES[0], FRONT);
         else if (kind === "shutter") { rect(parts.frames, a, y, w, h, 0.05, new THREE.Color("#4d545b")); for (let q = 0; q < h; q += 0.09) rect(parts.frames, a, y + q, w, 0.012, 0.055, new THREE.Color("#343a40")); }
-        else if (kind === "balcony") railing(a, y, w, h, y < 2 ? 0.9 : 0.3);
+        else if (kind === "balcony") railing(a, y, w, h, Number(more) > 1 ? Number(more) / 100 : y < 2 ? 0.9 : 0.3);
         else if (kind === "garage") {
           // Leaves of steel, a little back in the wall.
           const tone = new THREE.Color(["#75797c", "#8a8c8b", "#5c4a42", "#4c5357"][Math.floor(rand(seed + 77) * 4)]);
@@ -332,21 +512,46 @@ export function* house(b: Building, world: World, parts: HouseParts, night: bool
       });
       return drawn;
     }
+    if (side === "door") {
+      const taken = (a: number) => open(a - 0.1, low, 1.2) || placed.some((p) => p.nx * ux0 + p.nz * uz0 > 0.95 && Math.abs(p.out - (o.x * ux0 + o.z * uz0)) < 0.3 && p.y < 2.3 && p.a < a + 1.1 && p.a + p.w > a - 0.1);
+      for (let a = from + 0.15; a + 1.1 < from + width; a += 0.2) if (!taken(a)) {
+        doorway(a, low, 1, Math.min(2.3, high - 0.1), frame, door, s + 4); decor.door(parts.decor, party, at, a, low, 1, n);
+        if (b.n) writeNumber(parts.numbers, b.n, a + 0.5, Math.min(high - 0.15, 2.5), n, (p, q) => at(p, q, 0.03));
+        return;
+      }
+      return;
+    }
+    // The door is at the back of the hollow.
+    if (nr === porch) {
+      const w = Math.min(1, width - 0.1), a = from + (width - w) / 2;
+      doorway(a, low, w, Math.min(2.3, high - 0.1), frame, door, s + 4);
+      decor.door(parts.decor, party, at, a, low, w, n);
+      if (b.n) writeNumber(parts.numbers, b.n, width > w + 1 ? a + w + 0.32 : a + w / 2, width > w + 1 ? 1.62 : Math.min(high - 0.2, 2.42), n, (p, q) => at(p, q, 0.03));
+      return;
+    }
+    if (inner.has(nr) && side !== "front") {
+      // Photos show windows in the side of the part that stays in front.
+      const part = seen?.layout.parts.find((p) => p[0] === "aside"), across = facing && Math.abs(facing.dot(n)) < 0.4 * Math.hypot(facing.x, facing.z) * Math.hypot(n.x, n.z);
+      if (part && across && width > 1.4) hole(from + 0.12, part[2], width - 0.24, Math.min(part[4], high - 0.1 - part[2]), { across: Number(part[5] ?? 3), lit: false, seed: s }, frame, PANES[0], 0.018);
+      return;
+    }
     if (round) return facet(ring[0] === front?.[0] && ring[1] === front?.[1]);
     // Behind a shop front there are no living room windows.
     const taken = (a: number, y: number, w: number) => y < FRONT_HEIGHT && shops.some((f) => a + w > f.from - 0.2 && a < f.from + f.width + 0.2);
-    const known = b.l !== undefined && side === "front" ? world.layouts?.[b.l] : undefined;
+    const known = side === "front" ? seen?.layout : undefined;
     // A photo seldom shows all of a long building; walls it does not reach get the windows such a building usually has.
     // Behind a hedge the photo did not show the ground floor: there it gets the door and window that such a house has.
-    const unseen = known && !shops.length && low < 0.8 && width > 3 && !use && !known.parts.some(([kind, , y]) => y < 1.3 && kind !== "panel" && kind !== "canopy");
-    if (known && !shops.length && (arranged(known) || known.width < 30) && !unseen) return;
+    const unseen = known && !shops.length && low < 0.8 && width > 3 && !use && !known.parts.some(([kind, , y]) => y < 1.95 && kind !== "panel" && kind !== "canopy");
+    // Nor does a house have no windows upstairs: trees or the edge of the photo were in the way.
+    const blank = known && !shops.length && !use && high > 5.6 && width > 2 && !known.parts.some(([kind, , y, , h]) => y + h > 3.5 && kind !== "panel" && kind !== "canopy");
+    if (known && !shops.length && (arranged(known) || known.width < 30) && !unseen && !blank) return;
     // Only the front has the door and its number, not the walls of the garden side or the garage.
     if (front && side === "front" && b.l === undefined && villa()) return;
     if (use === 9) return church();
     if (use && use !== 8 && !(aged && use !== 3)) return works();
     if (aged) return sashes();
-    const first = low < 1 ? 0 : Math.ceil((low - 0.4) / STOREY), floors = Math.floor((high + 0.35) / STOREY);
-    for (let f = first; f < (unseen ? 1 : Math.max(first + 1, floors)); f++) {
+    const first = low < 1 ? 0 : Math.ceil((low - 0.4) / STOREY), floors = Math.floor((high + 0.8) / STOREY);
+    for (let f = known && !unseen && blank ? Math.max(1, first) : first; f < (unseen && !blank ? 1 : Math.max(first + 1, floors)); f++) {
       const y = f * STOREY, key = s + f * 101;
       if (side === "side") {
         if (rand(key) < 0.6 && width > 3) pane(from + width * (0.3 + rand(key + 1) * 0.3), y + 1, 0.9, 1.2, 1, key);
@@ -358,7 +563,10 @@ export function* house(b: Building, world: World, parts: HouseParts, night: bool
         if (taken(a, y, unit)) continue;
         if (f === 0 && low < 0.8) {
           if (side === "front") {
-            const dw = 1, way = doorAt(unit, s, a, units === 1), da = a + way, flip = way > unit / 2 - 0.5;
+            const dw = 1; let way = porch >= 0 ? NaN : doorAt(unit, s, a, units === 1);
+            // Not where the ground floor stands back.
+            if (open(a + way, low, dw)) { way = NaN; for (let x = 0.2; x < unit - 1.2; x += 0.2) if (!open(a + x, low, dw)) { way = x; break; } }
+            const da = a + way, flip = way > unit / 2 - 0.5;
             if (Number.isNaN(way)) { const w = Math.min(2.6, unit - 1.2); if (w > 0.9 && pane(a + (unit - w) / 2, 0.75, w, 1.6, w > 1.8 ? 2 : 1, kk)) decor.windowDecor(parts.decor, party, at, a + (unit - w) / 2, 0.75, w, 1.6, n, true, kk); continue; }
             if (unit > 3 || i === 0 || doors.length) doorway(da - 0.05, low, dw + 0.1, 2.36, frame, door, kk + 4);
             if (i === 0) decor.door(parts.decor, party, at, da, low, dw, n);
@@ -387,7 +595,7 @@ export function* house(b: Building, world: World, parts: HouseParts, night: bool
       const garage = W > 9 && (b.j ? b.j[0] < 50 : rand(seed + 43) < 0.4), left = garage ? 3.6 : 0.6, glass = Math.min(4.4, W - left - 2.6), dx = left + glass + 0.45;
       if (garage) put("garage", 0.5, 0, 2.6, 2.35, 1);
       if (q < 0.7) put("window", left, 0.1, glass, 2.4, glass > 3 ? 3 : 2); else { put("window", left, 0.1, glass * 0.55, 2.4, 2); put("window", left + glass * 0.72, 1.1, glass * 0.28, 1.4, 1); }
-      put("door", dx, 0, 1, 2.45, 1);
+      if (porch < 0) put("door", dx, 0, 1, 2.45, 1);
       if (W - dx > 2.1) put("window", dx + 1.08, 0.1, 0.4, 2.35, 1);
       for (let f = 1; 3.1 * f + 2.3 < H; f++) {
         const y = 3.1 * f, kind = f === 1 ? Math.floor(q * 4) : 4;
@@ -437,9 +645,11 @@ export function* house(b: Building, world: World, parts: HouseParts, night: bool
     function sashes() {
       const storey = 3.35, floors = Math.max(1, Math.round((high - low) / storey)), n1 = Math.max(1, Math.round(width / 2.05)), pw = width / n1, white = new THREE.Color("#efece2"), known = doors.map((x) => Math.max(0, Math.min(n1 - 1, Math.floor((x - from) / pw)))), entries = known.length ? known : [rand(s + 5) > 0.5 ? n1 - 1 : 0], shut = rand(s + 8) < 0.16, green = new THREE.Color(["#2f4a38", "#3a2a26", "#27385a", "#5a2320"][Math.floor(rand(s + 9) * 4)]);
       if (side === "side" && width < 2.5) return;
+      // The foot of a listed front is often of grey stone.
+      if (side === "front" && b.a && low < 0.8 && rand(seed + 61) < 0.6 && !shops.length) rect(parts.frames, from, low, width, 0.62, 0.02, new THREE.Color(rand(seed + 62) < 0.6 ? "#8f8f8a" : "#a8a294"));
       const lift = low > 0.4 && low < 1.1 ? low : 0; // above a cellar that sticks out
       for (let f = low < 1.1 ? 0 : Math.ceil(low / storey); f <= floors; f++) {
-        const y = f * storey + lift, h = f === 0 ? 2.05 : Math.max(1.05, 1.95 - f * 0.22), w = Math.min(1.12, pw - 0.5);
+        const y = f * storey + lift, h = f === 0 ? 2.15 : Math.max(1.15, 2.3 - f * 0.24), w = Math.min(1.25, pw - 0.42);
         if (w < 0.55 || y + 1.2 > high) break;
         for (let i = 0; i < n1; i++) {
           const a = from + i * pw + (pw - w) / 2, kk = s + f * 101 + i * 31;
@@ -449,10 +659,15 @@ export function* house(b: Building, world: World, parts: HouseParts, night: bool
             doorway(a, low, w, 2.2, white, green, kk);
             hole(a, low + 2.29, w, 0.67, { across: 1, lit: night && rand(kk) < 0.6, seed: kk }, white, night && rand(kk) < 0.6 ? GLOW[1] : PANES[0]);
             decor.door(parts.decor, party, at, a, low, w, n);
-            if (b.n) writeNumber(parts.numbers, b.n, a + w + 0.32, low + 1.75, n, (p, q) => at(p, q, SILL + 0.04));
+            if (b.n) writeNumber(parts.numbers, b.n, a + w + 0.16 + Math.max(0.16, b.n.length * 0.075), low + 1.75, n, (p, q) => at(p, q, SILL + 0.04));
             continue;
           }
-          if (!pane(a, y + 0.75, w, h, 2, kk, 3)) continue;
+          // Under low eaves the window is lower than elsewhere.
+          const tall = f ? Math.max(0.9, Math.min(h, high - y - 1)) : h;
+          if (!pane(a, y + 0.75, w, tall, 2, kk, 3)) continue;
+          // The heavy wooden frame around a sash window, always painted cream.
+          for (const x of [a - 0.1, a + w]) rect(parts.frames, x, y + 0.72, 0.1, tall + 0.03, 0.03, white);
+          rect(parts.frames, a - 0.1, y + 0.75 + tall, w + 0.2, 0.11, 0.035, white);
           if (shut && f < 2 && pw - w > 0.9) for (const x of [a - 0.52, a + w + 0.08]) rect(parts.frames, x, y + 0.72, 0.44, h + 0.06, SILL + 0.02, green);
           if (side === "front" && rand(kk + 50) < 0.4) decor.windowDecor(parts.decor, party, at, a, y + 0.75, w, h, n, f === 0, kk);
         }

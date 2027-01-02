@@ -1,6 +1,9 @@
 import * as THREE from "three";
 import "./tone.ts";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
+import { drawFace } from "./faces.ts";
+import { fuel } from "./fuel.ts";
+import { drawStand, drawVaults, vaultWalls } from "./vaults.ts";
 import { Mirror, mirrorHouse, printedConcrete, ringBridge } from "./landmarks.ts";
 import { decorMaterials, lampStar, squareTree } from "./decor.ts";
 import { NamePlates, numberTexture } from "./lettering.ts";
@@ -8,7 +11,7 @@ import { groundFloor, HouseParts, MATERIALS, house, type Material } from "./hous
 import { surroundings } from "./reflection.ts";
 import { sky } from "./sky.ts";
 import { Mesher, triangulate } from "./mesher.ts";
-import { barsTexture, groundTexture, lightPool, rand, wallTexture, type Ground } from "./textures.ts";
+import { barsTexture, netTexture, groundTexture, lightPool, rand, wallTexture, type Ground } from "./textures.ts";
 import { barkTint, treeKind, VARIANTS, winterTree, type TreeKind } from "./trees.ts";
 import { photograph } from "./photos.ts";
 import { emboss, grounded } from "./daylight.ts";
@@ -236,6 +239,7 @@ export class Scenery {
       leaves: new THREE.MeshLambertMaterial({ map: pave.litter, color: GROUND.woods[0], polygonOffset: true, polygonOffsetFactor: -5.7, polygonOffsetUnits: -50 }),
       brickwall: new THREE.MeshLambertMaterial({ map: wallTexture("brick"), color: "#9a7466" }),
       screen: new THREE.MeshLambertMaterial({ map: wallTexture("boards"), color: "#7d8070", side: THREE.DoubleSide }),
+      net: new THREE.MeshBasicMaterial({ map: netTexture(), side: THREE.DoubleSide, transparent: true, depthWrite: false, opacity: night ? 0.45 : 0.8 }),
       bars: new THREE.MeshLambertMaterial({ map: barsTexture(), color: "#3c4a42", side: THREE.DoubleSide, alphaTest: 0.35 }),
       dash: new THREE.MeshLambertMaterial({ color: "#e6e2d8", polygonOffset: true, polygonOffsetFactor: -6, polygonOffsetUnits: -56 }),
       bark: new THREE.MeshLambertMaterial({ color: "#5b4c40" }),
@@ -289,9 +293,10 @@ export class Scenery {
       this.scene.add(l);
     }
     for (const l of world.landmarks) {
-      if (l.kind === "name") continue; // only a name on the map
+      if (l.kind === "name" || l.kind === "stand") continue; // only a name on the map
       if (l.kind === "ring-bridge") { this.scene.add(ringBridge(l, night)); continue; }
       if (l.kind === "printed-concrete") { this.special.set(l.building, printedConcrete()); continue; }
+      if (l.kind === "vaults" || l.kind === "loose") { for (const [[ax, ay], [bx, by]] of vaultWalls(l)) this.obstacles.add(ax, ay, bx, by); continue; }
       const mirror = new Mirror(this.scene, new THREE.Vector3(l.at[0], 3, -l.at[1])), own = mirrorHouse(l, mirror.material);
       this.scene.add(own);
       this.mirrors.push({ mirror, own });
@@ -303,15 +308,19 @@ export class Scenery {
 
   /** Bridges over roads with their railings, and what leads up to them where that is no embankment. */
   private raisedPaths() {
-    const top = new Mesher(), path = new Mesher(), steel = new Mesher(), up = new THREE.Vector3(0, 1, 0), none = (): [number, number] => [0, 0];
+    let gone = 0;
+    const top = new Mesher(), path = new Mesher(), steel = new Mesher(), line = new Mesher(), up = new THREE.Vector3(0, 1, 0), none = (): [number, number] => [0, 0];
     const quad = (m: Mesher, p: THREE.Vector3[], n: THREE.Vector3, uv: (p: THREE.Vector3) => [number, number] = none) => { m.tri(p[0], p[1], p[2], n, uv); m.tri(p[0], p[2], p[3], n, uv); };
     for (const [kind, half, ...c] of this.world.decks) {
-      if (kind === 2) continue;
       const [ax, ay, az, bx, by, bz] = c.map((v) => v / 100), r = half / 100, len = Math.hypot(bx - ax, by - ay) || 1;
       const ux = (bx - ax) / len, uy = (by - ay) / len;
+      // A broken white line down the middle of a cycle bridge, a metre on and two metres off.
+      if (half > 150) for (let a = (3 - (gone % 3)) % 3; a + 0.5 < len; a += 3) { const p = (s: number, side: number) => { const t = Math.min(len, s) / len; return new THREE.Vector3(ax + (bx - ax) * t - uy * side, az + (bz - az) * t + 0.045, -(ay + (by - ay) * t + ux * side)); }; quad(line, [p(a, 0.05), p(a + 1, 0.05), p(a + 1, -0.05), p(a, -0.05)], up); }
+      gone += len;
       // Slight overlap hides the gaps on the outside of bends.
       const at = (end: 0 | 1, side: number, z: number) => new THREE.Vector3((end ? bx + ux * 0.4 : ax - ux * 0.4) - uy * side, z, -((end ? by + uy * 0.4 : ay - uy * 0.4) + ux * side));
       quad(half > 150 ? top : path, [at(0, r, az + 0.02), at(1, r, bz + 0.02), at(1, -r, bz + 0.02), at(0, -r, az + 0.02)], up, (p) => [p.x, p.z]);
+      if (kind === 2) continue; // the sides of a landmark are its own
       for (const s of [r, -r]) {
         const side = Math.sign(s), n = new THREE.Vector3(-uy * side, 0, -ux * side);
         quad(steel, [at(0, s, az), at(1, s, bz), at(1, s, bz - 0.45), at(0, s, az - 0.45)], n);
@@ -323,7 +332,9 @@ export class Scenery {
     const add = (m: Mesher, color: string) => { if (m.pos.length) this.scene.add(new THREE.Mesh(m.geometry(), new THREE.MeshLambertMaterial({ color, side: THREE.DoubleSide }))); };
     if (top.pos.length) this.scene.add(new THREE.Mesh(top.geometry(), this.mats.slope.cycleway));
     if (path.pos.length) this.scene.add(new THREE.Mesh(path.geometry(), this.mats.slope.footway));
-    add(steel, "#c9ced2");
+    add(steel, "#c9ced2"); 
+    // Just above the deck, and never hidden by it.
+    if (line.pos.length) this.scene.add(new THREE.Mesh(line.geometry(), new THREE.MeshLambertMaterial({ color: "#eceae2", side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -8, polygonOffsetUnits: -40 })));
   }
 
   /** The chunk that is being built, and how far that is. */
@@ -416,6 +427,7 @@ export class Scenery {
       yield;
     }
     const put = (m: Mesher, mat: THREE.Material) => { if (m.pos.length) group.add(new THREE.Mesh(m.geometry(), mat)); };
+    for (const l of this.world.landmarks) if ((l.kind === "vaults" || l.kind === "stand" || l.kind === "loose") && `${Math.floor(l.at[0] / this.world.chunkSize)},${Math.floor(l.at[1] / this.world.chunkSize)}` === key) { if (l.kind === "vaults") drawVaults(l, parts, night); else if (l.kind === "stand") drawStand(l, parts); else for (const f of l.faces) drawFace(f, parts, night, this.ground(f.at[0], f.at[1]), new THREE.Color("#55595c"), new THREE.Color("#8a8d8e")); yield; }
     for (const m of MATERIALS) { put(parts.walls[m], this.mats.walls[m]); yield; }
     put(parts.roofs, this.mats.roof); yield;
     put(parts.frames, this.mats.frame); yield;
@@ -677,8 +689,9 @@ export class Scenery {
     }
     const posts: Sign[] = [];
     for (const [x, y, deg, kind, name] of get("place") as any[]) this.post(x / 100, y / 100, (deg * Math.PI) / 180, kind, name, posts, group);
-    this.boards(posts, group);
     const roof = new Mesher();
+    for (const [flat, cm, brand] of get("fuel") as [number[], number, string][]) fuel(points(flat) as [number, number][], cm / 100, brand, (x, y) => this.ground(x, y), roof, posts, (ax, ay, bx, by) => this.obstacles.add(ax, ay, bx, by));
+    this.boards(posts, group);
     for (const [flat, cm] of get("canopy") as [number[], number][]) canopy(points(flat), cm / 100, (x, y) => this.ground(x, y), roof);
     if (roof.pos.length) group.add(new THREE.Mesh(roof.geometry(), mats.frame));
     place(get("sign"), shapes.signpole, mats.metal);
@@ -710,6 +723,25 @@ export class Scenery {
         (p) => [Math.hypot(p.x - ax, p.z + ay) / len * Math.max(1, Math.round(len / span)), (p.y - (Math.hypot(p.x - ax, p.z + ay) / len * (zb - za) + za)) / tall]);
     };
     yield;
+    // Nets behind a goal: a post every five metres with a cable along the top, above the fence that is there already.
+    const net = new Mesher(), posts2 = new Mesher(), pole = new THREE.Color("#2e3a34");
+    for (const [flat, cm] of get("net") as unknown as [number[], number][]) {
+      const h = cm / 100, line = points(flat);
+      for (let i = 0; i + 1 < line.length; i++) {
+        const [ax, ay] = line[i], [bx, by] = line[i + 1], len = Math.hypot(bx - ax, by - ay); if (len < 0.3) continue;
+        const n = Math.max(1, Math.round(len / 5)), at = (k: number) => [ax + ((bx - ax) * k) / n, ay + ((by - ay) * k) / n], ux = (bx - ax) / len, uy = (by - ay) / len;
+        for (let k = 0; k <= n; k++) {
+          const [x, y] = at(k), z = this.ground(x, y);
+          if (k < n || i + 2 === line.length) for (const [px, py] of [[ux, uy], [-uy, ux]]) for (const s of [1, -1]) { const w = 0.045, v = (side: number, up: number) => new THREE.Vector3(x + px * w * s - py * w * side, z + up, -(y + py * w * s + px * w * side)); posts2.quad([v(-s, -0.1), v(s, -0.1), v(s, h), v(-s, h)], new THREE.Vector3(px * s, 0, -py * s), pole, () => [0, 0]); }
+          if (k === n) continue;
+          face(net, at(k), at(k + 1), h, 1, 1);
+          const [qx, qy] = at(k + 1), zq = this.ground(qx, qy), top = (e: number[], ze: number, o: number) => new THREE.Vector3(e[0], ze + h + o, -e[1]);
+          posts2.quad([top([x, y], z, -0.03), top([qx, qy], zq, -0.03), top([qx, qy], zq, 0.03), top([x, y], z, 0.03)], new THREE.Vector3(-uy, 0, -ux), pole, () => [0, 0]);
+        }
+      }
+    }
+    if (net.pos.length) { const m = new THREE.Mesh(net.geometry(), mats.net); m.renderOrder = 5; group.add(m); }
+    if (posts2.pos.length) group.add(new THREE.Mesh(posts2.geometry(), mats.frame));
     for (const [kind, flat, cm] of get("fence")) {
       yield;
       const h = (cm ?? 110) / 100, line = points(flat);

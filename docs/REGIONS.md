@@ -86,16 +86,36 @@ real ones, `python template/pipeline/fronts.py regions/<id>.json` collects pictu
 `ends` for the corner houses and `shops` for shops). They stay on your computer and are only for measuring by eye.
 What you read goes into `regions/<id>.looks.json`:
 
+`python template/pipeline/elevations.py regions/<id>.json "<street>" <folder>` puts photos together into one straight picture of a
+whole row, to scale, with the numbers of the houses below it. Read every house from it: in a row they alternate more often than not.
+
 - `layouts`: a name with the `width` of a front and its `parts`, each `[kind, x, y, width, height, more]` in metres from
   the lower left. Kinds are window, frenchwindow, box, door, panel, slit, balcony, shutter, garage, porch, canopy and landing;
-  `more` is the number of panes, or the colour of a panel.
+  `more` is the number of panes, or the colour of a panel. `["recess", x, 0, width, height, depth in cm]` lets a door stand back a
+  little, `["aside", 0, y, 0, height, panes]` puts windows in the side of a surveyed hollow, and `["sidedoor", 0, 0, 0, 0]` says
+  that the front door is not in the front.
 - `fronts`: which building, by its number in the national register, has which layout.
+- `headings`: which way a front looks, in degrees from north, where the program chose the wrong wall. Photos taken from a lane
+  behind the gardens show sheds, gates and wire fences: that is not the front.
 - `styles` and `houses`: colours and materials, and which building has which.
 
 `python template/pipeline/recolour.py regions/<id>.json` puts changes on a finished map within seconds.
 
 `python template/pipeline/coverage.py regions/<id>.json` lists per street how many fronts came from photos and where photos were
 left unused. One total for a whole map hides a neighbourhood where nothing was done.
+
+## Large buildings wall by wall
+
+Shops, schools and blocks of flats have more than one front. `regions/<id>.faces.json` holds, per building, lines along the ground from
+left to right as seen from outside, in metres from the origin of the region, and what is on the wall above each line: windows, shop
+windows far back between piers, bands, balconies, signs, sun blinds. The kinds are listed in `template/game/client/faces.ts`. A wall with a
+line of its own gets nothing that the program makes up.
+
+## Gables of listed houses
+
+`python template/pipeline/monuments.py regions/<id>.json` asks the national register of listed buildings what it says about the fronts
+of old houses. `build.py` and `recolour.py` then draw a stepped, neck, bell, spout or pointed gable or a cornice where the register
+tells of one. Houses that are not listed keep the shape that was measured.
 
 ## What decides what
 
@@ -109,6 +129,9 @@ left out. Where no photo shows a house, its front is designed to suit its age an
 - `gates.py` opens the fences around sports grounds, school yards and the like, so that one can get in.
 - `heights.py` takes the newest laser scan (AHN5, 2023 to 2025) and the one before where that is missing.
 - `measured.py` gives trees, hedges and high garden walls the height the laser saw, within reason of what the city notes.
+- `hollows.py` compares the outline of a house from above with the one at the ground. Where the second is smaller and there are
+  rooms above, the ground floor stands back there, with the front door in it; `mirrored.py` then turns round fronts that were
+  read from a photo of the neighbour. Not for houses from before 1930, whose two outlines differ for other reasons.
 - `passages.py` opens ways that run through a building.
 - `yards.py` looks in the near infrared aerial photo for what is green in front gardens, and in the laser scan for hedges.
 - `agree.py` compares the use of a building in the register of addresses with OpenStreetMap. The register calls child care,
@@ -134,12 +157,20 @@ List the garages you have seen in a photo under `garages` in the looks file: `{ 
 the middle, or the left edges of the doors in metres, `[0.75, 4.6]`. Where the laser scan then finds a level roof between two
 of them, the map gets a carport of that depth and height with a fence and a gate behind it.
 
+## The map against its sources
+
+`python template/pipeline/audit.py regions/<id>.json` holds a finished map against the data it was made from: slopes of paths and hills
+against the measured heights, roads against OpenStreetMap, carports against the laser scan, sheds against the houses they belong to,
+gables against the register, front doors against the back gardens, hollows below the first floor against the two outlines, play equipment against the register of the city, and large roofs without posts. `npm run check` runs it
+as well on a computer that has the sources; every place it finds is in `data/raw/<id>/audit.json`.
+
 ## Landmarks
 
 `"kind": "name"` only shows a name on the map and in the street. Give `osm` if OpenStreetMap spells the
 name differently, or `lonlat` for a fixed place; see `regions/delft.json`.
 
-Special models: `"kind"` is `ring-bridge`, `printed-concrete` or `mirror`; see `regions/meerhoven.json` for an
+Special models: `"kind"` is `ring-bridge`, `printed-concrete`, `mirror`, `vaults` (a hall under a row of vaults), `stand` (seats under a
+roof that curls over them) or `loose` (signs, flags and kiosks, drawn with the parts of `faces.ts`); see `regions/meerhoven.json` for an
 example of each. Positions are in the Dutch grid (EPSG:28992). New kinds go into
 `template/game/client/landmarks.ts`.
 

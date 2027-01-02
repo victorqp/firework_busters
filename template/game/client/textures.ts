@@ -156,3 +156,12 @@ export function lightPool() {
     c.fillRect(0, 0, 128, 128);
   });
 }
+
+/** The mesh of a net, a metre by a metre. Far off it turns into a haze, as a real one does. */
+export function netTexture(): THREE.CanvasTexture {
+  const c = document.createElement("canvas"); c.width = c.height = 128;
+  const g = c.getContext("2d")!; g.clearRect(0, 0, 128, 128); g.strokeStyle = "rgba(28,34,31,0.95)"; g.lineWidth = 1.6;
+  for (let i = 0; i < 8; i++) { g.beginPath(); g.moveTo(i * 16 + 0.5, 0); g.lineTo(i * 16 + 0.5, 128); g.moveTo(0, i * 16 + 0.5); g.lineTo(128, i * 16 + 0.5); g.stroke(); }
+  const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4;
+  return t;
+}

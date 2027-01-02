@@ -80,8 +80,9 @@ if (process.env.TESTER) {
   await new Promise((r) => setTimeout(r, 2500));
   await wait(3);
   say("one walks about without any round", q("start").hidden && !q("hud").hidden && !sim && w.document.body.classList.contains("visiting"));
-  for (const [dx, dy] of [[400, 300], [-100, 100]]) {
-    const from = G.where(), x = from.x + dx, y = from.y + dy;
+  // Towards the middle of the map: it starts anywhere, and beyond the edge there is nowhere to land.
+  for (const far of [500, 140]) {
+    const from = G.where(), long = Math.hypot(from.x, from.y) || 1, x = from.x - (from.x / long) * far, y = from.y - (from.y / long) * far;
     G.dive({ x, y }); await wait(6);
     const at = G.where(); say(`dived ${Math.round(Math.hypot(at.x - from.x, at.y - from.y))} m`, Math.hypot(at.x - x, at.y - y) < 120);
   }

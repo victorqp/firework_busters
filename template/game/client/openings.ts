@@ -41,7 +41,8 @@ float line(float at, float half_, float soft) { return 1.0 - smoothstep(half_ - 
       .replace("#include <color_fragment>", `#include <color_fragment>
 {
   bool door = vKind.x < 0.0;
-  float deep = door ? 0.17 : 0.13, soft = max(fwidth(vSpot.x), fwidth(vSpot.y)) * 0.7 + 0.002;
+  float across = vKind.x; bool shop = across > 49.0; if (shop) across -= 50.0;
+  float deep = door ? 0.17 : shop ? 0.75 : 0.13, soft = max(fwidth(vSpot.x), fwidth(vSpot.y)) * 0.7 + 0.002;
   vec2 go = -vEye.xy / max(vEye.z, 0.02), at = vSpot + go * deep, size = vSize;
   vec3 c;
   if (at.x < 0.0 || at.y < 0.0 || at.x > size.x || at.y > size.y) {
@@ -70,9 +71,9 @@ float line(float at, float half_, float soft) { return 1.0 - smoothstep(half_ - 
         c *= mix(0.55, 1.0, smoothstep(0.0, 0.05, edge < rim ? 0.05 : edge - rim));
       }
     } else {
-      float rim = 0.062, cellw = size.x / vKind.x, cellh = size.y / vKind.y;
+      float rim = 0.062, cellw = size.x / across, cellh = size.y / vKind.y;
       float bars = 0.0;
-      if (vKind.x > 1.5) bars = max(bars, line(at.x - cellw * clamp(floor(at.x / cellw + 0.5), 1.0, vKind.x - 1.0), vKind.y > 1.5 ? 0.018 : 0.032, soft));
+      if (across > 1.5) bars = max(bars, line(at.x - cellw * clamp(floor(at.x / cellw + 0.5), 1.0, across - 1.0), vKind.y > 1.5 ? 0.018 : 0.032, soft));
       if (vKind.y > 1.5) bars = max(bars, line(at.y - cellh * clamp(floor(at.y / cellh + 0.5), 1.0, vKind.y - 1.0), vKind.y > 2.5 ? 0.018 : 0.03, soft));
       float wood = max(bars, 1.0 - smoothstep(rim - soft, rim + soft, edge));
       // The glass lies a little further back than the frame, which throws a thin shadow on it.

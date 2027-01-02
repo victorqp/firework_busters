@@ -43,12 +43,15 @@ class Gardens:
         above = np.where(known & ~np.isnan(ground), top - ground, 0)
         # Compare every cell with its neighbours.
         shifts = [np.roll(above, s, a) for s, a in ((1, 0), (-1, 0), (1, 1), (-1, 1))]
-        near = sum((np.abs(above - s) < 13).astype(np.uint8) for s in shifts)
-        level = (above > 195) & (above < 345) & (near >= 3)
+        near = sum((np.abs(above - s) < 14).astype(np.uint8) for s in shifts)
+        level = (above > 185) & (above < 390) & (near >= 3)
         grid = from_origin(h.x0, h.y1, .5, .5)
         built = features.rasterize([(g.buffer(.15), 1) for g in self.footprints.values() if g.area > 1], level.shape, transform=grid, all_touched=True, dtype="uint8")
         level &= built == 0
         houses, found = STRtree(list(self.footprints.values())), []
+        dwellings = STRtree([self.footprints[b["id"]] for c in self.chunks.values() for b in c["buildings"] if b["q"] >= 0 and not b.get("t")] or [Point(0, 0)])
+        public = [make_valid(shape(f["geometry"])) for f in self.load("bgt_wegdeel")]
+        streets = STRtree(public or [Point(0, 0)])
         # Between garages that were seen in a photo the carports are drawn as they look there, see carports.py.
         known_ones = [self.footprints[i] for i in seen(self.cfg) if i in self.footprints]
         self.garages = unary_union(known_ones).buffer(3.2).buffer(-.5) if known_ones else Polygon()
@@ -56,24 +59,30 @@ class Gardens:
         for g, _ in features.shapes(level.astype("uint8"), mask=level, transform=grid, connectivity=4):
             p = Polygon(g["coordinates"][0]).buffer(-.3).buffer(.3)
             for part in getattr(p, "geoms", [p]):
-                if part.is_empty or not 5 < part.area < 90 or not len(homes.query(part.centroid, predicate="within")):
+                if part.is_empty or not 5 < part.area < 200 or not len(dwellings.query(part, predicate="dwithin", distance=9)):
                     continue
                 box = part.minimum_rotated_rectangle
                 beside = houses.query(part, predicate="dwithin", distance=1)
-                if box.geom_type != "Polygon" or part.area < .68 * box.area or not len(beside):
+                if box.geom_type != "Polygon" or part.area < .5 * box.area:
                     continue
+                if sum(public[i].intersection(part).area for i in streets.query(part, predicate="intersects")) > .5 * part.area:
+                    continue  # over a street: a bridge, a bus shelter or a lorry
                 a, b = (math.dist(box.exterior.coords[k], box.exterior.coords[k + 1]) for k in (0, 1))
-                if min(a, b) < 1.4:
+                # A hedge that is kept flat is narrow and stands free.
+                if min(a, b) < (1.5 if len(beside) else 2.3) or part.area / max(a, b) < 1.4:
                     continue
                 # Up against the walls beside it, but not into them.
-                out = box.buffer(.45, join_style="mitre").difference(unary_union([shapes_[k].buffer(.02) for k in beside]))
+                plan = box if part.area >= .68 * box.area else part.simplify(.7)  # around a corner, or beside a slanting wall
+                out = plan.buffer(.45, join_style="mitre")
+                out = out.difference(unary_union([shapes_[k].buffer(.02) for k in beside])) if len(beside) else out
                 out = max(getattr(out, "geoms", [out]), key=lambda q: q.area)
+                out = Polygon(out.exterior) if out.geom_type == "Polygon" else out
                 if out.geom_type != "Polygon" or not self.inside.contains(out.centroid) or self.garages.contains(out.centroid):
                     continue
                 x, y = part.centroid.coords[0]
                 i, j = int((h.y1 - y) * 2), int((x - h.x0) * 2)
                 tall = float(np.median(above[i - 2:i + 3, j - 2:j + 3]))
-                if not 195 < tall < 345:
+                if not 185 < tall < 390:
                     continue
                 c = out.centroid
                 self.chunks[self.key(c.x, c.y)]["props"]["canopy"].append([self.flat(out.simplify(.1).exterior.coords[:-1]), round(tall)])
@@ -112,7 +121,7 @@ class Gardens:
             t, g = t[t != NONE], g[g != NONE]
             return (float(t.max()) - float(np.median(g))) / 100 if len(t) and len(g) else math.nan
 
-        done, made, gates, metres = set(), [], 0, 0
+        done, made, gates, metres, iron = set(), [], 0, 0, 0
         for k, homes in owners.items():
             ring = parcels[k].exterior if parcels[k].geom_type == "Polygon" else max(getattr(parcels[k], "geoms", [parcels[k]]), key=lambda g: g.area).exterior
             pts = list(ring.simplify(.12).coords)
@@ -141,6 +150,7 @@ class Gardens:
                     state.append("?" if t != t or t > 2.6 else "f" if t >= 1.15 else "o")
                     if state[-1] == "f":
                         tops.append(t)
+                iron += self._iron(homes, a, b, state, solid, drawn, [int(q) for q in tree.query(Point((a[0] + b[0]) / 2, (a[1] + b[1]) / 2), predicate="dwithin", distance=.2) if int(q) != k], owners)
                 fence, free = state.count("f"), state.count("o")
                 if fence < 2 and not (state.count("r") and fence + free == 0):
                     continue
@@ -216,7 +226,38 @@ class Gardens:
         for (line, tall), hedge in zip(made, green):
             x, y = line[0]
             self.chunks[self.key(x, y)]["props"]["fence"].append(["haag" if hedge else "schutting", self.flat(line), round(tall * 100)])
-        print(f"gardens: {len(owners)}, {sum(green)} of {len(made)} pieces are hedges or overgrown, {metres / 1000:.1f} km of fence, {gates} gates, {len(roofs)} roofs beside houses and sheds")
+        print(f"gardens: {len(owners)}, {sum(green)} of {len(made)} pieces are hedges or overgrown, {metres / 1000:.1f} km of fence, {gates} gates, {iron} of iron bars, {len(roofs)} roofs beside houses and sheds")
+
+    def _iron(self, homes, a, b, state, solid, drawn, neighbour, owners):
+        """Between two sheds, or a shed and a fence, along an alley or a street behind the house there is a gap of a metre or so that
+        the laser scan looks through: a gate of bars. Nobody leaves the yard open there."""
+        if neighbour and all(q in owners for q in neighbour):
+            return 0  # between two gardens
+        long, n, made, s = math.dist(a, b), len(state), 0, 0
+        ux, uy = (b[0] - a[0]) / long, (b[1] - a[1]) / long
+        held = lambda p: len(solid.query(Point(p), predicate="dwithin", distance=.7)) or len(drawn.query(Point(p), predicate="dwithin", distance=.7))
+        while s < n:
+            if state[s] != "o":
+                s += 1
+                continue
+            e = s
+            while e + 1 < n and state[e + 1] == "o":
+                e += 1
+            p, q = s * long / n, (e + 1) * long / n
+            at = lambda d: (a[0] + ux * d, a[1] + uy * d)
+            m, size = at((p + q) / 2), q - p
+            left = state[s - 1] in "xfr" if s else held(a)
+            right = state[e + 1] in "xfr" if e + 1 < n else held(b)
+            # Not at the front of the house: a drive is open.
+            back = all(-(m[0] - f.x) * o[0] - (m[1] - f.y) * o[1] > 2 for h in homes for f, o in [(self.footprints[h["id"]].centroid, self._outward(h))])
+            if left and right and back and .7 <= size <= 4.2 and self.inside.contains(Point(m)):
+                for g0, g1 in ([(p, q)] if size < 1.8 else [(p, (p + q) / 2), (q, (p + q) / 2)]):
+                    x, y = at(g0)
+                    if self.key(x, y) in self.chunks:
+                        self.chunks[self.key(x, y)]["props"]["gate"].append([*self.cm(x, y), *self.cm(*at(g1)), 185])
+                made += 1
+            s = e + 1
+        return made
 
     def _outward(self, b):
         """The direction a house looks at the street."""

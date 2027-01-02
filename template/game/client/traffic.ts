@@ -21,9 +21,10 @@ interface Mover { /** How far to the left somebody who stands in the road has to
 
 /**
  * How many to keep around the player: [day at 10:00, night at 22:00]. On New Year's Eve many people walk
- * from party to party, and without a crowd nobody could blend in.
+ * from party to party. This many only where it is busy: between shops, or along a main road. QUIET is for a street with just homes.
  */
 const COUNT: Record<Kind, [number, number]> = { car: [22, 12], bus: [2, 1], bike: [8, 5], foot: [26, 24] };
+const QUIET: Record<Kind, [number, number]> = { car: [6, 4], bus: [1, 1], bike: [3, 2], foot: [7, 9] };
 /** Offset to the right of the middle of the way, in metres. */
 const SIDE: Record<Kind, number> = { car: 1.7, bus: 0, bike: 0.7, foot: 0.4 };
 /** New ones appear between these distances and disappear beyond the last. People on foot stay closer, or they are lost in the distance. */
@@ -54,10 +55,11 @@ export class Traffic {
 
   constructor(scene: THREE.Scene, private world: World, private map: GameMap, mode: Mode) {
     this.slot = mode === "night" ? 1 : 0;
-    for (const [kind, oneway, speed, flat] of world.ways) {
+    for (const [kind, oneway, speed, flat, shut] of world.ways) {
+      if (kind === "car" && speed > 30) this.main.push(points(flat) as [number, number][]);
       this.nets[kind as Kind]?.add(points(flat), Boolean(oneway), kind === "foot" ? 0 : speed);
       // Pavements along streets are not ways of their own in the data.
-      if (kind === "car" && speed <= 50) this.nets.foot.add(points(flat), false, STREET);
+      if (kind === "car" && speed <= 50 && !shut) this.nets.foot.add(points(flat), false, STREET);
     }
     this.nets.car.closeStubs(250); this.nets.bike.closeStubs(150); this.nets.foot.closeStubs(60);
     const m = vehicleMaterials(mode === "night", surroundings(mode === "night"));
@@ -274,6 +276,21 @@ export class Traffic {
 
   private top(kind: Kind, limit: number) { return kind === "foot" ? CONFIG.walkSpeed * 0.95 : kind === "bike" ? 4.8 : (Math.min(limit, 50) / 3.6) * 0.8; }
 
+  /** How many of a kind belong around here. */
+  private wanted(kind: Kind, me: { x: number; y: number }): number {
+    if (Math.hypot(me.x - this.place.x, me.y - this.place.y) > 30) {
+      const s = this.world.chunkSize, i = Math.floor(me.x / s), j = Math.floor(me.y / s); let shops = 0, main = false;
+      for (let a = i - 1; a <= i + 1; a++) for (let b = j - 1; b <= j + 1; b++) for (const h of this.world.chunks[`${a},${b}`]?.buildings ?? []) for (const p of h.p ?? []) if (Math.hypot(p[1] / 100 - me.x, p[2] / 100 - me.y) < 110) shops++;
+      for (const w of this.main) for (let k = 0; k < w.length && !main; k++) main = Math.hypot(w[k][0] - me.x, w[k][1] - me.y) < 110;
+      this.place = { x: me.x, y: me.y, walk: Math.min(1, shops / 12), ride: Math.max(main ? 1 : 0, Math.min(1, shops / 12)) };
+    }
+    const lively = kind === "foot" ? this.place.walk : this.place.ride;
+    return Math.round(QUIET[kind][this.slot] + (COUNT[kind][this.slot] - QUIET[kind][this.slot]) * lively);
+  }
+  private place = { x: Infinity, y: 0, walk: 0, ride: 0 };
+  /** Roads where one may drive faster than thirty. */
+  private readonly main: [number, number][][] = [];
+
   update(dt: number, me: { x: number; y: number; z: number }) {
     const first = this.refill === 0;
     dt = Math.min(dt, 0.1);
@@ -281,12 +298,15 @@ export class Traffic {
       this.refill = 0.5;
       for (const kind of Object.keys(this.movers) as Kind[]) {
         this.movers[kind] = this.movers[kind].filter((m) => Number.isNaN(m.heading) || Math.hypot(m.x - me.x, m.y - me.y) < RANGE[kind][2]);
+        const wanted = this.wanted(kind, me);
+        // Out of a shopping street into a quiet one: whoever is out of sight does not come along.
+        if (this.movers[kind].length > wanted) { const gone = this.movers[kind].find((m) => Math.hypot(m.x - me.x, m.y - me.y) > 40 && !this.map.walls.clear([me.x, me.y], [m.x, m.y])) ?? this.movers[kind].find((m) => Math.hypot(m.x - me.x, m.y - me.y) > RANGE[kind][1]); if (gone) this.movers[kind].splice(this.movers[kind].indexOf(gone), 1); }
         // In a quiet street, somebody who is far off and out of sight goes home, and comes back in view.
-        if (kind === "foot" && !first && this.movers.foot.length >= COUNT.foot[this.slot]) {
+        if (kind === "foot" && !first && this.movers.foot.length >= wanted) {
           const out = this.movers.foot.map((m) => ({ m, seen: this.map.walls.clear([me.x, me.y], [m.x, m.y]) }));
-          if (out.filter((o) => o.seen).length < SHOWN) { const gone = out.find((o) => !o.seen && Math.hypot(o.m.x - me.x, o.m.y - me.y) > 45); if (gone) this.movers.foot.splice(this.movers.foot.indexOf(gone.m), 1); }
+          if (out.filter((o) => o.seen).length < Math.min(SHOWN, Math.ceil(wanted / 3))) { const gone = out.find((o) => !o.seen && Math.hypot(o.m.x - me.x, o.m.y - me.y) > 45); if (gone) this.movers.foot.splice(this.movers.foot.indexOf(gone.m), 1); }
         }
-        for (let i = this.movers[kind].length; i < COUNT[kind][this.slot]; i++) this.spawn(kind, me.x, me.y, first);
+        for (let i = this.movers[kind].length; i < wanted; i++) this.spawn(kind, me.x, me.y, first);
       }
     }
     this.trams.update(dt, me, this.trams.any ? [...this.movers.car, ...this.movers.bus, ...this.movers.bike] : []);

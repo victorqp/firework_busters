@@ -1,12 +1,15 @@
 import * as THREE from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 
+import type { Loose, Stand, Vaults } from "./vaults.ts";
+
 /** Defined per region in regions/<id>.json; positions are metres from the region's origin. */
 export type Landmark =
   /** Well known, but drawn like any other building: only a name on the map. */
   | { kind: "name"; name: string; at: [number, number]; footprint: [number, number][] }
   | { kind: "ring-bridge"; name: string; at: [number, number]; radius: number; width: number; deck: number; mast: number; cables: number }
   | { kind: "printed-concrete"; name: string; at: [number, number]; building: string }
+  | Vaults | Stand | Loose
   /** Footprint counter-clockwise; the entrance recess is cut into the start of the second wall. */
   | { kind: "mirror"; name: string; at: [number, number]; height: number; footprint: [number, number][] };
 
@@ -18,7 +21,7 @@ export function ringBridge(l: Extract<Landmark, { kind: "ring-bridge" }>, night:
   // Cross-section of the deck: thin at the outer edge, thick at the counterweight inside.
   const profile = [[inner - 0.9, -0.9], [inner - 0.2, -1.1], [outer, -0.25], [outer, 0], [inner - 0.9, 0], [inner - 0.9, -0.9]];
   add(new THREE.LatheGeometry(profile.map(([x, y]) => new THREE.Vector2(x, l.deck + y)), 72), steel);
-  add(new THREE.RingGeometry(inner, outer, 72).rotateX(-Math.PI / 2).translate(0, l.deck + 0.02, 0), new THREE.MeshLambertMaterial({ color: "#a4584c" }));
+  // The red of the cycle path and its white line are laid by scene.ts, as on every other bridge.
   const mast = new THREE.CylinderGeometry(0.25, 1.1, l.mast, 14).translate(0, l.mast / 2, 0);
   add(mast, steel);
 

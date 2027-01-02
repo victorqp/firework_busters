@@ -18,7 +18,7 @@ from pathlib import Path
 
 from pyproj import Transformer
 from shapely import STRtree, clip_by_rect, distance, make_valid, points, set_precision
-from shapely.geometry import LineString, Point, Polygon, box, shape
+from shapely.geometry import LineString, MultiPoint, Point, Polygon, box, shape
 from shapely.ops import linemerge, transform, unary_union
 from shapely.prepared import prep
 
@@ -26,14 +26,20 @@ import numpy as np
 
 from details import Details
 from pitches import pitches
+from hollows import Hollows
 from passages import Passages
 import paving
 from agree import Addresses, agree
 from carports import carports, seen
 from gardens import Gardens, clear_fronts
 from gates import gates
+from lean import lean, no_walking
 from measured import measure
+from mirrored import settle
 from paint import layouts, lift, paint, palette, styles
+from monuments import listed
+from nets import nets
+from stations import stations
 from relief import NONE, Heights, relief
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -79,7 +85,7 @@ def polygons(geom):
     return [p for g in getattr(geom, "geoms", []) for p in polygons(g)]
 
 
-class Builder(Details, Passages, Gardens):
+class Builder(Details, Passages, Hollows, Gardens):
     CHUNK, GROUND, CAR = CHUNK, GROUND, CAR
 
     def __init__(self, cfg):
@@ -123,6 +129,28 @@ class Builder(Details, Passages, Gardens):
         return any(l["kind"] == "ring-bridge" and spot.distance(Point(l["at"])) < l["radius"] + 8
                    for l in self.cfg.get("landmarks", []))
 
+    def same_red(self, colours):
+        """A cycle path does not change from red to black and back every few metres: a short piece that looks unlike all it touches
+        lay in the shade when the photo was taken. Piece -> what it is paved with."""
+        rows = [(f["id"], make_valid(shape(f["geometry"])), paving.laid(terrain_class("bgt_wegdeel", f["properties"]), f["properties"], colours.get(f["id"]), False, self.usual, self.grey))
+                for f in self.load("bgt_wegdeel") if f["properties"].get("functie") == "fietspad"]
+        rows = [r for r in rows if r[2] in ("cycleway", "cycleway.tar")]
+        if not rows:
+            return {}
+        tree, kinds, turned = STRtree([g for _, g, _ in rows]), [k for *_, k in rows], 0
+        for _ in range(4):
+            for i, (_, g, _) in enumerate(rows):
+                size = defaultdict(float)
+                for j in tree.query(g, predicate="dwithin", distance=.4):
+                    if j != i:
+                        size[kinds[j]] += rows[j][1].area
+                other = "cycleway" if kinds[i] == "cycleway.tar" else "cycleway.tar"
+                if size[other] > g.area and size[other] > 3 * size[kinds[i]]:
+                    kinds[i] = other
+                    turned += 1
+        print(f"pieces of cycle path that get the colour of the rest: {turned}")
+        return {r[0]: k for r, k in zip(rows, kinds)}
+
     def ground(self):
         self.wide = []
         by_class, colours = defaultdict(list), self.load("surfaces") or {}
@@ -140,6 +168,7 @@ class Builder(Details, Passages, Gardens):
         if sum(noted.values()) > 5000 and noted["gebakken klinkers"] > .8 * sum(noted.values()):
             self.usual = "clay"
         print(f"brick roads: {sum(r > .08 for r in reds)} of {len(reds)} look red from the air next to asphalt at {self.grey:.2f}, so in the shade they are taken for {self.usual}")
+        even = self.same_red(colours)
         for layer in ("bgt_begroeidterreindeel", "bgt_onbegroeidterreindeel", "bgt_ondersteunendwegdeel",
                       "bgt_waterdeel", "bgt_wegdeel"):
             for f in self.load(layer):
@@ -149,11 +178,14 @@ class Builder(Details, Passages, Gardens):
                     continue  # modelled separately
                 g = shape(f["geometry"])
                 kind = paving.laid(terrain_class(layer, f["properties"]), f["properties"], colours.get(f["id"]), 2 * g.area < .9 * g.length, self.usual, self.grey)
+                kind = even.get(f["id"], kind)
                 if kind != "grass":  # grass is the colour of the base plane
                     by_class[kind].append(make_valid(shape(f["geometry"])))
         by_class["grass.rough"] += self.rough()
-        minx, miny, maxx, maxy = self.area.bounds
-        edges = prep(self.area.boundary)
+        # Roads, water and grass go on beyond the edge of the game, as far as the data reaches: no road stops in a meadow.
+        around = self.area.buffer(160).intersection(box(*self.load("area")["bbox"]))
+        minx, miny, maxx, maxy = around.bounds
+        edges, inside = prep(around.boundary), prep(around)
         dry = [g for kind, them in by_class.items() if paving.role(kind) in ("paving", "asphalt", "brickroad", "parking", "footway", "cycleway", "busway", "yard") for g in them]
         planks = self.crossings(by_class["water"], dry)
         self.planks = planks
@@ -167,10 +199,10 @@ class Builder(Details, Passages, Gardens):
                 for cy in range(int((miny - self.origin[1]) // CHUNK), int((maxy - self.origin[1]) // CHUNK) + 1):
                     x, y = self.origin[0] + cx * CHUNK, self.origin[1] + cy * CHUNK
                     cell = box(x, y, x + CHUNK, y + CHUNK)
-                    if not self.inside.intersects(cell):
+                    if not inside.intersects(cell):
                         continue
                     part = unary_union([geoms[i] for i in tree.query(cell, predicate="intersects")])
-                    part = part.intersection(cell.intersection(self.area) if edges.intersects(cell) else cell)
+                    part = part.intersection(cell.intersection(around) if edges.intersects(cell) else cell)
                     if kind == "water":  # quays and culverts: what one can walk on is not water
                         part = part.difference(unary_union([dry[i] for i in dry_tree.query(cell, predicate="intersects")]).buffer(.05))
                     if kind == "grass.rough":  # the register of a city and the national map do not agree to the decimetre
@@ -479,10 +511,10 @@ class Builder(Details, Passages, Gardens):
                     if not b["e"][k]:
                         continue
                     pts = [((b["o"][0] + b["v"][n * 3]) / 100 + self.origin[0], (b["o"][1] + b["v"][n * 3 + 1]) / 100 + self.origin[1], b["v"][n * 3 + 2] / 100) for n in face[0]]
-                    foot = [q for q in pts if q[2] < .8]
-                    if len(foot) < 2 or max(q[2] for q in pts) < 2.6:
+                    stands = self.standing(b, [range(len(pts))] if not b.get("i") else face, pts if not b.get("i") else dict(zip(face[0], pts)), .8)
+                    if not stands or max(q[2] for q in pts) < 2.45:
                         continue
-                    a, c = max(((p, q) for p in foot for q in foot), key=lambda e: math.dist(e[0][:2], e[1][:2]))
+                    a, c = stands
                     long = math.dist(a[:2], c[:2])
                     if long < 2.4:
                         continue
@@ -520,10 +552,46 @@ class Builder(Details, Passages, Gardens):
         for x, y, kind, name in signs:
             self.object("place", x, y, kind, name)
 
+    def lots(self, every):
+        """The parcel of each house that has one to itself, and the sheds."""
+        rows = [max(getattr(g := make_valid(shape(p["geometry"])), "geoms", [g]), key=lambda q: q.area) for p in self.load("parcels") or []]
+        tree, own, count = STRtree(rows or [Point(0, 0)]), {}, defaultdict(int)
+        for n, b in enumerate(every):
+            if rows and b["q"] >= 0 and not b.get("t") and self.footprints[b["id"]].area > 20:
+                hit = tree.query(self.footprints[b["id"]].centroid, predicate="within")
+                if len(hit):
+                    own[n] = int(hit[0])
+                    count[own[n]] += 1
+        small = [self.footprints[b["id"]] for b in every if b["q"] < 0 and max(b["v"][2::3]) < 420]
+        # Several houses may share a parcel, with the gardens all on one side of it.
+        self.shared = {n for n, k in own.items() if count[k] > 1}
+        return rows, {n: k for n, k in own.items() if count[k] == 1 or rows[k].area < count[k] * 260}, STRtree(small or [Point(0, 0)])
+
+    def wrong_side(self, n, b, best, lots, alone, sheds):
+        if n not in alone:
+            return False
+        lot, house, ux, uy = lots[alone[n]], self.footprints[b["id"]], best[4], best[5]
+        m = house.centroid
+        reach = lambda g, s: max(((x - m.x) * ux + (y - m.y) * uy) * s for x, y, *_ in (g.exterior if g.geom_type == "Polygon" else g.convex_hull.exterior).coords)
+        before, behind = reach(lot, 1) - reach(house, 1), reach(lot, -1) - reach(house, -1)
+        if behind > 3.5 or before < behind + 3.5:
+            return False
+        shed = any(lot.contains(g.centroid) and (g.centroid.x - m.x) * ux + (g.centroid.y - m.y) * uy > reach(house, 1) + 1 for g in (sheds.geometries[i] for i in sheds.query(lot, predicate="intersects")))
+        far = reach(house, -1) + max(0, behind) + 1.2
+        if n in self.shared and (not shed or behind > 1.5 or before > 20):
+            return False
+        return (shed or before > 8) and len(self.streets_around().query(Point(m.x - ux * far, m.y - uy * far), predicate="dwithin", distance=1.5)) > 0
+
+    def streets_around(self):
+        if not hasattr(self, "_streets_around"):
+            self._streets_around = STRtree([make_valid(shape(f["geometry"])) for f in self.load("bgt_wegdeel") if f["properties"].get("relatieve_hoogteligging", 0) == 0] or [Point(0, 0)])
+        return self._streets_around
+
     def fronts(self):
         """Mark per wall whether it is in the open ("e": 1, 0 for party walls) and which one faces the street ("d")."""
         every = [b for c in self.chunks.values() for b in c["buildings"]]
-        shapes = [self.footprints[b["id"]] for b in every]
+        # A wall below the storey of a neighbour that sticks out is in the open.
+        shapes = [self.footprints[b["id"]].difference(unary_union(self.hollow[b["id"]]).buffer(.05)) if b["id"] in self.hollow else self.footprints[b["id"]] for b in every]
         tree = STRtree(shapes)
         tops = [max(b["v"][2::3]) / 100 for b in every]
         by_name = defaultdict(list)
@@ -540,8 +608,11 @@ class Builder(Details, Passages, Gardens):
                          if f["properties"].get("relatieve_hoogteligging", 0) == 0])
         yards = STRtree([make_valid(shape(f["geometry"])) for f in self.load("bgt_onbegroeidterreindeel")
                          if f["properties"].get("fysiek_voorkomen") == "erf"])
+        lots, alone, sheds = self.lots(every)
+        self.turned = 0
         looked = away = 0
-        read = layouts(ROOT / "regions" / f"{self.cfg['id']}.looks.json")[1]
+        looks = ROOT / "regions" / f"{self.cfg['id']}.looks.json"
+        read, headings = layouts(looks)[1], json.loads(looks.read_text()).get("headings", {}) if looks.exists() else {}
         for n, b in enumerate(every):
             pts = [((b["o"][0] + b["v"][i]) / 100 + self.origin[0], (b["o"][1] + b["v"][i + 1]) / 100 + self.origin[1], b["v"][i + 2] / 100)
                    for i in range(0, len(b["v"]), 3)]
@@ -587,6 +658,21 @@ class Builder(Details, Passages, Gardens):
                     if sum(v[5] for v in ahead) > 2.4:
                         k, a, c, ux, uy, *_ = max(ahead, key=lambda v: min(v[5], 6) * v[8])  # the main wall, not the low garage beside it
                         best = (0, k, a, c, ux, uy)
+            # The garden lies behind the house. Where the wall that was chosen looks at a shed or a long piece of private ground, and
+            # the one across stands at the pavement, the house is entered from there. What a photo showed stays as it was seen.
+            if best[1] >= 0 and low and b["id"] not in read and self.wrong_side(n, b, best, lots, alone, sheds):
+                there = [v for v in low if v[3] * best[4] + v[4] * best[5] < -.5]
+                if there:
+                    k, a, c, ux, uy, *_ = max(there, key=lambda v: min(v[5], 6) * v[8])
+                    best = (0, k, a, c, ux, uy)
+                    self.turned += 1
+            # Or a photo showed which way the front looks.
+            if b["id"] in headings:
+                a = math.radians(headings[b["id"]])
+                there = [v for v in low if v[3] * math.sin(a) + v[4] * math.cos(a) > .7]
+                if there:
+                    k, a, c, ux, uy, *_ = max(there, key=lambda v: v[5] * v[8])
+                    best = (0, k, a, c, ux, uy)
             b["d"] = best[1]
             if own is not None and low and best[1] >= 0 and far < 45:
                 looked += 1
@@ -609,7 +695,29 @@ class Builder(Details, Passages, Gardens):
                 if deep >= .6:
                     b["g"] = round(min(deep, 6) * 100)
 
-        print(f"fronts that look away from the street in their address: {away} of {looked}")
+        print(f"fronts that look away from the street in their address: {away} of {looked}; turned round because their garden was before them: {self.turned}")
+
+    def sheds_like_homes(self, every):
+        """A shed is built of the same brick as the house on its parcel; without a parcel, as the house next to it."""
+        homes = [b for b in every if b["s"] >= 0 and b["q"] >= 0]
+        sheds = [b for b in every if b["s"] < 0 and b["q"] < 0 and max(b["v"][2::3]) < 420]
+        if not homes or not sheds:
+            return
+        ox, oy = self.origin if hasattr(self, "origin") else json.loads(gzip.decompress((ROOT / "data" / "regions" / self.cfg["id"] / "world.json.gz").read_bytes()))["origin"]
+        shape_of = lambda b: MultiPoint([((b["o"][0] + b["v"][i]) / 100 + ox, (b["o"][1] + b["v"][i + 1]) / 100 + oy) for i in range(0, len(b["v"]), 3)]).convex_hull
+        outlines = [shape_of(b) for b in homes]
+        tree, lots = STRtree(outlines), [make_valid(shape(p["geometry"])) for p in self.load("parcels") or []]
+        ground, n = STRtree(lots or [Point(0, 0)]), 0
+        for b in sheds:
+            g = shape_of(b)
+            lot = next((lots[i] for i in ground.query(g.centroid, predicate="intersects")), None) if lots else None
+            near = [i for i in tree.query(g, predicate="dwithin", distance=40)]
+            own = [i for i in near if lot is not None and outlines[i].intersection(lot).area > 8]
+            own = own or [i for i in near if outlines[i].distance(g) < 12]
+            if own:
+                b["s"] = homes[min(own, key=lambda i: outlines[i].distance(g))]["s"]
+                n += 1
+        print(f"sheds of the same brick as the house on their parcel: {n} of {len(sheds)}")
 
     def colours(self):
         """Give every building palette numbers "c": wall, ground floor, sloped roof, flat roof (-1 when unknown)."""
@@ -620,8 +728,14 @@ class Builder(Details, Passages, Gardens):
         named, self.styles = styles(info, outlines, ROOT / "regions" / f"{self.cfg['id']}.looks.json")
         order = list(self.styles)
         self.layouts, fronts, tints = layouts(ROOT / "regions" / f"{self.cfg['id']}.looks.json")
+        self.layouts, fronts, _ = settle(self.chunks, self.layouts, fronts)
         names = list(self.layouts)
+        faces = ROOT / "regions" / f"{self.cfg['id']}.faces.json"  # walls of large buildings that were measured one by one
+        faces = json.loads(faces.read_text()) if faces.exists() else {}
         for b in every:
+            b.pop("m", None)
+            if b["id"] in faces:
+                b["m"] = faces[b["id"]]
             b.pop("l", None)
             b.pop("x", None)
             if b["id"] in tints:
@@ -630,6 +744,7 @@ class Builder(Details, Passages, Gardens):
                 b["l"] = names.index(fronts[b["id"]])
         for b in every:
             b["s"] = order.index(named[b["id"]]) if b["id"] in named else -1
+        self.sheds_like_homes(every)
         print("front gardens:", sum(b["g"] > 0 for b in every))
         print("houses with a look noted by eye:", sum(b["s"] >= 0 for b in every))
         flat, slots = [], []
@@ -1381,11 +1496,17 @@ class Builder(Details, Passages, Gardens):
                     out += [Point(line.coords[0]), Point(line.coords[-1])]
         return out
 
+    def foot_lines(self):
+        """Foot and cycle paths on the ground."""
+        return [LineString([self.to_rd.transform(p["lon"], p["lat"]) for p in e["geometry"]]) for e in self.load("osm")["elements"]
+                if e["type"] == "way" and len(e["geometry"]) > 1 and (t := e.get("tags") or {}).get("highway") in ("footway", "path", "cycleway", "pedestrian", "track", "service")
+                and not t.get("bridge") and not t.get("tunnel") and t.get("area") != "yes"]
+
     def slopes(self):
         """Ground that is not level with the streets, per chunk: one height per 2 m in steps of 5 cm; 1000 + n is a run of n zeros."""
         if not self.heights:
             return []
-        h, level = relief(self.heights, self.load, self.solid, [p.buffer(14) for p in self.up["near"]], self.quays, self.tunnel_mouths())
+        h, level = relief(self.heights, self.load, self.solid, [p.buffer(14) for p in self.up["near"]], self.quays, self.tunnel_mouths(), self.foot_lines())
         n = CHUNK // 2 + 1
         self.sheets(h)
         self.spans(h)
@@ -1578,10 +1699,14 @@ class Builder(Details, Passages, Gardens):
         count = self.buildings()
         self.passages()
         opened = unary_union(self.pass_ways) if self.pass_ways else Point(0, 0)
-        self.solid = [g.difference(opened) if self.pass_ways and len(self.pass_tree.query(g, predicate="intersects")) else g for g in self.footprints.values() if g.area > 0]
+        self.hollows()
+        bare = {i: unary_union(polygons(g.difference(unary_union(self.hollow[i])))) if i in self.hollow else g for i, g in self.footprints.items()}
+        self.solid = [unary_union(polygons(g.difference(opened))) if self.pass_ways and len(self.pass_tree.query(g, predicate="intersects")) else g for g in bare.values() if g.area > 0]
         self.street_names = {}
         self.addresses()
         self.fronts()
+        known = layouts(ROOT / "regions" / f"{self.cfg['id']}.looks.json")
+        self.hollows_seen((known[1], known[0]))
         self.places()
         agree(self.chunks, self.origin, self.load("osm")["elements"] + (self.load("osm_places") or {"elements": []})["elements"], self.to_rd.transform)
         shades = self.colours()
@@ -1604,6 +1729,9 @@ class Builder(Details, Passages, Gardens):
         if self.heights:
             measure(self.chunks, self.raw, self.heights, self.origin)
             carports(self.chunks, self.origin, self.raw, self.heights, self.key, seen(self.cfg))
+        nets(self.chunks, self.raw, self.heights, self.origin, self.key, self.cfg.get("nets", []))
+        listed(self.chunks, self.raw, self.origin)
+        stations(self.chunks, self.origin, self.load("osm")["elements"] + (self.load("osm_places") or {"elements": []})["elements"], self.to_rd.transform, self.heights)
         self.fit_trees()
         self.yards_seen()
         self.toys()
@@ -1620,7 +1748,9 @@ class Builder(Details, Passages, Gardens):
             "outline": [self.flat(p.exterior.simplify(1).coords) for p in polygons(self.area)],
             "neighbourhoods": [{"name": n["name"], "rings": [self.flat(p.exterior.simplify(2).coords)
                                 for p in polygons(shape(n["geometry"]))]} for n in self.neighbourhoods],
-            "places": self.place_count, "landmarks": [{**l, "at": self.local(l["at"]), "footprint": [self.local(p) for p in l.get("footprint", [])]}
+            "places": self.place_count, "landmarks": [{**l, "at": self.local(l["at"]), "footprint": [self.local(p) for p in l.get("footprint", [])],
+                           **({"front": [*self.local(l["front"][:2]), *self.local(l["front"][2:])]} if "front" in l else {}),
+                           **({"faces": [{**f, "at": [*self.local(f["at"][:2]), *self.local(f["at"][2:])]} for f in l["faces"]]} if "faces" in l else {})}
                           for l in self.cfg.get("landmarks", [])],
             "names": list(self.street_names), "palette": shades, "styles": list(self.styles.values()), "layouts": list(self.layouts.values()), "decks": decks, "ways": ways, "chunks": self.chunks}
         out = ROOT / "data" / "regions" / self.cfg["id"]
@@ -1628,6 +1758,7 @@ class Builder(Details, Passages, Gardens):
 
         def packed(value):
             return gzip.compress(json.dumps(value, separators=(",", ":")).encode(), 9, mtime=0)
+        print(f"corners left out: {lean(self.chunks)}; roads without walkers: {no_walking(ways, self.load('osm')['elements'], self.to_rd.transform, self.origin)}")
         blob = packed(world)
         (out / "world.json.gz").write_bytes(blob)
         totals = defaultdict(int)

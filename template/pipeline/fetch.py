@@ -35,7 +35,7 @@ BGT_LAYERS = [
     "straatmeubilair", "vegetatieobject_punt", "openbareruimtelabel",
     # Small things that make a street look real: gullies and manholes, stoops, steps and awnings, hedges, gutters, tram masts.
     "put", "gebouwinstallatie", "vegetatieobject_vlak", "vegetatieobject_lijn", "weginrichtingselement_lijn",
-    "weginrichtingselement_vlak", "mast", "pand_nummeraanduiding", "spoor",
+    "weginrichtingselement_vlak", "mast", "pand", "pand_nummeraanduiding", "spoor",
 ]
 PARCELS = "https://api.pdok.nl/kadaster/brk-kadastrale-kaart/ogc/v1/collections/perceel/items"
 EINDHOVEN = "https://data.eindhoven.nl/api/explore/v2.1/catalog/datasets"

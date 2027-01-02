@@ -34,6 +34,7 @@ def main():
     step("fetch", region)
     step("heights", region)
     step("surfaces", region)
+    step("monuments", region)  # gables and cornices of listed houses
     step("build", region)  # the next steps need the shapes
     if photos:
         for name in ("mapillary", "facades", "looks"):
@@ -50,6 +51,8 @@ def main():
     # A list of free photos to compare with. It is not needed for the map and takes long in a city, so it can be skipped.
     if "--photos" in sys.argv:
         step("commons", region)
+    # Every kind of mistake that was ever found in a map is looked for, against the sources; the check below plays the game on it as well.
+    step("audit", region)
     print("\n== check", flush=True)
     npm = shutil.which("npm")
     if not npm:
