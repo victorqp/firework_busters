@@ -312,6 +312,8 @@ export class Mission {
         this.flash("on");
       } else say(`${name(e.by)} caught ${name(e.id)}`, 3);
     } else if (e.type === "spotted") {
+      // Who else is after whom is their business; online the server does not even tell.
+      if (!mine(e.id) && !mine(e.by)) return;
       this.sound.alarm();
       buzz(80);
       this.flash("alarm");

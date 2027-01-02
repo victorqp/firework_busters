@@ -186,7 +186,7 @@ function check(id: string) {
   const fronts = chunks.flatMap((c) => c.buildings).flatMap((b) => b.p ?? []), usual = chunks.flatMap((c) => c.buildings).filter((b) => b.t).length;
   say(Array.isArray(world.places) && (world.places[0] < 5 || fronts.length > world.places[0] * 0.4), "shops, restaurants, bars, gyms and the like have their own front", `${fronts.length} fronts for ${world.places?.[0] ?? "?"} known places: ${Object.entries(fronts.reduce((o: any, p) => ({ ...o, [p[4]]: (o[p[4]] ?? 0) + 1 }), {})).map(([k, v]) => `${v} ${k}`).join(", ")}`);
   const things = Object.entries(chunks.reduce((o: Record<string, number>, c) => { for (const [k, v] of Object.entries(c.props) as any) o[k] = (o[k] ?? 0) + v.length; return o; }, {}));
-  const drawn = new Set([...FURNITURE, "tree", "lamp", "bollard", "sign", "corner", "name", "dash", "fence", "wall", "shrub", "park", "canopy", "place", "boat", "gully", "manhole", "hydrant", "grate", "mast", "pass", "pitch", "carport", "garage", "stoop", "steps", "awning", "platform", "zebra", "stop", "tramsign", "tramstop", "rail", "toy"]), blank = things.filter(([k]) => !drawn.has(k));
+  const drawn = new Set([...FURNITURE, "tree", "lamp", "bollard", "sign", "corner", "name", "dash", "fence", "wall", "shrub", "park", "canopy", "place", "boat", "gully", "manhole", "hydrant", "grate", "mast", "pass", "gate", "pitch", "carport", "garage", "stoop", "steps", "awning", "platform", "zebra", "stop", "tramsign", "tramstop", "rail", "toy"]), blank = things.filter(([k]) => !drawn.has(k));
   say(!blank.length && FURNITURE.every((k) => furniture(modelFor(k, 0.5))), "everything in the street has a model", blank.length ? `not drawn: ${blank.map(([k, n]) => `${n} ${k}`).join(", ")}` : things.filter(([k]) => FURNITURE.includes(k)).map(([k, n]) => `${n} ${k}`).join(", "));
   // The register calls child care, community centres and church halls "meeting", just like restaurants.
   const odd = chunks.flatMap((c) => c.buildings).filter((b) => b.t === 4 && (b.p ?? []).some((p: any) => !p[5] && ["food", "bar", "cafe"].includes(p[4])));
@@ -203,6 +203,19 @@ function check(id: string) {
   if (publishing) {
     const same = noted()[id] === fingerprint(id);
     if (same || id !== CONFIG.defaultRegion) { console.log(same ? "     rounds: played before with this same map and program" : "     rounds: not played, run `npm run check` before publishing"); return; }
+  }
+  // -- Whether one can get everywhere, and every house looks like one from the street
+  {
+    const run = (file: string) => { const r = spawnSync(process.execPath, ["--experimental-transform-types", "--no-warnings", file, id], { encoding: "utf8", maxBuffer: 1e8 }); return r.status === 0 ? JSON.parse(r.stdout) : null; };
+    const way = run("tools/reach.ts"), faces = run("tools/fronts.ts");
+    if (!way) say(false, "one can walk everywhere", "tools/reach.ts failed"); else {
+      few("places that nobody can walk to from the street", way.lost.length, way.nodes, 0.0006, way.lost.map((p: number[]) => `(${p})`));
+      few("stretches of path where one gets stuck", way.failed.length, way.nodes * 2, 0.0015, way.failed.map((p: any[]) => `(${p[4]})`));
+    }
+    if (!faces) say(false, "houses have a front", "tools/fronts.ts failed"); else {
+      few("houses without any door or window on the street side", faces.bare.length, faces.homes, 0.002, faces.bare.map((p: any[]) => `${p[0]} ${p[1]}`));
+      few("houses without a door or window on the ground floor", faces.few.length, faces.homes, 0.02, faces.few.map((p: any[]) => `${p[0]} ${p[1]}`));
+    }
   }
   // -- Whether it plays well
   const rings: Pt[][] = world.neighbourhoods.flatMap((n: any) => n.rings.map((r: number[]) => points(r))), within = (p: { x: number; y: number }) => rings.some((r) => insideRing([p.x, p.y], r));
@@ -273,6 +286,8 @@ function check(id: string) {
     few("passers-by and cyclists in the green", all("in the green", ["foot", "bike"]), all("looked at", ["foot", "bike"]), 0.04, at("in the green", ["foot", "bike"]));
     few("passers-by who walk on the road beside a pavement", all("along the road beside a pavement", ["foot"]), all("looked at", ["foot"]), 0.01, at("along the road beside a pavement", ["foot"]));
     few("passers-by who walk in the middle of a road", all("in the middle of a road", ["foot"]), all("looked at", ["foot"]), 0.03, at("in the middle of a road", ["foot"]));
+    few("passers-by who walk in a bunch", all("in a bunch", ["foot"]), all("looked at", ["foot"]), 0.02, at("in a bunch", ["foot"]));
+    few("cars and cyclists that stand still for somebody in the road", all("held up", ["car", "bike"]), all("looked at", ["car", "bike"]), 0.01, at("held up", ["car", "bike"]));
     few("cars that swing off their course", all("off its course", ["car"]), all("cars", ["car"]), 0.002, at("off its course", ["car"]));
     few("people and cars that do not move for twenty seconds", all("stood still"), all("in twenty seconds"), 0.005, at("stood still"));
     few("people and cars that only go up and down", all("came back"), all("in twenty seconds"), 0.05, at("came back"));

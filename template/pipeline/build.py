@@ -30,9 +30,11 @@ from passages import Passages
 import paving
 from agree import Addresses, agree
 from carports import carports, seen
+from gardens import Gardens, clear_fronts
+from gates import gates
 from measured import measure
 from paint import layouts, lift, paint, palette, styles
-from relief import Heights, relief
+from relief import NONE, Heights, relief
 
 ROOT = Path(__file__).resolve().parents[2]
 CHUNK = 250  # metres
@@ -77,7 +79,7 @@ def polygons(geom):
     return [p for g in getattr(geom, "geoms", []) for p in polygons(g)]
 
 
-class Builder(Details, Passages):
+class Builder(Details, Passages, Gardens):
     CHUNK, GROUND, CAR = CHUNK, GROUND, CAR
 
     def __init__(self, cfg):
@@ -538,10 +540,12 @@ class Builder(Details, Passages):
                          if f["properties"].get("relatieve_hoogteligging", 0) == 0])
         yards = STRtree([make_valid(shape(f["geometry"])) for f in self.load("bgt_onbegroeidterreindeel")
                          if f["properties"].get("fysiek_voorkomen") == "erf"])
+        looked = away = 0
+        read = layouts(ROOT / "regions" / f"{self.cfg['id']}.looks.json")[1]
         for n, b in enumerate(every):
             pts = [((b["o"][0] + b["v"][i]) / 100 + self.origin[0], (b["o"][1] + b["v"][i + 1]) / 100 + self.origin[1], b["v"][i + 2] / 100)
                    for i in range(0, len(b["v"]), 3)]
-            b["e"], best = [], (1e9, -1)
+            b["e"], best, low = [], (1e9, -1), []
             for k, face in enumerate(b["w"]):
                 p = [pts[i] for i in face[0]]
                 nx = sum((q[1] - r[1]) * (q[2] + r[2]) for q, r in zip(p, p[1:] + p[:1]))
@@ -556,6 +560,9 @@ class Builder(Details, Passages):
                 out = Point(mx + nx / size * 0.5, my + ny / size * 0.5)
                 hidden = any(m != n and tops[m] > mz for m in tree.query(out, predicate="intersects"))
                 b["e"].append(int(not hidden))
+                # The main wall may start on top of a low cellar that sticks out.
+                if not hidden and min(q[2] for q in p) < 1 and max(along) - min(along) > .9:
+                    low.append((k, a, c, nx / size, ny / size, max(along) - min(along), mx, my, max(q[2] for q in p)))
                 if not hidden and min(q[2] for q in p) < 0.5 and max(along) - min(along) > 3:
                     spot = Point(mx + nx / size * 3, my + ny / size * 3)
                     d = spot.distance(roads.geometries[roads.nearest(spot)])
@@ -564,7 +571,26 @@ class Builder(Details, Passages):
                         d = own.distance(spot)  # the door is on the side of the street in the address
                     if d < best[0]:
                         best = (d, k, a, c, nx / size, ny / size)
+            # A front may be made of several narrow parts, one behind the other, while the back is one wide wall. So where the
+            # front would look away from the street in the address, the parts that do look at it count together.
+            own = by_name.get(b["q"])
+            if own is not None and low:
+                at = self.footprints[b["id"]].centroid
+                q = own.interpolate(own.project(at)) if own.geom_type == "LineString" else min((g.interpolate(g.project(at)) for g in own.geoms), key=at.distance)
+                far = at.distance(q) or 1
+                tx, ty = (q.x - at.x) / far, (q.y - at.y) / far
+                # Nor is the garage that sticks out the front, but the house behind it. What was read from a photo stays as it was read.
+                if far < 45 and (best[1] < 0 or best[4] * tx + best[5] * ty < -.3 or b["id"] not in read):
+                    ahead = [v for v in low if v[3] * tx + v[4] * ty > .5]
+                    first = min((own.distance(Point(v[6], v[7])) for v in ahead), default=0)
+                    ahead = [v for v in ahead if own.distance(Point(v[6], v[7])) < first + 7]
+                    if sum(v[5] for v in ahead) > 2.4:
+                        k, a, c, ux, uy, *_ = max(ahead, key=lambda v: min(v[5], 6) * v[8])  # the main wall, not the low garage beside it
+                        best = (0, k, a, c, ux, uy)
             b["d"] = best[1]
+            if own is not None and low and best[1] >= 0 and far < 45:
+                looked += 1
+                away += best[4] * tx + best[5] * ty < -.5
             # Front garden: private ground between the front and the pavement. "g" is its depth in cm.
             b["g"] = 0
             if best[1] >= 0 and tops[n] > 3.6:
@@ -582,6 +608,8 @@ class Builder(Details, Passages):
                         break
                 if deep >= .6:
                     b["g"] = round(min(deep, 6) * 100)
+
+        print(f"fronts that look away from the street in their address: {away} of {looked}")
 
     def colours(self):
         """Give every building palette numbers "c": wall, ground floor, sloped roof, flat roof (-1 when unknown)."""
@@ -808,12 +836,9 @@ class Builder(Details, Passages):
             p = f["properties"]
             self.add("name", *f["geometry"]["coordinates"][:2], p.get("openbareruimtenaam", ""))
 
-    def decks(self, height=5.5, slope=0.06):
-        """Cycle and foot bridges over roads, with ramps that follow the connected paths down to the ground.
-
-        Bridges over water stay level, because the game's ground is flat.
-        Returns [bridge?, half width, x, y, z, ...] with absolute centimetres.
-        """
+    def flyovers(self):
+        """Finds the cycle and foot bridges that go over a road, and the paths that lead up to them. How high they are is
+        measured later, see lift()."""
         soft = {"cycleway", "footway", "path", "pedestrian", "track"}
         ways = []
         for e in self.load("osm")["elements"]:
@@ -823,59 +848,140 @@ class Builder(Details, Passages):
                 layer = tags.get("layer", "0")
                 ways.append((tags, e["nodes"], LineString(pts), int(layer) if layer.lstrip("-").isdigit() else 0))
         roads = [w for w in ways if w[0]["highway"] not in soft | {"steps", "service", "platform"}]
-        paths = [w for w in ways if w[0]["highway"] in soft]
+        paths = [w for w in ways if w[0]["highway"] in soft | {"steps"}]
         bridges = [w for w in paths if w[0].get("bridge")]
-        high = [w for w in bridges if any(r[3] < w[3] and r[2].crosses(w[2]) for r in roads)]
+
+        def seen(p):
+            """What the laser scan saw at a point, the lower part of it, in cm above sea level."""
+            i, j = int((self.heights.y1 - p.y) * 2), int((p.x - self.heights.x0) * 2)
+            v = self.heights.dsm[max(0, i - 2):i + 3, max(0, j - 2):j + 3]
+            v = v[v != NONE]
+            return float(np.percentile(v, 30)) if len(v) else None
+
+        def over(path, road):
+            """Whether a path really passes above a road: two bridges side by side over a canal are not one over the other."""
+            cross = road.intersection(path)
+            if cross.is_empty or not self.heights:
+                return not cross.is_empty
+            p = cross if cross.geom_type == "Point" else cross.representative_point()
+            top, at = seen(p), road.project(p)
+            beside = [v for d in (-14, -10, 10, 14) if 0 <= at + d <= road.length and (v := seen(road.interpolate(at + d))) is not None]
+            i, j = int(self.heights.y1 - p.y), int(p.x - self.heights.x0)
+            land = self.heights.dtm[max(0, i - 25):i + 26, max(0, j - 25):j + 26]
+            land = land[land != NONE]
+            # Above the road, and above the streets around: a road that is low over the water says little.
+            return top is None or (not beside or top - float(np.median(beside)) > 230) and (not len(land) or top - float(np.percentile(land, 70)) > 180)
+        high = [w for w in bridges if any(r[3] < w[3] and r[2].crosses(w[2]) and over(w[2], r[2]) for r in roads)]
         # The approach spans that touch a raised bridge belong to it.
         nodes = {n for w in high for n in w[1]}
         high += [w for w in bridges if w not in high and nodes & set(w[1])]
         self.raised = unary_union([w[2] for w in high]) if high else Point(0, 0)
+        self.up = {"graph": defaultdict(list), "where": {}, "high": [], "near": []}
         if not high:
-            return []
-        graph, where, split = defaultdict(list), {}, []
+            return
+        graph, where = self.up["graph"], self.up["where"]
         for k, (tags, ids, line, _) in enumerate(paths):
+            above = any(tags is w[0] for w in high)
             chain, pts = [ids[0]], list(line.coords)
             where[ids[0]] = pts[0]
             for i in range(1, len(pts)):
                 (ax, ay), (bx, by) = pts[i - 1], pts[i]
-                n = max(1, math.ceil(math.hypot(bx - ax, by - ay) / 4))
+                n = max(1, math.ceil(math.hypot(bx - ax, by - ay) / 3))
                 for j in range(1, n + 1):
                     node = ids[i] if j == n else (k, i, j)
                     where[node] = (ax + (bx - ax) * j / n, ay + (by - ay) * j / n)
                     chain.append(node)
-            for a, b in zip(chain, chain[1:]):
-                d = math.dist(where[a], where[b])
-                graph[a].append((b, d))
-                graph[b].append((a, d))
-            split.append((tags, chain))
-        level = {n: height for w in high for n in w[1]}
-        for tags, chain in split:  # points inserted between the original nodes of a raised bridge
-            if any(tags is w[0] for w in high):
-                level.update((n, height) for n in chain)
-        queue = [(-h, str(n), n) for n, h in level.items()]
+            if above:
+                self.up["high"].append((tags, chain))
+            else:
+                for a, b in zip(chain, chain[1:]):
+                    graph[a].append((b, tags))
+                    graph[b].append((a, tags))
+        # The paths up to 250 m away: there the ground is taken as it was measured.
+        far = {n: 0. for _, chain in self.up["high"] for n in chain}
+        queue = [(0., str(n), n) for n in far]
         heapq.heapify(queue)
         while queue:
-            h, _, a = heapq.heappop(queue)
-            if -h < level.get(a, 0):
+            d, _, a = heapq.heappop(queue)
+            if d > far[a]:
                 continue
-            for b, d in graph[a]:
-                nh = -h - slope * d
-                if nh > level.get(b, 0) + 1e-9:
-                    level[b] = nh
-                    heapq.heappush(queue, (-nh, str(b), b))
-        road_lines = unary_union([r[2] for r in roads])
-        out = []
-        for tags, chain in split:
-            is_bridge = any(tags is w[0] for w in high)
-            half = 175 if tags["highway"] == "cycleway" else 110
-            ring = tags.get("name") in {l["name"] for l in self.cfg.get("landmarks", []) if l["kind"] == "ring-bridge"} and is_bridge
+            for b, _ in graph[a]:
+                e = d + math.dist(where[a], where[b])
+                if e < min(250, far.get(b, 1e9)):
+                    far[b] = e
+                    self.up["near"].append(LineString([where[a], where[b]]))
+                    heapq.heappush(queue, (e, str(b), b))
+
+    def lift(self, ground, level):
+        """Bridges over a road, as high as the laser scan saw them, and what leads up to them where that is not an embankment
+        but stairs or a ramp on posts. Returns [1, or 2 for the deck of a landmark, half width, x, y, z, x, y, z] in cm."""
+        if not self.up["high"]:
+            return []
+        h, where = self.heights, self.up["where"]
+
+        def at(grid, x, y):
+            i, j = int(h.y1 - y), int(x - h.x0)
+            return float(grid[min(max(i, 0), grid.shape[0] - 1), min(max(j, 0), grid.shape[1] - 1)])
+
+        def top(x, y):
+            """The lower part of what was seen around a point: the deck, not the railing or a tree above it."""
+            i, j = int((h.y1 - y) * 2), int((x - h.x0) * 2)
+            seen = h.dsm[max(0, i - 2):i + 3, max(0, j - 2):j + 3]
+            seen = seen[seen != NONE]
+            seen = seen - at(level, x, y)
+            seen = seen[seen < 950]  # higher up there are cables, masts and trees
+            return float(np.percentile(seen, 30)) if len(seen) else math.nan
+
+        rings = {l["name"]: l for l in self.cfg.get("landmarks", []) if l["kind"] == "ring-bridge"}
+        z, out = {}, []
+        # A ring is level; what meets it takes its height.
+        for tags, chain in self.up["high"]:
+            if tags.get("name") in rings:
+                rings[tags["name"]].setdefault("seen", []).extend(v for n in chain if not math.isnan(v := top(*where[n])))
+        for l in rings.values():
+            if l.get("seen"):
+                l["deck"] = round(float(np.median(l.pop("seen"))) / 100, 2)
+        for tags, chain in self.up["high"]:
+            if tags.get("name") in rings:
+                z.update((n, rings[tags["name"]]["deck"] * 100) for n in chain)
+        for tags, chain in self.up["high"]:
+            if tags.get("name") in rings:
+                continue
+            seen = np.array([top(*where[n]) for n in chain])
+            good = ~np.isnan(seen)
+            if not good.any():
+                continue
+            seen = np.interp(np.arange(len(seen)), np.nonzero(good)[0], seen[good])
+            calm = [float(np.median(seen[max(0, k - 2):k + 3])) for k in range(len(seen))]
+            for n, v in zip(chain, calm):
+                z.setdefault(n, v)
+        half = lambda tags: 175 if tags["highway"] == "cycleway" else 110
+        add = lambda kind, tags, a, b: out.append([kind, 250 if kind == 2 else half(tags), *self.cm(*where[a]), round(z[a]), *self.cm(*where[b]), round(z[b])])
+        for tags, chain in self.up["high"]:
             for a, b in zip(chain, chain[1:]):
-                za, zb = level.get(a, 0), level.get(b, 0)
-                if max(za, zb) <= 0:
+                if a in z and b in z:
+                    add(2 if tags.get("name") in rings else 1, tags, a, b)
+        # From both ends on, until the ground is there.
+        queue, done, steep = [n for _, chain in self.up["high"] for n in (chain[0], chain[-1]) if n in z], set(z), 0
+        for a in queue:
+            if abs(at(ground, *where[a]) - z[a]) < 30:
+                continue
+            for b, tags in self.up["graph"][a]:
+                if b in done:
                     continue
-                open_below = is_bridge or LineString([where[a], where[b]]).distance(road_lines) < 7
-                out.append([2 if ring else int(open_below), 250 if ring else half,
-                            *self.cm(*where[a]), round(za * 100), *self.cm(*where[b]), round(zb * 100)])
+                d, stairs = math.dist(where[a], where[b]), tags["highway"] == "steps"
+                low, seen, fall = at(ground, *where[b]), top(*where[b]), d * (60 if stairs else 14) + 15
+                if abs(low - z[a]) <= fall:
+                    z[b] = low  # back on the ground
+                elif not math.isnan(seen) and abs(seen - z[a]) <= fall and seen > low + 40:
+                    z[b] = seen
+                else:
+                    z[b] = z[a] + math.copysign(min(fall - 10, abs(low - z[a])), low - z[a])
+                    steep += 1
+                done.add(b)
+                add(1, tags, a, b)
+                queue.append(b)
+        print(f"bridges over roads: {len(self.up['high'])} ways, {len(out)} pieces, {steep} without a measured height; highest {max((d[4] for d in out), default=0) / 100:.1f} m")
         return out
 
     def network(self):
@@ -901,6 +1007,8 @@ class Builder(Details, Passages):
             line = LineString([self.to_rd.transform(p["lon"], p["lat"]) for p in e["geometry"]])
             if not self.inside.intersects(line):
                 continue
+            if e["id"] in getattr(self, "under", {}):
+                line = line.difference(unary_union(self.under[e["id"]]))
             speed = tags.get("maxspeed", "30")
             kind = kinds.get(tags["highway"], "car")
             if kind == "car":
@@ -1102,14 +1210,19 @@ class Builder(Details, Passages):
                 line = self.open_up(line)
                 drawn.append(line)
                 fence(f["properties"].get("type", "hek"), line)
+        around = STRtree(list(self.solid) or [Point(0, 0)])
         for f in self.load("bgt_scheiding_vlak"):
             if f["properties"].get("relatieve_hoogteligging", 0) != 0 or f["properties"].get("type") == "kademuur":
                 continue  # quays are drawn with the water
             for p in polygons(self.open_up(make_valid(shape(f["geometry"])).intersection(self.area).simplify(.05).buffer(0))):
                 drawn.append(p)
                 c = p.representative_point()
-                self.chunks[self.key(c.x, c.y)]["props"]["wall"].append(
-                    [[self.flat(r.coords[:-1]) for r in (p.exterior, *p.interiors)], height(LineString(p.exterior.coords), f["properties"].get("type"))])
+                wall = [[self.flat(r.coords[:-1]) for r in (p.exterior, *p.interiors)], height(LineString(p.exterior.coords), f["properties"].get("type"))]
+                # A low wall around a patch of green is a planter of concrete: what grows in it makes it look higher from above.
+                if p.interiors and sum(Polygon(r).area for r in p.interiors) < 250 and not any(Polygon(r).intersects(self.solid[k]) for r in p.interiors for k in around.query(Polygon(r))):
+                    tops = sorted(t for k in range(int(p.exterior.length)) if (t := self.heights.above(*p.exterior.interpolate(k).coords[0][:2], .3)) == t and t > .2) if self.heights else []
+                    wall = [wall[0], round(min(max(tops[len(tops) // 5] if tops else .45, .35), .8) * 100), "stone"]
+                self.chunks[self.key(c.x, c.y)]["props"]["wall"].append(wall)
         # Dutch school yards are fenced all around, but the national map seldom has all of it.
         for yard, built in self.yards():
             fence("hek", self.open_up(yard.exterior.difference(built.buffer(1)).difference(unary_union([g.buffer(2.5) for g in drawn]))), 130)
@@ -1257,15 +1370,26 @@ class Builder(Details, Passages):
         seen = street - float(np.percentile(low, 5)) / 100 if len(low) >= 8 else 0
         return min(2.6, seen) if seen > .7 else 1.1
 
-    def slopes(self, decks):
+    def tunnel_mouths(self):
+        """Where roads for cars go into a tunnel of some length."""
+        out = []
+        for e in self.load("osm")["elements"]:
+            tags = e.get("tags") or {}
+            if e["type"] == "way" and tags.get("tunnel") == "yes" and tags.get("highway") in ("motorway", "trunk", "primary", "secondary", "tertiary", "unclassified", "residential") and len(e["geometry"]) > 1:
+                line = LineString([self.to_rd.transform(p["lon"], p["lat"]) for p in e["geometry"]])
+                if line.length > 90:
+                    out += [Point(line.coords[0]), Point(line.coords[-1])]
+        return out
+
+    def slopes(self):
         """Ground that is not level with the streets, per chunk: one height per 2 m in steps of 5 cm; 1000 + n is a run of n zeros."""
         if not self.heights:
-            return
-        paths = [LineString([(d[2] / 100 + self.origin[0], d[3] / 100 + self.origin[1]), (d[5] / 100 + self.origin[0], d[6] / 100 + self.origin[1])]).buffer(d[1] / 100)
-                 for d in decks]
-        h, n = relief(self.heights, self.load, self.solid, paths, self.quays), CHUNK // 2 + 1
+            return []
+        h, level = relief(self.heights, self.load, self.solid, [p.buffer(14) for p in self.up["near"]], self.quays, self.tunnel_mouths())
+        n = CHUNK // 2 + 1
         self.sheets(h)
         self.spans(h)
+        decks = self.lift(h, level)
         cells = 0
         for key in list(self.chunks):
             cx, cy = map(int, key.split(","))
@@ -1286,6 +1410,7 @@ class Builder(Details, Passages):
                 out.append(v)
             self.chunks[key]["relief"] = out
         print(f"relief: {cells * 4 / 1e4:.0f} hectares above or below street level")
+        return decks
 
     def bridge_decks(self):
         """Everything one walks or drives on over water, by what it is paved with."""
@@ -1337,7 +1462,15 @@ class Builder(Details, Passages):
         in cm is plane[0] + (plane[1] x + plane[2] y) / 1000 for x and y in metres, between plane[3] and plane[4]."""
         n, all_decks = 0, self.bridge_decks()
         bank = ~self.heights.mask([p for w in self.wide if not w.is_empty for p in polygons(w.buffer(-1.6))])
+        walks = [(e["id"], LineString([self.to_rd.transform(p["lon"], p["lat"]) for p in e["geometry"]]), "bridge" in e["tags"])
+                 for e in self.load("osm")["elements"] if e["type"] == "way" and "highway" in (e.get("tags") or {}) and len(e["geometry"]) > 1]
+        walk_tree, self.under = STRtree([line for _, line, _ in walks]), defaultdict(list)
+
+        def ground(p):
+            return float(h[min(max(int(self.heights.y1 - p.y), 0), h.shape[0] - 1), min(max(int(p.x - self.heights.x0), 0), h.shape[1] - 1)])
         for body in polygons(unary_union([g.buffer(.4) for _, g in all_decks])):
+            if body.distance(self.raised) < 1:
+                continue  # over a road, see lift()
             spot = self.heights.mask([body.buffer(2.5)])
             if not (np.abs(h[spot]) > 10).any():
                 continue
@@ -1384,6 +1517,25 @@ class Builder(Details, Passages):
                 keep = (off < 3) | bank[rows, cols]
                 pull = np.clip(1.35 - off / 6.7, 0, 1) * keep
                 h[rows, cols] = np.round(h[rows, cols] * (1 - pull) + (level - 2) * pull)
+            # Wherever a path walks onto it there is no step, also where the register has no paving. What goes on far below passes under it.
+            on = []
+            for i in walk_tree.query(body, predicate="intersects"):
+                way, line, is_bridge = walks[i]
+                edge = line.intersection(body.exterior)
+                ends = [(c, [q for d in (-3.5, 3.5) if not body.covers(q := line.interpolate(min(max(line.project(c) + d, 0), line.length)))])
+                        for c in getattr(edge, "geoms", [edge]) if c.geom_type == "Point"]
+                lower = [deck(*np.array([[self.heights.y1 - c.y - .5], [c.x - self.heights.x0 - .5]]))[1][0] - ground(q) for c, out in ends for q in out]
+                if lower and min(lower) > 150 and not is_bridge:
+                    self.under[way].append(body.buffer(.8))
+                else:
+                    on += [c for c, _ in ends]
+            if on:
+                on = unary_union(on)
+                rows, cols = np.nonzero(self.heights.mask(polygons(on.buffer(3))))
+                if len(rows):
+                    xy, level = deck(rows, cols)
+                    pull = np.clip(1.6 - distance(points(xy), on) / 1.8, 0, 1)
+                    h[rows, cols] = np.round(h[rows, cols] * (1 - pull) + (level - 2) * pull)
             for kind, g in all_decks:
                 if not g.intersects(body):
                     continue
@@ -1395,7 +1547,7 @@ class Builder(Details, Passages):
                             for p in polygons(g.intersection(box(x, y, x + CHUNK, y + CHUNK)).simplify(.05)):
                                 self.chunks[f"{cx},{cy}"].setdefault("span", []).append([kind, [self.flat(r.coords[:-1]) for r in (p.exterior, *p.interiors)], plane])
             n += 1
-        print(f"bridges with a floor of their own: {n}")
+        print(f"bridges with a floor of their own: {n}; paths that pass below one: {len(self.under)}")
 
     def find_landmarks(self):
         """Landmarks that only have a name get their place from OpenStreetMap."""
@@ -1419,11 +1571,11 @@ class Builder(Details, Passages):
         self.cfg["landmarks"] = [l for l in self.cfg.get("landmarks", []) if "at" in l]
 
     def run(self):
-        decks = self.decks()
-        self.ground()
-        count = self.buildings()
         path = self.raw / "heights.npz"
         self.heights = Heights(self.raw) if path.exists() else None
+        self.flyovers()
+        self.ground()
+        count = self.buildings()
         self.passages()
         opened = unary_union(self.pass_ways) if self.pass_ways else Point(0, 0)
         self.solid = [g.difference(opened) if self.pass_ways and len(self.pass_tree.query(g, predicate="intersects")) else g for g in self.footprints.values() if g.area > 0]
@@ -1435,9 +1587,11 @@ class Builder(Details, Passages):
         shades = self.colours()
         self.props()
         self.fences()
+        self.gardens()
+        clear_fronts(self.chunks)
         self.canals()
         self.boats()
-        self.slopes(decks)
+        decks = self.slopes()
         self.floors()
         self.cycle_lines()
         self.shrubs()
@@ -1458,6 +1612,8 @@ class Builder(Details, Passages):
         self.stops()
         print("kept clear:", dict(self.moved))
         self.find_landmarks()
+        ways = self.network()
+        gates(self.chunks, ways, CHUNK)
         world = {
             "id": self.cfg["id"], "name": self.cfg["name"], "shortName": self.cfg.get("shortName", self.cfg["name"]), "city": self.cfg.get("cityAdapter", ""),
             "origin": self.origin, "center": self.to_rd.transform(*self.origin, direction="INVERSE"), "chunkSize": CHUNK, "groundOrder": GROUND,
@@ -1466,7 +1622,7 @@ class Builder(Details, Passages):
                                 for p in polygons(shape(n["geometry"]))]} for n in self.neighbourhoods],
             "places": self.place_count, "landmarks": [{**l, "at": self.local(l["at"]), "footprint": [self.local(p) for p in l.get("footprint", [])]}
                           for l in self.cfg.get("landmarks", [])],
-            "names": list(self.street_names), "palette": shades, "styles": list(self.styles.values()), "layouts": list(self.layouts.values()), "decks": decks, "ways": self.network(), "chunks": self.chunks}
+            "names": list(self.street_names), "palette": shades, "styles": list(self.styles.values()), "layouts": list(self.layouts.values()), "decks": decks, "ways": ways, "chunks": self.chunks}
         out = ROOT / "data" / "regions" / self.cfg["id"]
         out.mkdir(parents=True, exist_ok=True)
 

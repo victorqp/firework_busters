@@ -17,7 +17,7 @@ const LOOKS: [Look, number][] = [["run", 0.13], ["dog", 0.2], ["vest", 0.1], ["w
 interface Stop { x: number; y: number; speed: number; bend: number }
 /** One piece of way: points along it, each with the place to keep to the right of the middle and the room around that. */
 interface Lane { at: number[]; side: number[]; low: number[]; high: number[]; /** What one walks on: 0 a pavement or path, 1 a cycle path, 2 the edge of a road, 3 the green. */ rank: number; /** The side of the street, 1 for right. */ hand: number; /** Too short to have a pavement of its own, such as the mouth of a side street. */ bare: boolean }
-interface Mover { /** The side of the street somebody walks on, and how far from its middle. */ hand: number; off: number; /** Has turned round at the end of a pavement before; nobody paces up and down. */ turned?: boolean; /** Seconds of standing behind somebody; after a while one simply walks on. */ wait: number; from: number; to: number; /** What comes next, always some way ahead. */ rail: Stop[]; last: number; speed: number; now: number; x: number; y: number; z: number; heading: number; tint: THREE.Color; pace: number; phase: number; /** Own place across the pavement, and how far to step aside for the player. */ drift: number; dodge: number; /** Which car it is. */ model: number; look: Look; seed: number }
+interface Mover { /** How far to the left somebody who stands in the road has to be passed. */ swerve?: number; /** The side of the street somebody walks on, and how far from its middle. */ hand: number; off: number; /** Has turned round at the end of a pavement before; nobody paces up and down. */ turned?: boolean; /** Seconds of standing behind somebody; after a while one simply walks on. */ wait: number; from: number; to: number; /** What comes next, always some way ahead. */ rail: Stop[]; last: number; speed: number; now: number; x: number; y: number; z: number; heading: number; tint: THREE.Color; pace: number; phase: number; /** Own place across the pavement, and how far to step aside for the player. */ drift: number; dodge: number; /** Which car it is. */ model: number; look: Look; seed: number }
 
 /**
  * How many to keep around the player: [day at 10:00, night at 22:00]. On New Year's Eve many people walk
@@ -83,7 +83,7 @@ export class Traffic {
     if (kind === "foot") for (let i = 0; i < 12 && rank(s) > 0; i++) { const t = spots[Math.floor(Math.random() * spots.length)]; if (rank(t) < rank(s)) s = t; }
     if (kind === "foot" && !first) {
       // Keep the streets in view alive: when few people can be seen, let the next ones come from the far end.
-      const sight = (p: [number, number]) => this.map.walls.clear([x, y], p), shown = this.movers.foot.filter((m) => m.x < 1e8 && !Number.isNaN(m.heading) && sight([m.x, m.y])).length;
+      const sight = (p: [number, number]) => this.map.walls.clear([x, y], p), shown = this.movers.foot.filter((m) => m.x < 1e8 && sight(Number.isNaN(m.heading) ? [m.rail[0].x, m.rail[0].y] : [m.x, m.y])).length; // also those of this very moment
       if (shown < SHOWN) for (let i = 0; i < 14; i++) {
         const t = spots[Math.floor(Math.random() * spots.length)], at = this.nets.foot.nodes[t.from];
         const to = this.nets.foot.nodes[t.to], d = Math.hypot(at[0] - x, at[1] - y);
@@ -99,6 +99,8 @@ export class Traffic {
     const m: Mover = { hand, off: 0, from: s.from, to: s.to, rail: [], last: s.speed, wait: 0, now: 0, x: 0, y: 0, z: 0, heading: NaN, phase: Math.random() * 6, pace: 0.85 + Math.random() * 0.3,
       speed: this.top(kind, s.speed), drift: kind === "foot" ? (Math.random() - 0.5) * 1.1 : 0, dodge: 0, tint: kind === "bus" ? new THREE.Color("#c8102e") : pick(kind === "car" ? CARS[model].colors : look === "run" ? SPORT : COATS), model, look, seed: Math.floor(Math.random() * 1e5) };
     m.rail = this.stops(kind, m, s.from, s.to, s.speed);
+    // Not in a bunch: the next try is half a second away, somewhere else.
+    if (kind === "foot") { const [p] = m.rail; if (this.movers.foot.some((o) => { const q = Number.isNaN(o.heading) ? o.rail[0] : o; return Math.hypot(q.x - p.x, q.y - p.y) < 9; })) return; }
     this.movers[kind].push(m);
   }
 
@@ -336,9 +338,15 @@ export class Traffic {
           // Two in the very same place: the one with the higher number waits.
           if (d < gap && Math.abs(-dx * cy + dy * cx) < 0.7 && Math.cos(o.heading - m.heading) > 0.3 && (f > 0.05 || (f > -0.05 && o.seed > m.seed))) goal = Math.min(goal, d < gap * 0.55 ? 0 : o.now * 0.85);
         }
-        const near = Math.hypot(me.x - m.x, me.y - m.y) < (kind === "bike" ? 7 : 3.2) && (me.x - m.x) * cx + (me.y - m.y) * cy > -0.4, left = -(me.x - m.x) * cy + (me.y - m.y) * cx > 0;
-        m.dodge += ((near && Math.abs(me.z - m.z) < 2 ? (left ? 1.1 : -1.1) : 0) - m.dodge) * Math.min(1, dt * 3);
-      } else if (ahead(me, kind === "bus" ? 5 : 2)) goal = 0;
+        const near = Math.hypot(me.x - m.x, me.y - m.y) < (kind === "bike" ? 9 : 3.2) && (me.x - m.x) * cx + (me.y - m.y) * cy > -0.4, left = -(me.x - m.x) * cy + (me.y - m.y) * cx > 0;
+        m.dodge += ((near && Math.abs(me.z - m.z) < 2 ? (left ? 1 : -1) * (kind === "bike" ? 1.5 : 1.1) : 0) - m.dodge) * Math.min(1, dt * 3);
+      } else if (ahead(me, kind === "bus" ? 5 : 3)) {
+        // Somebody stands in the road: round them on the side with more room. When there is none, on at a walking pace; see push().
+        const across = -(me.x - m.x) * cy + (me.y - m.y) * cx, room = (s: number) => [3, 6, 9].every((f) => { const x = me.x + cx * (f - 6) - cy * s * 2.3, y = me.y + cy * (f - 6) + cx * s * 2.3; return this.on(["asphalt", "brickroad", "busway"], x, y) && !heavy.some((o) => o !== m && Math.hypot(o.x - x, o.y - y) < 3.5); });
+        const side = across > 0 ? [-1, 1] : [1, -1], way = side.find(room);
+        m.swerve = way === undefined ? 0 : across + way * 2.3;
+        goal = Math.min(goal, way === undefined ? 1.1 : 3.2);
+      }
       else if (kind === "car" || kind === "bus") for (const o of heavy) if (o !== m && ahead(o, 4) && Math.cos(o.heading - m.heading) > 0.3) { goal = Math.min(goal, o.now * 0.8); break; }
     }
     for (let i = 0, d = 0, x = m.x, y = m.y; i < m.rail.length && d < how.ahead; i++) {
@@ -350,6 +358,10 @@ export class Traffic {
     if (Math.abs(m.dodge) > 0.05) { const x = m.x + cos * 0.8 + sin * m.dodge, y = m.y + sin * 0.8 - cos * m.dodge; if (this.on(HARD, x, y) && (kind !== "foot" || !this.driven(x, y) || this.driven(m.x, m.y)) && this.map.walls.distance(x, y, 0.5) > 0.4) { tx = x + cos * 0.8; ty = y + sin * 0.8; } }
     const way = Math.atan2(ty - m.y, tx - m.x), off = Math.atan2(Math.sin(way - m.heading), Math.cos(way - m.heading));
     if (Math.abs(off) > 0.6) goal = Math.min(goal, Math.max(kind === "foot" ? 0.35 : 1.1, goal * Math.cos(off)));
+    if (m.swerve && (kind === "car" || kind === "bus")) {
+      const passed = (me.x - m.x) * cos + (me.y - m.y) * sin < -2.5; if (passed || Math.hypot(me.x - m.x, me.y - m.y) > 16) m.swerve = 0;
+      else { tx = m.x + cos * 5 - sin * m.swerve; ty = m.y + sin * 5 + cos * m.swerve; }
+    }
     // Everything moves the way it faces, at its own speed: nobody is ever pulled to another place.
     m.now += Math.max(-how.brake * dt, Math.min(how.up * dt, goal - m.now));
     m.heading += Math.max(-how.turn, Math.min(how.turn, off * 4)) * dt;
@@ -362,6 +374,26 @@ export class Traffic {
     }
     m.z = this.map.surface.height(m.x, m.y, m.z) ?? m.z;
     m.phase += m.now * dt * (kind === "bike" ? 1.6 : m.look === "run" ? 2.1 : 3.3);
+  }
+
+  /** Where the player ends up when a car or a bicycle has no way round: a step aside. */
+  push(me: { x: number; y: number; z: number }) {
+    for (const [list, long, wide] of [[this.movers.car, 2.5, 1.25], [this.movers.bus, 6, 1.6], [this.movers.bike, 0.9, 0.5]] as [Mover[], number, number][]) for (const m of list) {
+      if (m.x > 1e8 || Number.isNaN(m.heading) || Math.abs(m.z - me.z) > 2 || m.now < 0.2) continue;
+      const cx = Math.cos(m.heading), cy = Math.sin(m.heading), dx = me.x - m.x, dy = me.y - m.y, f = dx * cx + dy * cy, a = -dx * cy + dy * cx;
+      if (Math.abs(f) > long || Math.abs(a) > wide) continue;
+      const by = (a >= 0 ? 1 : -1) * Math.min(0.12, wide - Math.abs(a));
+      me.x -= cy * by; me.y += cx * by;
+    }
+  }
+  /** The nearest pavement or path beside a place in the road, or the place itself. */
+  aside(x: number, y: number): { x: number; y: number } {
+    if (!this.driven(x, y) && !this.on(["cycleway"], x, y)) return { x, y };
+    for (let r = 1; r <= 14; r += 0.5) for (let k = 0; k < 24; k++) {
+      const a = (k * Math.PI) / 12, p = { x: x + Math.cos(a) * r, y: y + Math.sin(a) * r }, far = { x: x + Math.cos(a) * (r + 0.7), y: y + Math.sin(a) * (r + 0.7) };
+      if (this.on(WALK, p.x, p.y) && !this.driven(p.x, p.y) && this.on(WALK, far.x, far.y) && this.map.walls.distance(p.x, p.y, 0.8) > 0.7 && this.map.walls.clear([x, y], [p.x, p.y])) return p;
+    }
+    return { x, y };
   }
 
   private draw() {

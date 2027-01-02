@@ -20,6 +20,7 @@ import { gather, keepLobby, loadLobby } from "./lobby.ts";
 import { endSession, keepSession, loadSession, type Session } from "./session.ts";
 import { Sound } from "./sound.ts";
 import { tools, visiting } from "./tester.ts";
+import { visit } from "./visit.ts";
 import { Traffic } from "./traffic.ts";
 import { openBoard, sendScores } from "./board.ts";
 import { $, buzz, catchBack, choice, cleanName, closeTop, immerse, markLongSheets, sheetOpen, isTouch, saveSettings, say, settings, type Quality } from "./ui.ts";
@@ -142,12 +143,14 @@ function play(world: World, mode: Mode, intro: Intro | null, start: Pt | null, r
     controls.grab(view);
   };
   if (tools && !online) (globalThis as any).teleport = (x: number, y: number) => { Object.assign(me, { x, y }); me.z = surface.height(x, y, 0) ?? 0; };
+  if (visiting) (globalThis as any).where = () => ({ x: me.x, y: me.y });
   if (tools && !online) (globalThis as any).dive = (to: { x: number; y: number }) => big.onDive?.(to, { ...to, metres: 400 });
   if (tools && !online) big.onDive = (to, shown) => {
     land();
     const spot = spawn(world, [to.x, to.y]);
     // The player is there at once, so houses, cars and people around the landing spot get ready on the way down.
-    Object.assign(me, { x: spot.x, y: spot.y });
+    Object.assign(me, traffic.aside(spot.x, spot.y)); // not in front of a car
+    scenery.obstacles.resolve(me, 0.4);
     me.z = surface.height(me.x, me.y, 10) ?? 0;
     eye = me.z;
     controls.yaw = spot.yaw;
@@ -202,7 +205,8 @@ function play(world: World, mode: Mode, intro: Intro | null, start: Pt | null, r
     const open = (yaw: number) => { let far = 0; for (const side of [-0.35, 0, 0.35]) { let d = 2; while (d < 90 && gameMapData.walls.clear([me.x, me.y], [me.x - Math.sin(yaw + side) * d, me.y + Math.cos(yaw + side) * d])) d += 4; far += side ? d * 0.5 : d; } return far; };
     controls.yaw = Array.from({ length: 16 }, (_, i) => (i * Math.PI) / 8).map((yaw) => [open(yaw), yaw]).sort((a, b) => b[0] - a[0])[0][1];
   }
-  const mission = new Mission(gameMapData, scenery.scene, mode, region, world.shortName, sound,
+  document.body.classList.toggle("visiting", visiting);
+  const mission = visiting ? visit(me) : new Mission(gameMapData, scenery.scene, mode, region, world.shortName, sound,
     online ? { round: online } : resume?.game ? { restore: resume.game, id: resume.round } : { role, name: settings.name, centre: { x: me.x, y: me.y }, wish: Boolean(start) }, (at, kind) => { if (!online) fireworksAt(at, kind); }, nearestName);
   if (online) {
     online.onParty = (at, kind, view) => fireworksAt(at, kind, view);
@@ -217,7 +221,7 @@ function play(world: World, mode: Mode, intro: Intro | null, start: Pt | null, r
     addEventListener("pagehide", () => { if (leaving) online.leave(); });
   }
   if (!resume || online) {
-    Object.assign(me, mission.me.pos);
+    Object.assign(me, online ? mission.me.pos : traffic.aside(mission.me.pos.x, mission.me.pos.y));
     me.z = surface.height(me.x, me.y, 10) ?? 0;
     eye = me.z;
     for (let i = 0; i < 6; i++) scenery.buildNext(me.x, me.y);
@@ -314,7 +318,8 @@ function play(world: World, mode: Mode, intro: Intro | null, start: Pt | null, r
   const goal = $("goal"), goalText = goal.querySelector("span")!, goalArrow = goal.querySelector("svg")!, speed = $("speed"), speedText = speed.querySelector("span")!;
   let moved = 0, last = performance.now(), slow = 0, frames = 0, since = 0, zone = "";
   if (!resume) mission.brief();
-  if (!resume) say(isTouch ? `Welcome, ${settings.name}! A little push on the stick walks, a full push runs` : `Welcome, ${settings.name}! Walk with W A S D, hold Shift to run`, 7);
+  if (visiting) say("Open the map and tap any place to dive there", 6);
+  else if (!resume) say(isTouch ? `Welcome, ${settings.name}! A little push on the stick walks, a full push runs` : `Welcome, ${settings.name}! Walk with W A S D, hold Shift to run`, 7);
 
   renderer.setAnimationLoop((now) => {
     const dt = Math.max(0, Math.min(0.1, (now - last) / 1000));
@@ -362,7 +367,7 @@ function play(world: World, mode: Mode, intro: Intro | null, start: Pt | null, r
     bicycle.update(dt, me.x, me.y, eye, controls.yaw, input.speed * dt, (controls.yaw - yawBefore) / Math.max(dt, 1e-3));
     camera.updateMatrixWorld();
     // Menus stop the clock in a solo round. Online it runs on, and the server stops it for shared celebrations.
-    if (!dive && party.view !== "full" && (online || !sheetOpen())) { if (visiting) mission.sim.state.left = CONFIG.roundSeconds; mission.update(dt, me, input.speed, controls.yaw, camera); showBikePrice(); } else mission.settle();
+    if (!dive && party.view !== "full" && (online || !sheetOpen())) { mission.update(dt, me, input.speed, controls.yaw, camera); showBikePrice(); } else mission.settle();
     if (dive) {
       dive.t += dt / DIVE_SECONDS;
       const p = divePose(dive.plan, Math.min(1, dive.t)), fog = scenery.scene.fog as THREE.Fog, k = Math.min(1, p.height / 120);
@@ -437,7 +442,7 @@ function play(world: World, mode: Mode, intro: Intro | null, start: Pt | null, r
     }
     if (big.waypoint && Math.hypot(big.waypoint.x - me.x, big.waypoint.y - me.y) < 10) big.waypoint = null;
     big.draw();
-    if (party.view !== "full") traffic.update(dt, me);
+    if (party.view !== "full") { traffic.update(dt, me); if (!dive) { traffic.push(me); scenery.obstacles.resolve(me, 0.35); } }
     scenery.reflect(dt, renderer);
     party.update(dt);
     $("hud").classList.toggle("cinema", Boolean(dive) || party.view === "full");
@@ -510,12 +515,12 @@ Promise.all([loadWorld(region, (part) => { if (part < 1) fuse(0.12 + part * 0.6,
   if (visiting) {
     // Nothing but the map: no name, no others.
     nickname.closest<HTMLElement>(".field")!.hidden = true;
-    for (const id of ["friends", "online", "own-name"]) $(id).hidden = true;
-    notice("Test mode. Open the map, tap any place and dive there. Nothing counts for the leaderboard.");
+    for (const id of ["roles", "friends", "online", "own-name", "help"]) $(id).hidden = true;
+    $("go").querySelector("span")!.replaceChildren("Look around", Object.assign(document.createElement("small"), { textContent: "Just the map, no game" }));
   }
   card.onsubmit = async (e) => {
     e.preventDefault();
-    if (visiting) { const page = placePage(); back = () => page.back() || closeTop(); intro.resting = true; start = await page.ask("Tap the map to choose a place"); back = closeTop; if (!start) { intro.resting = false; return; } await painted(); play(world, settings.light, intro, start, new FormData(card).get("role") as Role); page.close(); return; }
+    if (visiting) { const page = placePage(); back = () => page.back() || closeTop(); intro.resting = true; start = await page.ask("Tap the map to choose a place"); back = closeTop; if (!start) { intro.resting = false; return; } await painted(); play(world, settings.light, intro, start, "rascal"); page.close(); return; }
     if (card.classList.contains("busy")) return;
     const name = cleanName(nickname.value), field = nickname.closest<HTMLElement>(".field")!;
     const again = (why: string) => { field.classList.remove("wrong"); void field.offsetWidth; field.classList.add("wrong"); notice(why, true); nickname.focus(); };

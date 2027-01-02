@@ -91,7 +91,7 @@ class Passages:
             for i in tree.query(reach.buffer(.5), predicate="intersects"):
                 cut += self.cut(owners[i], line, wide, round(high * 100))
             x, y = line.coords[0]
-            self.chunks[self.key(x, y)]["props"]["pass"].append([self.flat(line.coords), round(wide * 100), round(high * 100), int(gate)])
+            self.chunks[self.key(x, y)]["props"]["pass"].append([self.flat(line.coords), round(wide * 100), round(high * 100), int(bool(gate) or any(math.dist(self.to_rd.transform(*g), (x, y)) < 14 for g in self.cfg.get("gates", [])))])
         self.pass_tree = STRtree(self.pass_ways or [Point(0, 0)])
         print(f"ways through buildings: {len(found)}, of which {mapped} in OpenStreetMap and {sum(f[4] for f in found)} with a surveyed width; {sum(f[3] for f in found)} behind a gate; {cut} walls opened")
         return len(found)

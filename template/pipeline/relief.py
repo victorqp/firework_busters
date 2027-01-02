@@ -62,8 +62,35 @@ class Heights:
         return (float(top[top != NONE].max()) - float(np.median(g[g != NONE]))) / 100
 
 
-def relief(h, load, buildings, decks, quays=None):
-    """Height of the ground relative to the streets in centimetres, 0 for streets, houses and flat ground."""
+def pits(out, marked):
+    """Holes of less than 150 square metres that the map knows nothing about are no holes: the scan of the bare ground drops
+    through a planter or a light well into the garage below."""
+    low, n = (out < -60) & ~marked, 0
+    seen = np.zeros_like(low)
+    for i, j in zip(*np.nonzero(low)):
+        if seen[i, j]:
+            continue
+        seen[i, j], part = True, [(i, j)]
+        for a, b in part:
+            for u, v in ((a - 1, b), (a + 1, b), (a, b - 1), (a, b + 1)):
+                if 0 <= u < low.shape[0] and 0 <= v < low.shape[1] and low[u, v] and not seen[u, v]:
+                    seen[u, v] = True
+                    part.append((u, v))
+        rows, cols = (np.array(q) for q in zip(*part))
+        r0, r1, c0, c1 = rows.min() - 3, rows.max() + 4, cols.min() - 3, cols.max() + 4
+        # A ditch is long; a pit is about as long as it is wide.
+        if len(part) < 150 and max(r1 - r0, c1 - c0) < 2.5 * min(r1 - r0, c1 - c0) and not marked[max(0, r0):r1, max(0, c0):c1].any():
+            box = out[max(0, r0):r1, max(0, c0):c1]
+            box[box < 0] = 0
+            n += 1
+    print(f"holes that are none: {n}")
+    return out
+
+
+def relief(h, load, buildings, ramps, quays=None, mouths=()):
+    """Height of the ground relative to the streets in centimetres, 0 for streets, houses and flat ground, and the level of the
+    streets everywhere. Within `ramps`, the paths up to a bridge, the ground counts as it was measured.
+    `mouths` are the places where a road goes into a tunnel."""
     known = h.dtm != NONE
     ground = np.where(known, h.dtm, 0).astype(np.float32)
     filled = np.where(known, ground, spread(ground, known, 2))
@@ -80,13 +107,23 @@ def relief(h, load, buildings, decks, quays=None):
     flat = paved & beside
     # The level of the streets nearby is zero; far from any street the surroundings as a whole.
     streets = roads | flat
-    level = spread(ground, known & streets, 14)
+    # A road that dives into a tunnel is no measure for what lies beside it, or the quay above it would be a hill.
+    sunk = np.zeros_like(roads)
+    if len(mouths):
+        near = h.mask([p.buffer(230) for p in mouths])
+        for _ in range(2):
+            wide = spread(ground, known & (streets | paved) & ~sunk, 30)
+            sunk = near & streets & known & ~np.isnan(wide) & (ground < np.nan_to_num(wide) - 110)
+    even = known & streets & ~sunk
+    level = spread(ground, even, 14)
     for r in (40, 110):
-        level = np.where(np.isnan(level), spread(ground, known & streets, r), level)
+        level = np.where(np.isnan(level), spread(ground, even, r), level)
     level = blur(np.where(np.isnan(level), np.nanmedian(ground[known]), level).astype(np.float32), 5)
     if quays is not None and not quays.is_empty:
         streets |= h.mask([quays.buffer(3)])  # canals get walls of their own
-    fixed = streets | houses | h.mask(d.buffer(3) for d in decks)
+    climb = h.mask(ramps) if len(ramps) else np.zeros_like(roads)
+    streets &= ~(climb & ~roads)
+    fixed = streets | houses
     out = np.where(fixed | np.isnan(filled), 0, filled - level).astype(np.float32)
     # Small differences are not worth the triangles; fade in from 35 to 65 cm.
     rough = blur(out, 1)
@@ -95,5 +132,6 @@ def relief(h, load, buildings, decks, quays=None):
     marked = h.mask(make_valid(shape(f["geometry"])).buffer(1) for layer in ("bgt_begroeidterreindeel", "bgt_onbegroeidterreindeel", "bgt_ondersteunendwegdeel", "bgt_waterdeel")
                     for f in load(layer) if str(f["properties"].get("op_talud")).lower() == "true" or str(f["properties"].get("type", "")).startswith("greppel"))
     show = np.maximum(show * away, blur(marked.astype(np.float32), 1))
-    out = np.where(fixed, 0, np.where(marked, out, rough) * show)
-    return np.clip(np.round(np.where(np.abs(out) < 4, 0, out)), -600, 900).astype(np.int16)
+    show = np.maximum(show, blur(climb.astype(np.float32), 3))
+    out = pits(np.where(fixed, 0, np.where(marked | climb, out, rough) * show), marked | h.mask(make_valid(shape(f["geometry"])).buffer(2) for f in load("bgt_waterdeel")))
+    return np.clip(np.round(np.where(np.abs(out) < 4, 0, out)), -600, 900).astype(np.int16), level

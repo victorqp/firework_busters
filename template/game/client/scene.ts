@@ -41,6 +41,8 @@ const GROUND: Record<string, [string, Ground]> = {
 /** The same for what a role can be laid with besides that. */
 const MADE: Record<string, [string, Ground]> = { gravel: ["#b8a98a", "sand"], tar: ["#77777a", "asphalt"], brick: ["#a07a6c", "brick"], stone: ["#96928c", "brick"], sett: ["#8f8b85", "brick"], slab: ["#b4aca2", "slab"], grass: ["#8b9366", "brick"], rough: ["#a89a62", "grass"] };
 const lookOf = (kind: string): [string, Ground] => { const [role, made] = kind.split("."); return made ? (role === "cycleway" && made !== "tar" && made !== "gravel" ? ["#b0705f", MADE[made][1]] : MADE[made]) : GROUND[kind]; };
+/** Garden fences after some winters. */
+const BOARDS = ["#8a7f72", "#7b6b58", "#93897c", "#6c5f50", "#857561"].map((c) => new THREE.Color(c));
 const EVERGREEN = new Set(["Pinus", "Picea", "Abies", "Ilex", "Taxus", "Cedrus", "Pseudotsuga"]);
 
 /** From a to b; the last part is the outline of the closed thing it belongs to, such as a parked car. */
@@ -299,9 +301,9 @@ export class Scenery {
     this.queue = Object.keys(world.chunks);
   }
 
-  /** Bridges with railings, and ramps on grass banks. */
+  /** Bridges over roads with their railings, and what leads up to them where that is no embankment. */
   private raisedPaths() {
-    const top = new Mesher(), bank = new Mesher(), steel = new Mesher(), up = new THREE.Vector3(0, 1, 0), none = (): [number, number] => [0, 0];
+    const top = new Mesher(), path = new Mesher(), steel = new Mesher(), up = new THREE.Vector3(0, 1, 0), none = (): [number, number] => [0, 0];
     const quad = (m: Mesher, p: THREE.Vector3[], n: THREE.Vector3, uv: (p: THREE.Vector3) => [number, number] = none) => { m.tri(p[0], p[1], p[2], n, uv); m.tri(p[0], p[2], p[3], n, uv); };
     for (const [kind, half, ...c] of this.world.decks) {
       if (kind === 2) continue;
@@ -309,14 +311,9 @@ export class Scenery {
       const ux = (bx - ax) / len, uy = (by - ay) / len;
       // Slight overlap hides the gaps on the outside of bends.
       const at = (end: 0 | 1, side: number, z: number) => new THREE.Vector3((end ? bx + ux * 0.4 : ax - ux * 0.4) - uy * side, z, -((end ? by + uy * 0.4 : ay - uy * 0.4) + ux * side));
-      quad(top, [at(0, r, az + 0.02), at(1, r, bz + 0.02), at(1, -r, bz + 0.02), at(0, -r, az + 0.02)], up, (p) => [p.x, p.z]);
+      quad(half > 150 ? top : path, [at(0, r, az + 0.02), at(1, r, bz + 0.02), at(1, -r, bz + 0.02), at(0, -r, az + 0.02)], up, (p) => [p.x, p.z]);
       for (const s of [r, -r]) {
         const side = Math.sign(s), n = new THREE.Vector3(-uy * side, 0, -ux * side);
-        if (kind === 0) {
-          const foot = (z: number) => s + side * z * 1.4;
-          quad(bank, [at(0, s, az), at(1, s, bz), at(1, foot(bz), 0), at(0, foot(az), 0)], n.clone().add(up).normalize());
-          continue;
-        }
         quad(steel, [at(0, s, az), at(1, s, bz), at(1, s, bz - 0.45), at(0, s, az - 0.45)], n);
         quad(steel, [at(0, s, az + 1.15), at(1, s, bz + 1.15), at(1, s, bz + 1.05), at(0, s, az + 1.05)], n);
         quad(steel, [at(0, s, az + 0.65), at(1, s, bz + 0.65), at(1, s, bz + 0.6), at(0, s, az + 0.6)], n);
@@ -324,8 +321,8 @@ export class Scenery {
       if (kind === 1) quad(steel, [at(0, r, az - 0.45), at(1, r, bz - 0.45), at(1, -r, bz - 0.45), at(0, -r, az - 0.45)], up.clone().negate());
     }
     const add = (m: Mesher, color: string) => { if (m.pos.length) this.scene.add(new THREE.Mesh(m.geometry(), new THREE.MeshLambertMaterial({ color, side: THREE.DoubleSide }))); };
-    add(top, GROUND.cycleway[0]);
-    add(bank, GROUND.grass[0]);
+    if (top.pos.length) this.scene.add(new THREE.Mesh(top.geometry(), this.mats.slope.cycleway));
+    if (path.pos.length) this.scene.add(new THREE.Mesh(path.geometry(), this.mats.slope.footway));
     add(steel, "#c9ced2");
   }
 
@@ -696,7 +693,7 @@ export class Scenery {
       mesh.renderOrder = -52;
       group.add(mesh);
     }
-    const bars = new Mesher(), brick = new Mesher(), screen = new Mesher(), up = new THREE.Vector3(0, 1, 0), ceiling = new Mesher();
+    const boards = new Mesher(), green = new Mesher(), bars = new Mesher(), brick = new Mesher(), screen = new Mesher(), up = new THREE.Vector3(0, 1, 0), ceiling = new Mesher();
     for (const p of get("pass") as unknown as Passage[]) {
       passage(p, (x, y) => this.ground(x, y), brick, ceiling, bars);
       for (const [[ax, ay], [bx, by]] of passageWalls(p)) this.obstacles.addOpen(ax, ay, bx, by);
@@ -723,6 +720,11 @@ export class Scenery {
           // In short pieces, to follow the ground.
           const n = Math.max(1, Math.round(len / 6)), at = (k: number) => [ax + ((bx - ax) * k) / n, ay + ((by - ay) * k) / n];
           for (let k = 0; k < n; k++) face(bars, at(k), at(k + 1), h, 1, h);
+        } else if (kind === "schutting" || kind === "haag") {
+          // Boards, grey or brown from the weather, or something green that has grown as high.
+          const m = kind === "haag" ? green : boards, tone = BOARDS[Math.abs(Math.round(ax * 7 + ay * 13)) % BOARDS.length], ox = (-(by - ay) / len) * (kind === "haag" ? 0.22 : 0.03), oy = ((bx - ax) / len) * (kind === "haag" ? 0.22 : 0.03), ring = [[ax + ox, ay + oy], [bx + ox, by + oy], [bx - ox, by - oy], [ax - ox, ay - oy]];
+          ring.forEach((p, k) => face(m, p, ring[(k + 1) % 4], h, 2, 2, -1, kind === "haag" ? undefined : tone));
+          m.quad(ring.map(([x, y]) => new THREE.Vector3(x, h + this.ground(x, y), -y)), up, kind === "haag" ? undefined : tone, (p) => [p.x / 2, p.z / 2]);
         } else if (kind === "geluidsscherm") face(screen, line[i], line[i + 1], h, 2);
         else {
           // Walls are drawn as a line but are a brick and a half thick.
@@ -735,9 +737,20 @@ export class Scenery {
     }
     // The wall around a yard is built of what the house is built of.
     const yards = { brick: new Mesher(), plaster: new Mesher(), boards: new Mesher(), shingle: new Mesher(), timber: new Mesher() } as Record<Material, Mesher>;
-    for (const [flat, cm] of get("wall") as [number[][], number][]) {
+    // The open gates in the fences: two leaves, swung inward.
+    for (const [x0, y0, x1, y1, cm, wood] of get("gate") as unknown as [number, number, number, number, number, string?][]) {
+      const [ax, ay, bx, by] = [x0, y0, x1, y1].map((v) => v / 100), len = Math.hypot(bx - ax, by - ay) || 1, h = (cm || 110) / 100, leaf = len / 2, ux = (bx - ax) / len, uy = (by - ay) / len;
+      if (wood) {
+        // A single door of boards, wide open.
+        const tone = BOARDS[Math.abs(Math.round(ax * 7 + ay * 13)) % BOARDS.length], end = [ax + ux * len * 0.15 - uy * len * 0.97, ay + uy * len * 0.15 + ux * len * 0.97];
+        for (const flip of [1, -1]) face(boards, [ax, ay], end, h, 2, 2, flip, tone);
+        continue;
+      }
+      for (const [x, y, s] of [[ax, ay, 1], [bx, by, -1]]) face(bars, [x, y], [x + ux * s * leaf * 0.2 - uy * leaf * 0.97, y + uy * s * leaf * 0.2 + ux * leaf * 0.97], h, 1, h);
+    }
+    for (const [flat, cm, made] of get("wall") as unknown as [number[][], number, string?][]) {
       yield;
-      const h = cm / 100, rings = flat.map((r) => points(r)), like = this.homeAt(rings[0]), m = like ? yards[like.material] : brick, c = like?.color;
+      const h = cm / 100, rings = flat.map((r) => points(r)), stone = made === "stone", like = stone ? null : this.homeAt(rings[0]), m = stone ? yards.plaster : like ? yards[like.material] : brick, c = stone ? new THREE.Color("#8f8f8a") : like?.color;
       for (const ring of rings) {
         const turn = Math.sign(ring.reduce((s, [x, y], i) => { const [u, v] = ring[(i + 1) % ring.length]; return s + x * v - u * y; }, 0)) || 1;
         ring.forEach((p, i) => { const q = ring[(i + 1) % ring.length]; if (Math.hypot(q[0] - p[0], q[1] - p[1]) < 0.02) return; face(m, p, q, h, 2, 2, ring === rings[0] ? turn : -turn, c); if (h > 0.5) this.obstacles.addOpen(p[0], p[1], q[0], q[1]); });
@@ -745,7 +758,7 @@ export class Scenery {
       triangulate(rings.map((r) => r.map(([x, y]) => new THREE.Vector3(x, h + this.ground(x, y), -y))), up, (a, b, d) => m.tri(a, b, d, up, (p) => [p.x / 2, p.z / 2], c));
     }
     for (const [k, m] of Object.entries(yards)) if (m.pos.length) group.add(new THREE.Mesh(m.geometry(), mats.walls[k as Material]));
-    for (const [m, mat] of [[bars, mats.bars], [brick, mats.brickwall], [screen, mats.screen]] as const) if (m.pos.length) group.add(new THREE.Mesh(m.geometry(), mat));
+    for (const [m, mat] of [[boards, mats.walls.boards], [green, mats.hedge], [bars, mats.bars], [brick, mats.brickwall], [screen, mats.screen]] as const) if (m.pos.length) group.add(new THREE.Mesh(m.geometry(), mat));
   }
 
   /** What the house nearest to a garden wall looks like, if it is near enough to belong to it. */

@@ -37,6 +37,7 @@ BGT_LAYERS = [
     "put", "gebouwinstallatie", "vegetatieobject_vlak", "vegetatieobject_lijn", "weginrichtingselement_lijn",
     "weginrichtingselement_vlak", "mast", "pand_nummeraanduiding", "spoor",
 ]
+PARCELS = "https://api.pdok.nl/kadaster/brk-kadastrale-kaart/ogc/v1/collections/perceel/items"
 EINDHOVEN = "https://data.eindhoven.nl/api/explore/v2.1/catalog/datasets"
 EINDHOVEN_SETS = [
     "bomen", "data-openbare-verlichting", "ndw-verkeersborden-eindhoven", "zitbanken0",
@@ -190,6 +191,7 @@ def main():
         save(f"bgt_{layer}", lambda: fetch_ogc(f"{BGT}/{layer}/items", bbox))
     save("bag_verblijfsobject", lambda: fetch_ogc(BAG, bbox, moment=False))
     save("bag_ligplaats", lambda: fetch_ogc(BAG.replace("verblijfsobject", "ligplaats"), bbox, moment=False))
+    save("parcels", lambda: fetch_ogc(PARCELS, bbox, moment=False))
     if cfg.get("cityAdapter") == "eindhoven":
         for dataset in EINDHOVEN_SETS:
             save(f"city_{dataset}", lambda: fetch_eindhoven(dataset, bbox_ll))

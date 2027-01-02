@@ -3,7 +3,7 @@ import { Mesher } from "./mesher.ts";
 import { points } from "./world.ts";
 
 type P = [number, number];
-/** Line, width and height in cm, and whether a gate closes it. Made by template/pipeline/passages.py. */
+/** Line, width and height in cm, and whether it has a gate. Made by template/pipeline/passages.py. */
 export type Passage = [line: number[], wide: number, high: number, gate: number];
 
 /** The two sides of a way through a building, as lines. */
@@ -14,11 +14,10 @@ function sides([flat, wide]: Passage): [P[], P[]] {
   });
   return [at(1), at(-1)];
 }
-/** What stops somebody in there: both sides, and the gate. */
+/** What stops somebody in there: both sides. A gate stands open. */
 export function passageWalls(p: unknown): [P, P][] {
   const pass = p as Passage, [a, b] = sides(pass), out: [P, P][] = [];
   for (const s of [a, b]) for (let i = 0; i + 1 < s.length; i++) out.push([s[i], s[i + 1]]);
-  if (pass[3]) out.push(gateAt(pass));
   return out;
 }
 /** A gate stands a little inside. */
@@ -44,7 +43,12 @@ export function passage(pass: Passage, ground: (x: number, y: number) => number,
     plain.quad([out(a[i], high), out(b[i], high), out(b[i], high + 0.16), out(a[i], high + 0.16)], n, shade);
   }
   if (pass[3]) {
-    const [p, q] = gateAt(pass), l = Math.hypot(q[0] - p[0], q[1] - p[1]) || 1, n = new THREE.Vector3((q[1] - p[1]) / l, 0, (q[0] - p[0]) / l), h = Math.min(high, 2.2);
-    for (const s of [1, -1]) bars.quad([at(p, 0), at(q, 0), at(q, h), at(p, h)], n.clone().multiplyScalar(s), undefined, (w) => [Math.hypot(w.x - p[0], w.z + p[1]), w.y / h]);
+    // Two tall leaves of iron bars, folded back against the sides.
+    const [p, q] = gateAt(pass), l = Math.hypot(q[0] - p[0], q[1] - p[1]) || 1, ux = (q[0] - p[0]) / l, uy = (q[1] - p[1]) / l, h = Math.min(high - 0.1, 2.3), leaf = l / 2;
+    const [e] = points(pass[0]), [fx, fy] = points(pass[0])[1] ?? e, d = Math.hypot(fx - e[0], fy - e[1]) || 1, inx = (fx - e[0]) / d, iny = (fy - e[1]) / d;
+    for (const [x, y, s] of [[...p, 1], [...q, -1]] as [number, number, number][]) {
+      const end: P = [x + ux * s * leaf * 0.12 + inx * leaf, y + uy * s * leaf * 0.12 + iny * leaf], n = new THREE.Vector3((end[1] - y) / leaf, 0, (end[0] - x) / leaf);
+      for (const f of [1, -1]) bars.quad([at([x, y], 0), at(end, 0), at(end, h), at([x, y], h)], n.clone().multiplyScalar(f), undefined, (w) => [Math.hypot(w.x - x, w.z + y) * 1.2, w.y / h]);
+    }
   }
 }

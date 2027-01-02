@@ -65,6 +65,8 @@ for (let n = 0; n < walks; n++) {
       if (kind === "car" && Math.round(t / DT) % 10 === 0 && !["asphalt", "brickroad", "parking", "busway"].some((k) => on(k, m.x, m.y))) add(kind, "beside the road", m);
       if (Math.round(t / DT) % 10 === 0) {
         add(kind, "looked at");
+        if (kind !== "foot" && m.now < 0.3 && Math.hypot(m.x - me.x, m.y - me.y) < 8) add(kind, "held up", m);
+        if (kind === "foot" && traffic.movers.foot.filter((o: any) => o !== m && o.x < 1e8 && Math.hypot(o.x - m.x, o.y - m.y) < 7).length >= 4) add(kind, "in a bunch", m);
         if (map.walls.distance(m.x, m.y, 0.3) < 0.2) add(kind, "in a wall", m);
         if (kind === "foot") {
           // Across a road is a crossing; along it, for longer than any road is wide, is a walk on the carriageway.

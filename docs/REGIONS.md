@@ -104,6 +104,9 @@ model, the topographic map, the aerial photo and the laser scan, which check eac
 material, colour, the kind of windows and doors. A photo from before a house was finished shows a building site, so it is
 left out. Where no photo shows a house, its front is designed to suit its age and size.
 
+- `gardens.py` draws a fence where the laser scan sees something as high as a person along the edge of a garden (the edges come
+  from the land register), with an open gate in it, and the flat roofs of carports and verandas that no register has.
+- `gates.py` opens the fences around sports grounds, school yards and the like, so that one can get in.
 - `heights.py` takes the newest laser scan (AHN5, 2023 to 2025) and the one before where that is missing.
 - `measured.py` gives trees, hedges and high garden walls the height the laser saw, within reason of what the city notes.
 - `passages.py` opens ways that run through a building.

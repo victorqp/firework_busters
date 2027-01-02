@@ -23,7 +23,7 @@ const { CONFIG, celebrationSeconds } = await import("../template/game/shared/con
 // Try other numbers without changing the game, for example TUNE='{"catchReward":60}'.
 if (process.env.TUNE) Object.assign(CONFIG, JSON.parse(process.env.TUNE));
 const { stickSpeed, stickTurn } = await import("../template/game/shared/stick.ts");
-const { wayTo } = await import("../template/game/client/guide.ts");
+const { wayTo, wayOut } = await import("../template/game/client/guide.ts");
 const { inFront } = await import("../template/game/shared/cover.ts");
 
 const LAG = Number(process.env.LAG ?? 0);
@@ -108,6 +108,8 @@ for (let n = part; n < rounds; n += parts) {
       if (!open && back >= 0) { rethink = 9; }
       // Along the street one is on, as the arrow in the game shows it.
       const street = name === "away" || name === "chase" ? [] : wayTo(map, p, to); if (street.length) path = street;
+      // In a garden one looks for the gate, whatever one was doing.
+      else if (!open) { const out = wayOut(map, p), last = out.at(-1); if (last) { path = [...out, ...(map.nav.route(map.entry(...last), b, shy) ?? [])]; rethink = 9; } }
       const [q, r] = path; if (open && q && r && Math.hypot(r[0] - p.x, r[1] - p.y) < Math.hypot(r[0] - q[0], r[1] - q[1]) && map.free([p.x, p.y], r)) path.shift();
       { const end = path.at(-1) ?? [p.x, p.y]; if (map.free(end as Pt, [to.x, to.y]) && Math.hypot(to.x - end[0], to.y - end[1]) < 28) path.push([to.x, to.y]); }
       if (name === "chase" && Math.hypot(to.x - p.x, to.y - p.y) < 22 && map.free([p.x, p.y], [to.x, to.y])) path = [[to.x, to.y]];

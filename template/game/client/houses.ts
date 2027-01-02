@@ -89,6 +89,8 @@ export function* house(b: Building, world: World, parts: HouseParts, night: bool
     });
     return hi > lo ? [lo, hi, deep, n] : null;
   })();
+  /** A round front was surveyed as a row of narrow walls, each a little further round. */
+  const bow = Boolean(front && facing && !b.t && b.l === undefined && !(b.y > 1000 && b.y < 1925) && Math.max(...front.map((p) => Math.hypot(p.x - front[0].x, p.z - front[0].z))) < 2.2);
   for (const [k, face] of b.w.entries()) {
     if (k) yield; // a tower has hundreds of walls
     const rings = face.map((r) => r.map((i) => v[i])), n = newell(rings[0]), len = Math.hypot(n.x, n.z) || 1;
@@ -224,8 +226,11 @@ export function* house(b: Building, world: World, parts: HouseParts, night: bool
 
   function openings(ring: THREE.Vector3[], n: THREE.Vector3, along: (p: THREE.Vector3) => number, ux: number, uz: number, low: number, high: number, side: "front" | "back" | "side", s: number) {
     const flatRing = ring.map((p) => [along(p), p.y] as Pt), from = Math.min(...flatRing.map((p) => p[0])), width = Math.max(...flatRing.map((p) => p[0])) - from;
-    if (width < 1.6 || high - low < 2.2) return;
-    if (top > 15 && width < 3.7) return; // a fin or the side of a stack of balconies
+    const ahead = Boolean(facing && facing.dot(n) > 0.94 * Math.hypot(facing.x, facing.z));
+    const round = bow && side !== "back" && facing && facing.dot(n) > 0.3 * Math.hypot(facing.x, facing.z) && width > 0.8 && width < 2.3 && high - low > 2;
+    if (!round && (width < (ahead && aged ? 1.1 : 1.6) || high - low < 2.2)) return;
+    // A fin, or the side of a stack of balconies; but the front of a tall old house is often made of narrow parts.
+    if (top > 15 && width < 3.7 && !aged && !(facing && Math.abs(facing.dot(n)) > 0.94 * Math.hypot(facing.x, facing.z))) return;
     const o = ring[0], oa = along(o);
     const at = (a: number, y: number, out: number) => new THREE.Vector3(o.x + (a - oa) * ux + n.x * out, y, o.z + (a - oa) * uz + n.z * out);
     // Where a way goes through the building there is nothing to put a window or a door in.
@@ -327,17 +332,21 @@ export function* house(b: Building, world: World, parts: HouseParts, night: bool
       });
       return drawn;
     }
+    if (round) return facet(ring[0] === front?.[0] && ring[1] === front?.[1]);
     // Behind a shop front there are no living room windows.
     const taken = (a: number, y: number, w: number) => y < FRONT_HEIGHT && shops.some((f) => a + w > f.from - 0.2 && a < f.from + f.width + 0.2);
     const known = b.l !== undefined && side === "front" ? world.layouts?.[b.l] : undefined;
     // A photo seldom shows all of a long building; walls it does not reach get the windows such a building usually has.
-    if (known && !shops.length && (arranged(known) || known.width < 30)) return;
-    if (front && villa()) return;
+    // Behind a hedge the photo did not show the ground floor: there it gets the door and window that such a house has.
+    const unseen = known && !shops.length && low < 0.8 && width > 3 && !use && !known.parts.some(([kind, , y]) => y < 1.3 && kind !== "panel" && kind !== "canopy");
+    if (known && !shops.length && (arranged(known) || known.width < 30) && !unseen) return;
+    // Only the front has the door and its number, not the walls of the garden side or the garage.
+    if (front && side === "front" && b.l === undefined && villa()) return;
     if (use === 9) return church();
     if (use && use !== 8 && !(aged && use !== 3)) return works();
     if (aged) return sashes();
     const first = low < 1 ? 0 : Math.ceil((low - 0.4) / STOREY), floors = Math.floor((high + 0.35) / STOREY);
-    for (let f = first; f < Math.max(first + 1, floors); f++) {
+    for (let f = first; f < (unseen ? 1 : Math.max(first + 1, floors)); f++) {
       const y = f * STOREY, key = s + f * 101;
       if (side === "side") {
         if (rand(key) < 0.6 && width > 3) pane(from + width * (0.3 + rand(key + 1) * 0.3), y + 1, 0.9, 1.2, 1, key);
@@ -392,6 +401,18 @@ export function* house(b: Building, world: World, parts: HouseParts, night: bool
       return true;
     }
 
+    /** One wall of a round front: a window on every floor, and the door in the middle one. */
+    function facet(middle: boolean) {
+      const w = width - 0.34;
+      for (let f = low < 1 ? 0 : Math.ceil((low - 0.4) / STOREY); (f + 1) * STOREY < high + 0.5; f++) {
+        if (f || !middle || low > 0.8) { pane(from + 0.17, f * STOREY + 0.85, w, 1.45, 1, s + f * 101); continue; }
+        const dw = Math.min(1, width - 0.2), da = from + (width - dw) / 2;
+        doorway(da, low, dw, 2.36, frame, door, s + 4);
+        decor.door(parts.decor, party, at, da, low, dw, n);
+        if (b.n) writeNumber(parts.numbers, b.n, from + width / 2, low + 2.52, n, (p, q) => at(p, q, 0.03));
+      }
+    }
+
     /** Pointed windows between the buttresses, and a big door in the front. */
     function church() {
       const tall = high - low, n1 = Math.max(1, Math.floor(width / (tall > 22 ? 4.6 : 5.4))), pw = width / n1, stone = new THREE.Color("#c9bfa8"), lead = new THREE.Color("#4a4640");
@@ -416,13 +437,14 @@ export function* house(b: Building, world: World, parts: HouseParts, night: bool
     function sashes() {
       const storey = 3.35, floors = Math.max(1, Math.round((high - low) / storey)), n1 = Math.max(1, Math.round(width / 2.05)), pw = width / n1, white = new THREE.Color("#efece2"), known = doors.map((x) => Math.max(0, Math.min(n1 - 1, Math.floor((x - from) / pw)))), entries = known.length ? known : [rand(s + 5) > 0.5 ? n1 - 1 : 0], shut = rand(s + 8) < 0.16, green = new THREE.Color(["#2f4a38", "#3a2a26", "#27385a", "#5a2320"][Math.floor(rand(s + 9) * 4)]);
       if (side === "side" && width < 2.5) return;
-      for (let f = low < 1 ? 0 : Math.ceil(low / storey); f <= floors; f++) {
-        const y = f * storey, h = f === 0 ? 2.05 : Math.max(1.05, 1.95 - f * 0.22), w = Math.min(1.12, pw - 0.5);
+      const lift = low > 0.4 && low < 1.1 ? low : 0; // above a cellar that sticks out
+      for (let f = low < 1.1 ? 0 : Math.ceil(low / storey); f <= floors; f++) {
+        const y = f * storey + lift, h = f === 0 ? 2.05 : Math.max(1.05, 1.95 - f * 0.22), w = Math.min(1.12, pw - 0.5);
         if (w < 0.55 || y + 1.2 > high) break;
         for (let i = 0; i < n1; i++) {
           const a = from + i * pw + (pw - w) / 2, kk = s + f * 101 + i * 31;
           if (taken(a, y, w) || (side === "side" && rand(kk) < 0.55)) continue;
-          if (f === 0 && low < 0.8 && side === "front" && entries.includes(i)) {
+          if (f === 0 && low < 1.1 && side === "front" && entries.includes(i)) {
             rect(parts.frames, a - 0.1, low, 0.1, 3.02, 0.03, white); rect(parts.frames, a + w, low, 0.1, 3.02, 0.03, white); rect(parts.frames, a - 0.14, low + 2.96, w + 0.28, 0.16, 0.06, white); rect(parts.frames, a, low + 2.2, w, 0.09, 0.03, white);
             doorway(a, low, w, 2.2, white, green, kk);
             hole(a, low + 2.29, w, 0.67, { across: 1, lit: night && rand(kk) < 0.6, seed: kk }, white, night && rand(kk) < 0.6 ? GLOW[1] : PANES[0]);
@@ -440,6 +462,8 @@ export function* house(b: Building, world: World, parts: HouseParts, night: bool
     /** Offices, halls, schools and the like: bands of glass, roller doors, tall windows. */
     function works() {
       const floors = Math.max(1, Math.floor((high + 0.35) / (use === 2 || use === 7 ? 3.3 : 3.8))), step = use === 2 || use === 7 ? 3.3 : 3.8, ground = low < 0.8;
+      // A school or an office has a way in on every long side, not only at the street.
+      const ways = shops.length ? [] : doors.length ? doors : side === "front" || (width > 12 && use !== 3) ? [from + width * 0.5] : [];
       if (use === 3 || use === 1 || use === 5) {
         // A hall: a strip of glass under the roof, and doors big enough for a lorry.
         const n1 = Math.max(1, Math.floor(width / 3.2)), pw = width / n1, top = high - 1.5;
@@ -450,7 +474,7 @@ export function* house(b: Building, world: World, parts: HouseParts, night: bool
           rect(parts.frames, a - 0.1, low, 3.6, h + 0.1, SILL, new THREE.Color("#5b6268"));
           for (let j = 0; j < 7; j++) rect(parts.frames, a, low + (j * h) / 7 + 0.02, 3.4, h / 7 - 0.04, SILL + 0.02, new THREE.Color(j % 2 ? "#a9b0b5" : "#b6bcc0"));
         }
-        if (ground && side === "front" && !shops.length) for (const x of doors.length ? doors : [from + width * 0.5]) entrance(Math.max(from + 1.4, Math.min(from + width - 1.4, x)));
+        if (ground) for (const x of ways) entrance(Math.max(from + 1.4, Math.min(from + width - 1.4, x)));
         return;
       }
       for (let f = low < 1 ? 0 : Math.ceil(low / step); f < floors; f++) {
@@ -458,13 +482,13 @@ export function* house(b: Building, world: World, parts: HouseParts, night: bool
         if (use === 2 || use === 7) {
           // One long band per floor.
           const n1 = Math.max(1, Math.round(width / 1.5)), pw = width / n1;
-          for (let i = 0; i < n1; i++) if (!taken(from + i * pw, y, pw) && !(f === 0 && side === "front" && !shops.length && (doors.length ? doors.some((x) => Math.abs(from + (i + 0.5) * pw - x) < 1.1 + pw / 2) : Math.abs(i + 0.5 - n1 / 2) < 1.2))) pane(from + i * pw + 0.12, y + 0.95, pw - 0.24, 1.55, 1, s + f * 101 + i * 13);
+          for (let i = 0; i < n1; i++) if (!taken(from + i * pw, y, pw) && !(f === 0 && ways.length && (doors.length ? doors.some((x) => Math.abs(from + (i + 0.5) * pw - x) < 1.1 + pw / 2) : Math.abs(i + 0.5 - n1 / 2) < 1.2))) pane(from + i * pw + 0.12, y + 0.95, pw - 0.24, 1.55, 1, s + f * 101 + i * 13);
         } else {
           const n1 = Math.max(1, Math.round(width / 3.4)), pw = width / n1;
-          for (let i = 0; i < n1; i++) if (!taken(from + i * pw, y, pw) && !(f === 0 && side === "front" && !shops.length && (doors.length ? doors.some((x) => Math.abs(from + (i + 0.5) * pw - x) < 1.1 + pw / 2) : i === n1 >> 1))) pane(from + i * pw + 0.4, y + 0.8, pw - 0.8, 2, 3, s + f * 101 + i * 13);
+          for (let i = 0; i < n1; i++) if (!taken(from + i * pw, y, pw) && !(f === 0 && ways.length && (doors.length ? doors.some((x) => Math.abs(from + (i + 0.5) * pw - x) < 1.1 + pw / 2) : i === n1 >> 1))) pane(from + i * pw + 0.4, y + 0.8, pw - 0.8, 2, 3, s + f * 101 + i * 13);
         }
       }
-      if (ground && side === "front" && !shops.length) for (const x of doors.length ? doors : [from + width * 0.5]) entrance(Math.max(from + 1.4, Math.min(from + width - 1.4, x)));
+      if (ground) for (const x of ways) entrance(Math.max(from + 1.4, Math.min(from + width - 1.4, x)));
     }
     function entrance(mid: number) {
       if (width < 3 || high - low < 2.8) return;

@@ -3,11 +3,37 @@ import type { GameMap } from "../shared/sim.ts";
 
 type Spot = { x: number; y: number };
 
+const PACE = 0.5, ROOM = 0.33;
+/** From behind a garden fence, where no street is in sight: through the gates to the nearest place from where one is. Empty
+ * when a street is in sight already, or when there is no way out close by. */
+export function wayOut(map: GameMap, me: Spot): Pt[] {
+  const sees = ([x, y]: Pt) => map.nav.beside(x, y, 9).some((s) => map.open.has(s.a) && map.open.has(s.b) && (s.d < 1 || map.free([x, y], s.at)));
+  const start: Pt = [me.x, me.y], node = map.nav.nodes[map.entry(me.x, me.y)];
+  if (!node || sees(start) || map.free(start, node)) return [];
+  /** Whether somebody fits through, not just a line. */
+  const fits = (p: Pt, q: Pt) => { const d = Math.hypot(q[0] - p[0], q[1] - p[1]) || 1, ox = (-(q[1] - p[1]) / d) * ROOM, oy = ((q[0] - p[0]) / d) * ROOM; return [-1, 0, 1].every((k) => map.free([p[0] + ox * k, p[1] + oy * k], [q[0] + ox * k, q[1] + oy * k])); };
+  const at = (i: number, j: number): Pt => [me.x + i * PACE, me.y + j * PACE], from = new Map<string, string>([["0,0", ""]]), queue: [number, number][] = [[0, 0]];
+  for (let n = 0; n < queue.length && n < 5000; n++) {
+    const [i, j] = queue[n], here = at(i, j), key = `${i},${j}`;
+    if (n && sees(here)) {
+      const all: Pt[] = []; for (let k = key; k; k = from.get(k)!) { const [a, b] = k.split(",").map(Number); all.push(at(a, b)); }
+      all.reverse();
+      // Straight on for as far as that goes.
+      const out: Pt[] = []; for (let a = 0; a + 1 < all.length;) { let b = all.length - 1; while (b > a + 1 && !fits(all[a], all[b])) b--; out.push(all[b]); a = b; }
+      return out;
+    }
+    for (const [a, b] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const k = `${i + a},${j + b}`; if (from.has(k) || !(n ? fits(here, at(i + a, j + b)) : map.free(here, at(i + a, j + b)))) continue; from.set(k, key); queue.push([i + a, j + b]); }
+  }
+  return [];
+}
+
 /** Which way to go: along streets and over bridges, not straight through houses and canals. */
 /** The way on foot. Halfway down a long street the nearest corner may be the one behind, and the one ahead out of sight: so
  * both ends of the street one is on count as well, along that street, and the shortest way of all is taken. Otherwise the
  * arrow would send somebody up and down it for ever. */
 export function wayTo(map: GameMap, me: Spot, goal: Spot): Pt[] {
+  const out = wayOut(map, me), last = out.at(-1);
+  if (last) return [...out, ...wayTo(map, { x: last[0], y: last[1] }, goal)];
   const end = map.entry(goal.x, goal.y), near = map.entry(me.x, me.y), nodes = map.nav.nodes, far = (n: number, [x, y]: Pt) => Math.hypot(nodes[n][0] - x, nodes[n][1] - y);
   const on = map.nav.beside(me.x, me.y, 9).find((s) => map.open.has(s.a) && map.open.has(s.b) && (s.d < 1 || map.free([me.x, me.y], s.at)));
   if (!on) return map.nav.route(near, end) ?? [];

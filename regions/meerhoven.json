@@ -16,8 +16,10 @@
   "bufferMeters": 40,
   "cityAdapter": "eindhoven",
   "places": [
-    { "lonlat": [5.408111, 51.435902], "tags": { "name": "v.v. DBS", "leisure": "sports_centre" } }
+    { "lonlat": [5.408111, 51.435902], "tags": { "name": "v.v. DBS", "leisure": "sports_centre" } },
+    { "lonlat": [5.416391, 51.440221], "tags": { "name": "'t Slingertouw", "amenity": "school" } }
   ],
+  "gates": [[5.413794, 51.439786]],
   "landmarks": [
     {
       "kind": "ring-bridge",

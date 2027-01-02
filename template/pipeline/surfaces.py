@@ -74,6 +74,9 @@ def main():
     result = {}
     for key, parts in found.items():
         pix = np.concatenate(parts)
+        # Between high buildings most of a square lies in the shade, where everything looks blue: what the sun shines on counts.
+        lit = pix[pix.mean(1) > 105]
+        pix = lit if len(lit) >= max(60, len(pix) * .08) else pix
         if len(pix) >= 12:
             result[key] = [*(int(v) for v in np.median(pix, 0)), len(pix)]
     (raw / "surfaces.json").write_text(json.dumps(result))

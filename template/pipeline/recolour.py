@@ -14,6 +14,7 @@ from shapely.prepared import prep
 from agree import agree
 from build import Builder
 from carports import carports, seen
+from gardens import clear_fronts
 from measured import measure
 from pitches import pitches
 from relief import Heights
@@ -40,6 +41,7 @@ def main():
     heights = Heights(maker.raw)
     measure(world["chunks"], maker.raw, heights, world["origin"])
     carports(world["chunks"], world["origin"], maker.raw, heights, key, seen(cfg))
+    clear_fronts(world["chunks"])
     maker.fit_trees()
     maker.yards_seen()
     file.write_bytes(gzip.compress(json.dumps(world, separators=(",", ":")).encode(), 9, mtime=0))

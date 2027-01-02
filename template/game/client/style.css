@@ -46,7 +46,9 @@ kbd { font: 600 12px/1 Fredoka, sans-serif; padding: 3px 7px; border-radius: 6px
   opacity: 0; transform: translateX(-14px); transition: opacity .3s, transform .3s cubic-bezier(.2, 1.4, .4, 1); }
 #hint.on { opacity: 1; transform: none; }
 #pause { top: var(--t); right: var(--r); }
-#tester-board { top: calc(var(--t) + 58px); right: var(--r); }
+#tester-board { top: var(--t); right: calc(var(--r) + 54px); }
+/* Only looking at the map: nothing of the game is on the screen. */
+.visiting :is(#status, #purse, #task, #act, #stamina, #trophy, #keys) { display: none; }
 #actions { left: calc(var(--l) + 6px); bottom: calc(var(--b) + 14px); display: flex; align-items: end; gap: 14px; }
 .round.big { width: 58px; height: 58px; align-content: center; font-size: 17px; position: relative; }
 .round.big b { font-size: 10.5px; font-weight: 600; line-height: 1; margin-top: 0; }

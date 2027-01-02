@@ -73,27 +73,25 @@ if (process.env.TESTER) {
   let now = performance.now();
   const wait = async (s: number) => { for (let i = 0; i < s * 20; i++) { G.loop(now += 50); if (i % 10 === 0) await new Promise((r) => setTimeout(r, 0)); } };
   const kept = w.localStorage.getItem("firework-busters.session");
-  say("no nickname asked, only the map", q("nickname").closest(".field").hidden && q("online").hidden && q("friends").hidden);
+  say("no nickname, no team, no others", q("nickname").closest(".field").hidden && q("roles").hidden && q("online").hidden && q("friends").hidden);
   q("card").requestSubmit(q("go"));
   await new Promise((r) => setTimeout(r, 1500));
   q("place-random").click();
   await new Promise((r) => setTimeout(r, 2500));
   await wait(3);
-  say("the round runs", q("start").hidden && !q("hud").hidden && Boolean(sim));
-  const me = sim.state.actors.find((a: any) => !a.bot);
-  for (const [x, y] of [[me.pos.x + 400, me.pos.y + 300], [me.pos.x - 100, me.pos.y + 100]]) {
-    const from = { ...me.pos };
+  say("one walks about without any round", q("start").hidden && !q("hud").hidden && !sim && w.document.body.classList.contains("visiting"));
+  for (const [dx, dy] of [[400, 300], [-100, 100]]) {
+    const from = G.where(), x = from.x + dx, y = from.y + dy;
     G.dive({ x, y }); await wait(6);
-    say(`dived ${Math.round(Math.hypot(me.pos.x - from.x, me.pos.y - from.y))} m`, Math.hypot(me.pos.x - x, me.pos.y - y) < 120);
+    const at = G.where(); say(`dived ${Math.round(Math.hypot(at.x - from.x, at.y - from.y))} m`, Math.hypot(at.x - x, at.y - y) < 120);
   }
   q("tester-board").click(); await new Promise((r) => setTimeout(r, 50));
-  say("the leaderboard opens during the round", !q("tester-board").hidden && !q("board").hidden);
+  say("the leaderboard opens at any time", !q("tester-board").hidden && !q("board").hidden);
   w.document.querySelector("#board [data-close]").click();
-  const clock = q("clock").textContent; await wait(5);
-  say(`the clock stands still at ${clock}`, clock === q("clock").textContent);
-  me.earned += 500; me.money += 500; await wait(3);
+  const alarms: string[] = []; for (let k = 0; k < 40; k++) { await wait(2); if (q("headline").classList.contains("on")) alarms.push(q("headline").textContent); }
+  say(`no alarms, dealers or money in eighty seconds ${alarms}`, !alarms.length && q("goal").hidden && !q("task").textContent);
   w.dispatchEvent(new w.Event("pagehide"));
-  say("winnings are not sent", posted.length === 0);
+  say("nothing is sent", posted.length === 0);
   const stored = Object.fromEntries(Array.from({ length: w.localStorage.length }, (_, i) => [w.localStorage.key(i), w.localStorage.getItem(w.localStorage.key(i))]));
   say(`no scores kept in this browser: ${Object.keys(stored)}`, Object.values(stored).every((v: any) => !/"money":\s*[1-9]/.test(v)));
   say("a real game that was going on is left alone", kept !== null && stored["firework-busters.session"] === kept);

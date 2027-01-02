@@ -10,6 +10,7 @@ The MIT licence of this repository covers the **code**. The files in this folder
 | Wall colours, looks and measured fronts, `regions/*.looks.json` | Noted from photos by [Mapillary](https://www.mapillary.com/) contributors | [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/) |
 | Colours of roofs and paving | Luchtfoto RGB, Beeldmateriaal Nederland via PDOK | CC BY 4.0 |
 | Ground, water, gardens and street furniture | BGT, Kadaster via PDOK | CC0 1.0 |
+| Where a garden ends, for its fence | Kadastrale Kaart by Kadaster via PDOK | CC BY 4.0 |
 | Slopes, and heights of walls, fences, trees and hedges | AHN5 by the Dutch provinces, Rijkswaterstaat and the water boards (AHN4 via PDOK, CC0 1.0, where it is missing) | CC BY 4.0 |
 | What is green in front gardens | Luchtfoto infrared (CIR), Beeldmateriaal Nederland via PDOK | CC BY 4.0 |
 | House numbers, streets and berths of houseboats | BAG, Kadaster via PDOK | Public domain |
